@@ -2,7 +2,7 @@
 
 import { useState, useRef } from "react";
 import type { ImportPreview } from "@/lib/types";
-import { ErrorBanner } from "@/components/ui";
+import { PageHeader, Button } from "@/components/ui";
 
 export default function ImportExportPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -65,61 +65,59 @@ export default function ImportExportPage() {
   };
 
   return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold mb-6">Import / Export</h1>
+    <div className="page page-center">
+      <PageHeader title="Import / Export" subtitle="Bring your data into Coldprime, or take it out again." />
 
-      <ErrorBanner message={error} />
+      {error && <div className="mb-3 bg-[#fdecec] border border-[#fdecec] text-[#970312] px-3 py-2 text-[12px] rounded">{error}</div>}
 
       {/* IMPORT SECTION */}
-      <div className="bg-white border border-slate-200 mb-6 rounded-lg p-6">
-        <h2 className="text-base font-semibold mb-4">Import from Excel</h2>
-        <p className="text-sm text-slate-500 mb-3">
-          Select an Excel workbook (.xlsx) to import. The system will parse all relevant sheets, merge duplicates, and create company records.
+      <div className="mb-5 bg-white border border-line rounded p-4">
+        <h2 className="text-[13px] font-semibold text-ink mb-2">Import from Excel</h2>
+        <p className="text-[12px] text-ink-muted mb-3">
+          Select an Excel workbook (.xlsx) to import. The system parses all relevant sheets, merges duplicates, and creates company records.
         </p>
-        <div className="flex gap-3 mb-4 flex-wrap">
+        <div className="mb-3 flex flex-wrap gap-2">
           <input
             ref={fileInputRef}
             type="file"
-            accept=".xlsx" className="flex-1"
+            accept=".xlsx" className="flex-1 border border-line rounded bg-white px-2 py-1.5 text-[12px]"
             onChange={handleFileChange}
           />
-          <button className="btn btn-secondary" onClick={handlePreview} disabled={loading || !selectedFile}>
-            {loading ? "Loading..." : "Preview"}
-          </button>
+          <Button variant="secondary" onClick={handlePreview} disabled={loading || !selectedFile}>
+            {loading ? "Loading…" : "Preview"}
+          </Button>
         </div>
 
         {preview && (
-          <div className="border border-slate-200 overflow-hidden rounded-md">
-            <div className="bg-slate-50 px-4 py-3 border-b border-b-slate-200 flex justify-between items-center">
+          <div className="border border-line overflow-hidden rounded">
+            <div className="bg-[#fafaf9] px-3 py-2 border-b border-line flex justify-between items-center">
               <div>
-                <strong>{preview.filename}</strong>
-                <span className="ml-3 text-slate-500 text-sm">
+                <strong className="text-[12px] text-ink">{preview.filename}</strong>
+                <span className="ml-2 text-[11px] text-ink-muted">
                   {preview.validRows} valid / {preview.duplicateRows} duplicates / {preview.errorRows} errors (from {preview.totalRows} total)
                 </span>
               </div>
-              <button className="btn btn-primary" onClick={handleImport} disabled={importing}>
-                {importing ? "Importing..." : "Import Valid Records"}
-              </button>
+              <Button variant="primary" onClick={handleImport} disabled={importing}>
+                {importing ? "Importing…" : "Import Valid Records"}
+              </Button>
             </div>
             {preview.sheets.map((sheet) => (
-              <div key={sheet.name} className="px-4 py-3 border-b border-b-slate-100">
-                <div className="font-medium mb-1">{sheet.name} — {sheet.totalRows} rows</div>
+              <div key={sheet.name} className="px-3 py-2 border-b border-[#ecebea]">
+                <div className="font-medium text-[12px] text-ink mb-1">{sheet.name} — {sheet.totalRows} rows</div>
                 {sheet.headers.length > 0 && (
-                  <div className="text-slate-400 mb-1 text-[11.2px]">
-                    Columns: {sheet.headers.join(", ")}
-                  </div>
+                  <div className="text-[11px] text-ink-muted mb-1">Columns: {sheet.headers.join(", ")}</div>
                 )}
                 {sheet.duplicates.length > 0 && (
-                  <div className="text-xs text-orange-700">
-                    {sheet.duplicates.length} duplicate rows: {sheet.duplicates.slice(0, 5).join(", ")}{sheet.duplicates.length > 5 ? "..." : ""}
+                  <div className="text-[11px] text-[#a96404]">
+                    {sheet.duplicates.length} duplicate rows: {sheet.duplicates.slice(0, 5).join(", ")}{sheet.duplicates.length > 5 ? "…" : ""}
                   </div>
                 )}
                 {sheet.errors.length > 0 && (
-                  <div className="text-xs text-red-600">
+                  <div className="text-[11px] text-[#ba0517]">
                     {sheet.errors.length} errors: {sheet.errors.slice(0, 3).map((e) => `Row ${e.row}: ${e.reason}`).join("; ")}
                   </div>
                 )}
-                <div className="text-xs text-slate-500 mt-1">
+                <div className="text-[11px] text-ink-muted mt-1">
                   Sample: {sheet.rows.slice(0, 3).map((r) => r.company).filter(Boolean).join(", ")}
                 </div>
               </div>
@@ -128,15 +126,15 @@ export default function ImportExportPage() {
         )}
 
         {result && (
-          <div className="border border-green-100 bg-green-50 rounded-md p-4">
-            <div className="font-semibold text-green-800 mb-2">Import Complete</div>
-            <div>Imported: {result.imported} companies</div>
-            <div>Skipped (duplicates): {result.skipped}</div>
+          <div className="mt-3 bg-[#ebf7e6] border border-[#ebf7e6] rounded p-3">
+            <div className="font-semibold text-[#2e844a] text-[12px] mb-2">Import Complete</div>
+            <div className="text-[12px] text-ink-muted">Imported: {result.imported} companies</div>
+            <div className="text-[12px] text-ink-muted">Skipped (duplicates): {result.skipped}</div>
             {result.errors.length > 0 && (
               <div className="mt-2">
-                <div className="text-red-600 font-medium">Errors:</div>
+                <div className="text-[#ba0517] font-medium text-[11px]">Errors:</div>
                 {result.errors.map((e, i) => (
-                  <div key={i} className="text-xs">{e.company}: {e.reason}</div>
+                  <div key={i} className="text-[11px] text-ink-muted">{e.company}: {e.reason}</div>
                 ))}
               </div>
             )}
@@ -145,24 +143,16 @@ export default function ImportExportPage() {
       </div>
 
       {/* EXPORT SECTION */}
-      <div className="bg-white border border-slate-200 rounded-lg p-6">
-        <h2 className="text-base font-semibold mb-4">Export to Excel</h2>
-        <p className="text-sm text-slate-500 mb-4">
+      <div className="bg-white border border-line rounded p-4">
+        <h2 className="text-[13px] font-semibold text-ink mb-2">Export to Excel</h2>
+        <p className="text-[12px] text-ink-muted mb-3">
           Generate professionally formatted Excel files from CRM data.
         </p>
-        <div className="flex gap-3 flex-wrap">
-          <a href="/api/export?type=customers" className="btn btn-primary no-underline">
-            📊 Export Customer Database
-          </a>
-          <a href="/api/export?type=projects" className="btn btn-secondary no-underline">
-            📋 Export Project Report
-          </a>
-          <a href="/api/export?type=activities" className="btn btn-secondary no-underline">
-            📞 Export Activity Report
-          </a>
-          <a href="/reports" className="btn btn-secondary no-underline">
-            📈 Weekly Accomplishment Report
-          </a>
+        <div className="flex flex-wrap gap-2">
+          <a href="/api/export?type=customers" className="inline-flex items-center gap-1 px-2 py-1.5 text-[12px] text-brand border border-brand-light rounded hover:bg-brand-light no-underline">📊 Export Customer Database</a>
+          <a href="/api/export?type=projects" className="inline-flex items-center gap-1 px-2 py-1.5 text-[12px] text-brand border border-brand-light rounded hover:bg-brand-light no-underline">📋 Export Project Report</a>
+          <a href="/api/export?type=activities" className="inline-flex items-center gap-1 px-2 py-1.5 text-[12px] text-brand border border-brand-light rounded hover:bg-brand-light no-underline">📞 Export Activity Report</a>
+          <a href="/reports" className="inline-flex items-center gap-1 px-2 py-1.5 text-[12px] text-brand border border-brand-light rounded hover:bg-brand-light no-underline">📈 Weekly Accomplishment Report</a>
         </div>
       </div>
     </div>

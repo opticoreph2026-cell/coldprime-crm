@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import type { EmailTemplate as Template } from "@/lib/types";
-import { PageHeader, ErrorBanner, EmptyState, SearchInput, Modal, ConfirmDialog } from "@/components/ui";
+import { PageHeader, EmptyState, SearchInput, Modal, ConfirmDialog, Badge, Button } from "@/components/ui";
 
 const emptyForm = { name: "", subject: "", body: "", category: "" };
 
@@ -83,45 +83,42 @@ export default function EmailTemplatesPage() {
     setForm((f) => ({ ...f, body: f.body + "{{companyName}}" }));
   };
 
-  const inputStyle = { width: "100%" };
-  const labelStyle = { fontSize: "0.75rem", fontWeight: 500 as const, display: "block" as const, marginBottom: 4 };
-
   return (
-    <div className="page page-center">
+    <div className="page">
       <PageHeader
         title="Email Templates"
         subtitle={`${templates.length} reusable templates — use them in Bulk Send and Compose`}
         actions={
-          <button className="btn btn-primary" onClick={() => { setShowForm(true); setEditingId(null); setForm(emptyForm); }}>
+          <Button variant="primary" onClick={() => { setShowForm(true); setEditingId(null); setForm(emptyForm); }}>
             + New Template
-          </button>
+          </Button>
         }
       />
 
-      {error && <ErrorBanner message={error} />}
+      {error && <div className="bg-[#fdecec] border border-[#fdecec] text-[#970312] px-3 py-2 text-[12px] mb-3 rounded">{error}</div>}
 
       <Modal open={showForm} title={editingId ? "Edit Template" : "New Template"} onClose={() => { setShowForm(false); setEditingId(null); }}>
         <form onSubmit={handleSubmit}>
-          <div className="grid grid-cols-2 gap-4">
-            <div><label style={labelStyle}>Template Name *</label><input required style={inputStyle} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="IAQ Indoor Air Quality Proposal" /></div>
-            <div><label style={labelStyle}>Category</label><input style={inputStyle} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder="IAQ Proposal, General Vendor Outreach, GC, Architect..." /></div>
-            <div className="col-span-2"><label style={labelStyle}>Subject *</label><input required style={inputStyle} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} placeholder="Indoor Air Quality Solutions - {{companyName}}" /></div>
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Template Name *</label><input required className="w-full border border-line rounded bg-white" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="IAQ Indoor Air Quality Proposal" /></div>
+            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Category</label><input className="w-full border border-line rounded bg-white" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder="IAQ Proposal, General Vendor Outreach, GC, Architect..." /></div>
+            <div className="col-span-2"><label className="text-[11px] font-bold block mb-1 text-ink-muted">Subject *</label><input required className="w-full border border-line rounded bg-white" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} placeholder="Indoor Air Quality Solutions - {{companyName}}" /></div>
             <div className="col-span-2">
               <div className="flex justify-between items-center mb-1">
-                <label style={labelStyle}>Body *</label>
-                <button type="button" className="btn btn-ghost text-xs px-2 py-1" onClick={insertMergeTag} title="Insert company name merge tag">
+                <label className="text-[11px] font-bold block mb-1 text-ink-muted">Body *</label>
+                <Button variant="ghost" size="sm" onClick={insertMergeTag} title="Insert company name merge tag">
                   + {"{{companyName}}"}
-                </button>
+                </Button>
               </div>
-              <textarea required rows={12} style={{ ...inputStyle, fontFamily: "inherit" }} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} placeholder="Hello {{companyName}}, ..." />
-              <p className="text-xs text-slate-400 mt-1">
-                Merge tags: <code>{"{{companyName}}"}</code> is replaced with the recipient company&apos;s name when sending.
+              <textarea required rows={12} className="w-full border border-line rounded bg-white font-mono text-[12px]" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} placeholder="Hello {{companyName}}, ..." />
+              <p className="text-[11px] text-ink-muted mt-1">
+                Merge tags: <code className="text-ink">{'{{companyName}}'}</code> is replaced with the recipient company&apos;s name when sending.
               </p>
             </div>
           </div>
-          <div className="mt-4 flex gap-2">
-            <button type="submit" className="btn btn-primary">{editingId ? "Update" : "Create"}</button>
-            <button type="button" className="btn btn-secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</button>
+          <div className="mt-3 flex gap-2">
+            <Button type="submit" variant="primary">{editingId ? "Update" : "Create"}</Button>
+            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
           </div>
         </form>
       </Modal>
@@ -134,48 +131,48 @@ export default function EmailTemplatesPage() {
         onConfirm={handleDelete}
       />
 
-      <div className="flex gap-3 mb-4 flex-wrap">
-        <SearchInput placeholder="Search templates..." value={search} onChange={(v) => setSearch(v)} />
-        <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+      <div className="mb-3 flex flex-wrap gap-2">
+        <SearchInput placeholder="Search templates..." width={400} value={search} onChange={setSearch} />
+        <select className="border border-line rounded bg-white text-[12px]" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
           <option value="">All Categories</option>
           {categories.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
       </div>
 
       <div className="page-scroll">
-      {loading ? (
-        <p className="text-slate-400">Loading templates...</p>
-      ) : templates.length === 0 && !search && !categoryFilter && !error ? (
-        <EmptyState message="No email templates yet — use + New Template to create the first one." />
-      ) : filtered.length === 0 ? (
-        <div className="bg-white border border-slate-200 text-center text-slate-400 rounded-lg p-8">
-          No templates yet. Create one with <strong>+ New Template</strong>.
-        </div>
-      ) : (
-        <div className="grid gap-3">
-          {filtered.map((t) => (
-            <div key={t.id} className="bg-white border border-slate-200 rounded-lg p-4">
-              <div className="flex justify-between items-start gap-3">
-                <div className="min-w-0">
-                  <div className="flex gap-2 items-center mb-1">
-                    <span className="font-semibold">{t.name}</span>
-                    {t.category && <span className="badge badge-blue">{t.category}</span>}
+        {loading ? (
+          <p className="text-ink-muted">Loading templates…</p>
+        ) : templates.length === 0 && !search && !categoryFilter && !error ? (
+          <EmptyState message="No email templates yet — use + New Template to create the first one." />
+        ) : filtered.length === 0 ? (
+          <div className="bg-white border border-line text-center text-ink-muted rounded p-4">
+            No templates match. Create one with <strong>+ New Template</strong>.
+          </div>
+        ) : (
+          <div className="grid gap-2">
+            {filtered.map((t) => (
+              <div key={t.id} className="bg-white border border-line rounded p-3">
+                <div className="flex justify-between items-start gap-3">
+                  <div className="min-w-0">
+                    <div className="flex gap-2 items-center mb-1">
+                      <span className="font-medium text-ink">{t.name}</span>
+                      {t.category && <Badge color="blue">{t.category}</Badge>}
+                    </div>
+                    <div className="text-[12px] text-ink-muted mb-1.5">Subject: {t.subject}</div>
+                    <div className="text-[12px] text-ink-muted whitespace-pre-wrap overflow-hidden max-h-[48px]">{t.body}</div>
+                    <div className="text-[11px] text-ink-muted mt-1">
+                      Updated {new Date(t.updatedAt).toLocaleDateString("en-PH")}
+                    </div>
                   </div>
-                  <div className="text-sm text-slate-700 mb-1.5">Subject: {t.subject}</div>
-                  <div className="text-[13px] text-slate-500 whitespace-pre-wrap overflow-hidden max-h-[60px]">{t.body}</div>
-                  <div className="text-xs text-slate-400 mt-1.5">
-                    Updated {new Date(t.updatedAt).toLocaleString()}
+                  <div className="flex gap-1 shrink-0">
+                    <Button variant="ghost" size="sm" onClick={() => handleEdit(t)}>Edit</Button>
+                    <Button variant="ghost" size="sm" onClick={() => setDeleteTarget({ id: t.id, name: t.name })}>Delete</Button>
                   </div>
-                </div>
-                <div className="flex gap-1 shrink-0">
-                  <button className="btn btn-ghost px-2 py-1" onClick={() => handleEdit(t)}>Edit</button>
-                  <button className="btn btn-ghost px-2 py-1 text-red-600" onClick={() => setDeleteTarget({ id: t.id, name: t.name })}>Delete</button>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

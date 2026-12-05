@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import type { User, Branch } from "@/lib/types";
-import { PageHeader, EmptyRow, EmptyState, Modal, ConfirmDialog } from "@/components/ui";
+import { PageHeader, EmptyRow, EmptyState, Modal, ConfirmDialog, Badge, Button } from "@/components/ui";
 
 const ROLES = ["HEAD_ADMIN", "BRANCH_ADMIN", "STAFF"];
 
@@ -105,7 +105,7 @@ export default function UsersPage() {
   };
 
   if (!isHeadAdmin && session?.user?.role !== "BRANCH_ADMIN") {
-    return <div className="p-6">Access denied. Admin only.</div>;
+    return <div className="page page-scroll p-4"><div className="bg-red-50 border border-red-200 text-red-800 p-4 rounded-lg">Access denied. Admin only.</div></div>;
   }
 
   return (
@@ -114,25 +114,26 @@ export default function UsersPage() {
         title="User Management"
         subtitle={`${users.length} users`}
         actions={
-          <button className="btn btn-primary" onClick={() => { setShowForm(true); setEditingId(null); setForm({ name: "", email: "", password: "", role: "STAFF", branchId: session?.user?.branchId || "" }); setError(""); }}>
+          <Button variant="primary" onClick={() => { setShowForm(true); setEditingId(null); setForm({ name: "", email: "", password: "", role: "STAFF", branchId: session?.user?.branchId || "" }); setError(""); }}>
             + Add User
-          </button>
+          </Button>
         }
       />
 
+      {error && <div className="bg-[#fdecec] border border-[#fdecec] text-[#970312] px-3 py-2 text-[12px] mb-3 rounded">{error}</div>}
+
       <Modal open={showForm} title={editingId ? "Edit User" : "New User"} onClose={() => { setShowForm(false); setEditingId(null); }}>
         <form onSubmit={handleSubmit}>
-          {error && <div className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 text-sm mb-4 rounded-md">{error}</div>}
-          <div className="grid grid-cols-2 gap-4">
-            <div><label className="text-xs font-medium block mb-1">Name *</label><input required className="w-full" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-            <div><label className="text-xs font-medium block mb-1">Email *</label><input type="email" required className="w-full" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-            <div><label className="text-xs font-medium block mb-1">{editingId ? "New Password (leave blank to keep)" : "Password *"}</label><input type="password" className="w-full" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required={!editingId} minLength={8} /></div>
-            <div><label className="text-xs font-medium block mb-1">Role</label><select className="w-full" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} disabled={!isHeadAdmin}>{ROLES.map((r) => <option key={r} value={r}>{r.replace("_", " ")}</option>)}</select></div>
-            {isHeadAdmin && <div><label className="text-xs font-medium block mb-1">Branch</label><select className="w-full" value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} required>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>}
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Name *</label><input required className="w-full border border-line rounded bg-white" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Email *</label><input type="email" required className="w-full border border-line rounded bg-white" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">{editingId ? "New Password (leave blank to keep)" : "Password *"}</label><input type="password" className="w-full border border-line rounded bg-white" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required={!editingId} minLength={8} /></div>
+            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Role</label><select className="w-full border border-line rounded bg-white" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} disabled={!isHeadAdmin}>{ROLES.map((r) => <option key={r} value={r}>{r.replace("_", " ")}</option>)}</select></div>
+            {isHeadAdmin && <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Branch</label><select className="w-full border border-line rounded bg-white" value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} required>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>}
           </div>
-          <div className="mt-4 flex gap-2">
-            <button type="submit" className="btn btn-primary">{editingId ? "Update" : "Create"}</button>
-            <button type="button" className="btn btn-secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</button>
+          <div className="mt-3 flex gap-2">
+            <Button type="submit" variant="primary">{editingId ? "Update" : "Create"}</Button>
+            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
           </div>
         </form>
       </Modal>
@@ -146,34 +147,53 @@ export default function UsersPage() {
       />
 
       <div className="page-scroll">
-      {!loading && users.length === 0 && !error ? (
-        <EmptyState message="No users yet — use + Add User to create the first one." />
-      ) : (
-      <div className="bg-white border border-slate-200 overflow-hidden rounded-lg">
-        <table>
-          <thead>
-            <tr><th>Name</th><th>Email</th><th>Role</th><th>Branch</th><th>Status</th><th>Actions</th></tr>
-          </thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td className="font-medium">{u.name}</td>
-                <td>{u.email}</td>
-                <td><span className={`badge badge-${u.role === "HEAD_ADMIN" ? "purple" : u.role === "BRANCH_ADMIN" ? "blue" : "gray"}`}>{u.role.replace("_", " ")}</span></td>
-                <td>{u.branch?.name || "-"}</td>
-                <td><span className={`badge badge-${u.isActive ? "green" : "red"}`}>{u.isActive ? "Active" : "Inactive"}</span></td>
-                <td>
-                  <button className="btn btn-ghost px-2 py-1" onClick={() => handleEdit(u)}>Edit</button>
-                  <button className="btn btn-ghost px-2 py-1" onClick={() => handleToggleActive(u)}>{u.isActive ? "Deactivate" : "Activate"}</button>
-                  {isHeadAdmin && u.id !== session?.user?.id && <button className="btn btn-ghost px-2 py-1 text-red-600" onClick={() => setDeleteTarget({ id: u.id, name: u.email })}>Delete</button>}
-                </td>
-              </tr>
-            ))}
-            {users.length === 0 && <EmptyRow colSpan={6} message={loading ? "Loading…" : "No users found"} />}
-          </tbody>
-        </table>
-      </div>
-      )}
+        {!loading && users.length === 0 && !error ? (
+          <EmptyState message="No users yet — use + Add User to create the first one." />
+        ) : (
+          <div className="bg-white border border-line overflow-hidden rounded">
+            <table className="text-[12px]">
+              <thead>
+                <tr>
+                  <th className="text-ink-muted font-bold text-left pb-2 px-2">Name</th>
+                  <th className="text-ink-muted font-bold text-left pb-2 px-2">Email</th>
+                  <th className="text-ink-muted font-bold text-left pb-2 px-2">Role</th>
+                  <th className="text-ink-muted font-bold text-left pb-2 px-2">Branch</th>
+                  <th className="text-ink-muted font-bold text-left pb-2 px-2">Status</th>
+                  <th className="text-ink-muted font-bold text-left pb-2 px-2">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.id} className="border-b border-[#ecebea]">
+                    <td className="py-2 font-medium text-ink">{u.name}</td>
+                    <td className="py-2 text-ink-muted">{u.email}</td>
+                    <td className="py-2">
+                      <Badge color={u.role === "HEAD_ADMIN" ? "purple" : u.role === "BRANCH_ADMIN" ? "blue" : "gray"}>
+                        {u.role.replace("_", " ")}
+                      </Badge>
+                    </td>
+                    <td className="py-2 text-ink-muted">{u.branch?.name || "—"}</td>
+                    <td className="py-2">
+                      <Badge color={u.isActive ? "green" : "red"}>
+                        {u.isActive ? "Active" : "Inactive"}
+                      </Badge>
+                    </td>
+                    <td className="py-2">
+                      <Button variant="ghost" size="sm" onClick={() => handleEdit(u)}>Edit</Button>
+                      <Button variant="ghost" size="sm" onClick={() => handleToggleActive(u)}>
+                        {u.isActive ? "Deactivate" : "Activate"}
+                      </Button>
+                      {isHeadAdmin && u.id !== session?.user?.id && (
+                        <Button variant="ghost" size="sm" onClick={() => setDeleteTarget({ id: u.id, name: u.email })}>Delete</Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {users.length === 0 && <EmptyRow colSpan={6} message={loading ? "Loading…" : "No users found"} />}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
