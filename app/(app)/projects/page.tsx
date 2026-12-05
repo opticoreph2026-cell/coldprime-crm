@@ -11,7 +11,6 @@ import {
   SearchInput,
   Modal,
   ConfirmDialog,
-  Badge,
   Button,
 } from "@/components/ui";
 

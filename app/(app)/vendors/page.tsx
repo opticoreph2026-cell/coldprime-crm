@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import type { Vendor } from "@/lib/types";
-import { PageHeader, ErrorBanner, EmptyState, Pagination, Modal, ConfirmDialog } from "@/components/ui";
+import { PageHeader, ErrorBanner, EmptyState, Pagination, SearchInput, Modal, ConfirmDialog, Button } from "@/components/ui";
 
 export default function VendorsPage() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -85,52 +85,46 @@ export default function VendorsPage() {
         title="Vendors"
         subtitle="Equipment and materials suppliers — HVAC, IAQ, and related"
         actions={
-          <button className="btn btn-primary" onClick={() => { setShowForm(true); setEditingId(null); setForm({ name: "", category: "", status: "Active" }); }}>
+          <Button variant="primary" onClick={() => { setShowForm(true); setEditingId(null); setForm({ name: "", category: "", status: "Active" }); }}>
             + Add Vendor
-          </button>
+          </Button>
         }
       />
 
       {error && <ErrorBanner message={error} />}
 
-      <div className="flex gap-2 mb-4">
+      <div className="mb-3 flex flex-wrap gap-2">
         {(["vendors", "priceList"] as const).map((v) => (
-          <button
-            key={v}
-            className={view === v ? "btn btn-primary" : "btn btn-secondary"}
-            onClick={() => setView(v)}
-          >
+          <Button key={v} variant={view === v ? "primary" : "secondary"} onClick={() => setView(v)}>
             {v === "vendors" ? "Vendors" : "Price List"}
-          </button>
+          </Button>
         ))}
       </div>
 
       <Modal open={showForm} title={editingId ? "Edit Vendor" : "New Vendor"} onClose={() => { setShowForm(false); setEditingId(null); }}>
         <form onSubmit={handleSubmit}>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-medium block mb-1">Name *</label>
-              <input required className="w-full p-2 border border-slate-200 rounded"
-                value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <label className="text-[11px] font-bold block mb-1 text-ink-muted">Name *</label>
+              <input required className="w-full border border-line rounded bg-white" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </div>
             <div>
-              <label className="text-xs font-medium block mb-1">Category</label>
-              <input className="w-full p-2 border border-slate-200 rounded"
-                value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
+              <label className="text-[11px] font-bold block mb-1 text-ink-muted">Category</label>
+              <input className="w-full border border-line rounded bg-white" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
             </div>
             <div>
-              <label className="text-xs font-medium block mb-1">Status</label>
-              <select className="w-full p-2 border border-slate-200 rounded"
-                value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+              <label className="text-[11px] font-bold block mb-1 text-ink-muted">Status</label>
+              <select className="w-full border border-line rounded bg-white" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                 <option value="Active">Active</option>
                 <option value="Inactive">Inactive</option>
                 <option value="Pending">Pending</option>
               </select>
             </div>
           </div>
-          <button type="submit" className="btn btn-primary mt-4">
-            {editingId ? "Update" : "Create"}
-          </button>
+          <div className="mt-3 flex gap-2">
+            <Button type="submit" variant="primary">{editingId ? "Update" : "Create"}</Button>
+            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
+          </div>
         </form>
       </Modal>
 
@@ -142,11 +136,9 @@ export default function VendorsPage() {
         onConfirm={handleDelete}
       />
 
-      <div className="flex gap-2 mb-4">
-        <input placeholder="Search vendors..." className="flex-1 p-2 border border-slate-200 rounded"
-          value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className="p-2 border border-slate-200 rounded"
-          value={category} onChange={(e) => setCategory(e.target.value)}>
+      <div className="mb-3 flex flex-wrap gap-2">
+        <SearchInput width={400} placeholder="Search vendors..." value={search} onChange={setSearch} />
+        <select className="border border-line rounded bg-white text-[12px]" value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="">All Categories</option>
           <option value="Equipment Supplier">Equipment Supplier</option>
           <option value="Materials Supplier">Materials Supplier</option>
@@ -156,72 +148,72 @@ export default function VendorsPage() {
       </div>
 
       <div className="page-scroll">
-      {view === "priceList" ? (
-        (() => {
-          const rows = vendors.flatMap((v) =>
-            (v.materials || []).map((m) => ({ vendor: v, m }))
-          ).sort((a, b) => a.vendor.name.localeCompare(b.vendor.name) || a.m.itemName.localeCompare(b.m.itemName));
-          return (
-            <div className="bg-white border border-slate-200 overflow-x-auto rounded-lg">
-              {rows.length === 0 ? (
-                <div className="text-center text-slate-400 p-10">
-                  No materials found on this page of vendors. Open a vendor and add items to its Price List.
-                </div>
-              ) : (
-                <table className="w-full border-collapse text-[13.6px]">
-                  <thead>
-                    <tr className="bg-slate-50">
-                      {["Vendor", "Item", "Category", "Brand", "Model", "Unit", "Unit Price", "Valid Until"].map((h) => (
-                        <th key={h} className="px-3 py-2 text-left border-b border-b-slate-200">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map(({ vendor, m }) => (
-                      <tr key={m.id}>
-                        <td className="px-3 py-2 border-b border-b-slate-100 whitespace-nowrap">
-                          <a href={`/vendors/${vendor.id}`} className="text-blue-800 font-semibold no-underline">{vendor.name}</a>
-                        </td>
-                        <td className="px-3 py-2 border-b border-b-slate-100 font-semibold">{m.itemName}</td>
-                        <td className="px-3 py-2 border-b border-b-slate-100">{m.category || "-"}</td>
-                        <td className="px-3 py-2 border-b border-b-slate-100">{m.brand || "-"}</td>
-                        <td className="px-3 py-2 border-b border-b-slate-100">{m.model || "-"}</td>
-                        <td className="px-3 py-2 border-b border-b-slate-100">{m.unit || "-"}</td>
-                        <td className="px-3 py-2 border-b border-b-slate-100 whitespace-nowrap">{m.unitPrice !== undefined ? `${m.unitPrice} ${m.currency}` : "—"}</td>
-                        <td className="px-3 py-2 border-b border-b-slate-100">{m.priceValidUntil ? new Date(m.priceValidUntil).toLocaleDateString() : "-"}</td>
+        {view === "priceList" ? (
+          (() => {
+            const rows = vendors.flatMap((v) =>
+              (v.materials || []).map((m) => ({ vendor: v, m }))
+            ).sort((a, b) => a.vendor.name.localeCompare(b.vendor.name) || a.m.itemName.localeCompare(b.m.itemName));
+            return (
+              <div className="bg-white border border-line overflow-x-auto rounded">
+                {rows.length === 0 ? (
+                  <div className="text-center text-ink-muted p-4">
+                    No materials found on this page of vendors. Open a vendor and add items to its Price List.
+                  </div>
+                ) : (
+                  <table className="w-full border-collapse text-[12px]">
+                    <thead>
+                      <tr className="bg-[#fafaf9]">
+                        {["Vendor", "Item", "Category", "Brand", "Model", "Unit", "Unit Price", "Valid Until"].map((h) => (
+                          <th key={h} className="text-ink-muted font-bold text-left pb-2 px-2">{h}</th>
+                        ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          );
-        })()
-      ) : !loading && vendors.length === 0 && !search && !debouncedSearch && !category && !error ? (
-        <EmptyState message="No vendors yet — use + Add Vendor to create the first one." />
-      ) : (
-      <div className="bg-white border border-slate-200 rounded-lg">
-        {vendors.length === 0 ? (
-          <div className="text-center text-slate-400 p-10">{loading ? "Loading…" : "No vendors found"}</div>
+                    </thead>
+                    <tbody>
+                      {rows.map(({ vendor, m }) => (
+                        <tr key={m.id} className="border-b border-[#ecebea]">
+                          <td className="py-2 whitespace-nowrap text-ink">
+                            <a href={`/vendors/${vendor.id}`} className="text-brand hover:text-brand-dark no-underline">{vendor.name}</a>
+                          </td>
+                          <td className="py-2 font-medium text-ink">{m.itemName}</td>
+                          <td className="py-2 text-ink-muted">{m.category || "—"}</td>
+                          <td className="py-2 text-ink-muted">{m.brand || "—"}</td>
+                          <td className="py-2 text-ink-muted">{m.model || "—"}</td>
+                          <td className="py-2 text-ink-muted">{m.unit || "—"}</td>
+                          <td className="py-2 whitespace-nowrap text-ink-muted">{m.unitPrice !== undefined ? `${m.unitPrice} ${m.currency}` : "—"}</td>
+                          <td className="py-2 text-ink-muted">{m.priceValidUntil ? new Date(m.priceValidUntil).toLocaleDateString() : "-"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            );
+          })()
+        ) : !loading && vendors.length === 0 && !search && !debouncedSearch && !category && !error ? (
+          <EmptyState message="No vendors yet — use + Add Vendor to create the first one." />
         ) : (
-          vendors.map((v) => (
-            <div key={v.id} className="px-4 py-3 border-b border-b-slate-100 flex justify-between items-center">
-              <div>
-                <div className="font-semibold">{v.name}</div>
-                <div className="text-xs text-slate-500">
-                  {v.category} • {v.contacts.length} contacts • {v.materials.length} materials
+          <div className="bg-white border border-line rounded">
+            {vendors.length === 0 ? (
+              <div className="text-center text-ink-muted p-4">{loading ? "Loading…" : "No vendors found"}</div>
+            ) : (
+              vendors.map((v) => (
+                <div key={v.id} className="border-b border-[#ecebea] px-3 py-2 flex justify-between items-center">
+                  <div>
+                    <div className="font-medium text-ink">{v.name}</div>
+                    <div className="text-[11px] text-ink-muted">
+                      {v.category} • {v.contacts.length} contacts • {v.materials.length} materials
+                    </div>
+                  </div>
+                  <div className="flex gap-1">
+                    <a href={`/vendors/${v.id}`} className="px-2 py-1 text-[11px] text-brand hover:text-brand-dark no-underline border border-brand-light rounded">View</a>
+                    <Button variant="ghost" size="sm" onClick={() => { setEditingId(v.id); setForm({ name: v.name, category: v.category || "", status: v.status }); setShowForm(true); }}>Edit</Button>
+                    <Button variant="ghost" size="sm" onClick={() => setDeleteTarget({ id: v.id, name: v.name })}>Delete</Button>
+                  </div>
                 </div>
-              </div>
-              <div className="flex gap-2">
-                <a href={`/vendors/${v.id}`} className="btn btn-secondary px-3 py-1 text-xs no-underline">View</a>
-                <button className="btn btn-secondary px-3 py-1 text-xs" onClick={() => { setEditingId(v.id); setForm({ name: v.name, category: v.category || "", status: v.status }); setShowForm(true); }}>Edit</button>
-                <button className="btn btn-secondary px-3 py-1 text-xs text-red-600" onClick={() => setDeleteTarget({ id: v.id, name: v.name })}>Delete</button>
-              </div>
-            </div>
-          ))
+              ))
+            )}
+          </div>
         )}
-      </div>
-      )}
       </div>
 
       {total > 50 && (

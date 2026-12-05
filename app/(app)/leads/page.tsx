@@ -24,11 +24,6 @@ const TYPE_LABELS: Record<string, string> = {
   DESIGN_PARTNERSHIP: "Design Partnership",
 };
 
-const TYPE_BADGE: Record<string, string> = {
-  ACCREDITATION: "badge-purple",
-  PROJECT_BID: "badge-blue",
-  DESIGN_PARTNERSHIP: "badge-green",
-};
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
