@@ -2,8 +2,8 @@
 
 - **Created:** 2026-11-24
 - **Document hierarchy (per master §0/line 8):** `COLDPRIME_MASTER_INSTRUCTIONS.md` > `COLDPRIME_FEATURE_SPEC.md` > `ARCHITECTURE_AUDIT.md`
-- **Current codebase baseline:** `ff45bc7` (deployed; all old 6-phase work complete)
-- **Status:** awaiting Julius's Phase 0 confirmation. No platform code has been written yet.
+- **Current codebase baseline:** `edfcbc8` (Phase 0 + Phase 1 shell slices 1–16)
+- **Status:** Phase 0 delivered (exit-gate evidence in `docs/PHASE_REPORTS/phase-0.md`); Phase 1 Salesforce-style shell work in progress; awaiting Julius's Phase 0 exit-gate confirmation.
 
 ---
 
@@ -13,12 +13,12 @@ Legend: **BLOCKED** = needed from Julius/Accounting, no default allowed · **DEF
 
 | ID | Input | Needed before | Status | Notes / action |
 |---|---|---|---|---|
-| I-1 | Sample real quotations: client PDF + Excel BOQ/costing (e.g. CEC0622) | Phase 3 | **BLOCKED** | Pricing engine cannot be built without them (no default allowed). Ask for 2–3 recent quotations incl. at least one with revisions. |
-| I-2 | Pricing rules: "supplier-discount spread", markup tables (materials/labor/lumps), rounding, discount-line behavior | Phase 3 | **BLOCKED** | Needs a written definition. Request a filled worksheet; if none exists, request a 60-min walkthrough session and I will write it up for sign-off. |
-| I-3 | Terms 1–12 text, bank details, PCAB/TIN/registration per branch, client PDF layout reference | Phase 5 | **BLOCKED** | Request: current quotation PDF template (blank) + letterhead + bank details per branch. |
+| I-1 | Sample real quotations: client PDF + Excel BOQ/costing (e.g. CEC0622) | Phase 3 | **PARTIAL** (2026-12-05) | Received `CEC0622_Cebu_Doctors_Quotation_Automated.xlsx` and analysed it in `docs/reference/QUOTATION_WORKBOOK_ANALYSIS.md` (sanitized; full figures kept outside the repo). Still request 1–2 more quotations, including one with a revision, and the issued Coldprime client PDF. The Daikin PDFs in Downloads are **vendor** quotations, not the client PDF. |
+| I-2 | Pricing rules: "supplier-discount spread", markup tables (materials/labor/lumps), rounding, discount-line behavior | Phase 3 | **IN REVIEW** (2026-12-05) | Rules extracted from the CEC0622 workbook: equipment SRP = internal ÷ (1 − vendor %), LESS DISCOUNT = SRP × client %; materials/labor × category mark-up; 12% VAT; 2-dp rounding; amount in words. See `docs/reference/QUOTATION_WORKBOOK_ANALYSIS.md` §3 and §10. Awaiting Julius sign-off. |
+| I-3 | Terms 1–12 text, bank details, PCAB/TIN/registration per branch, client PDF layout reference | Phase 5 | **PARTIAL** (2026-12-05) | T&Cs 1–12, bank details, signatories, VAT TIN and letterhead found in the CEC0622 workbook; bank/signatory values will live in Setup, not the repo. Still need PCAB/registration per branch and the issued client PDF. |
 | I-4 | Approval thresholds: discount threshold (Sales Manager), PO approval matrix by amount, approvers | Phases 5, 8 | **BLOCKED** (placeholders permitted) | Will seed Setup with values marked `UNCONFIRMED`; approval chains stay disabled in production until confirmed. |
 | I-5 | App split | Phase 1 | **RESOLVED** (2026-11-24) | **6 sections:** Sales · Design · Purchasing · Operations · Projects · Admin/Setup. Billing & Collections is a tab group inside Projects (C-11). |
-| I-6 | First vendor price lists (names, formats, samples) | Phase 3 | **BLOCKED** (default allowed) | Default: seed from existing data only. **Current data is nearly empty** (1 vendor, 1 product, 1 vendor material) — see §2; a real price-list file is effectively required for a usable Phase 3. |
+| I-6 | First vendor price lists (names, formats, samples) | Phase 3 | **PARTIAL** (2026-12-05) | Vendor quotation PDFs for the Cebu project (Daikin VRV and DX) are available locally and can seed the first price list, subject to confirmation. Still need structured price lists and other vendors. Default until then: seed from existing data only (1 vendor, 1 product, 1 vendor material) — see §2. |
 | I-7 | Accounting software (export layout) | Phase 6 | **BLOCKED** (default allowed) | Default: generic CSV/XLSX with documented columns until the software is named. |
 | I-8 | Withholding-agent status + BIR e-invoicing coverage (Accounting) | Phase 6 | **BLOCKED** (default allowed) | Default: structured invoice fields + issuance log built, switched **off** per branch. B8 is Must in Phase 6; raise with Accounting at Phase 6 start. |
 | I-9 | Field mode (mobile/offline) in v1? | End of Phase 6 | **OPEN** (decide by) | Default: **not in Release 1**; pulled forward as its own phase only if confirmed (master §Phase 10). |
@@ -94,6 +94,7 @@ Confirmed by OpenCode as the working plan; awaiting Julius's explicit approval b
 | 2026-11-24 | File created; input register seeded; data profile recorded; cut line proposed | OpenCode |
 | 2026-11-24 | I-10 resolved by Julius (hosting, storage, staging, backups, headcount) | Julius |
 | 2026-11-24 | DOC-01 conflicts resolved in Phase 0 (templates path, bulk send flag, SEED_KEY) | OpenCode |
+| 2026-12-05 | I-1/I-2/I-3 updated after analysing CEC0622 quotation workbook; rules recorded in `docs/reference/QUOTATION_WORKBOOK_ANALYSIS.md` | OpenCode |
 
 ---
 
