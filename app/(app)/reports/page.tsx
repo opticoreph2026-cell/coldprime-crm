@@ -178,8 +178,8 @@ export default function ReportsPage() {
     }
   };
 
-  const labelStyle: React.CSSProperties = { fontSize: "0.75rem", color: "#64748b", fontWeight: 600, textTransform: "uppercase" as const };
-  const inputStyle: React.CSSProperties = { padding: "6px 10px", border: "1px solid #cbd5e1", borderRadius: 6, fontSize: "0.875rem", background: "#fff" };
+  const labelStyle = "text-[11px] font-bold block mb-1 text-ink-muted uppercase tracking-wider";
+  const inputStyle = "w-full border border-line rounded bg-white px-2 py-1.5 text-[12px]";
 
   return (
     <div className="page">
@@ -202,7 +202,7 @@ export default function ReportsPage() {
         {error && <ErrorBanner message={error} />}
 
         {/* Controls */}
-        <div className="bg-white border border-slate-200 mb-5 rounded-[10px] p-4">
+        <div className="bg-white border border-line mb-5 rounded-[10px] p-4">
           <div className="flex gap-2 flex-wrap mb-3">
             {PRESETS.map((p) => (
               <button
@@ -213,22 +213,22 @@ export default function ReportsPage() {
                 {p.label}
               </button>
             ))}
-            <span className="self-center text-[13px] text-slate-400">Custom</span>
+            <span className="self-center text-[13px] text-ink-muted">Custom</span>
           </div>
 
           <div className="flex gap-4 flex-wrap items-end">
             <div>
-              <div style={labelStyle}>From</div>
-              <input type="date" value={from} max={to} onChange={(e) => { setFrom(e.target.value); setPreset("custom"); setNoteTouched(false); }} style={inputStyle} />
+              <div className={labelStyle}>From</div>
+              <input type="date" className={inputStyle} value={from} max={to} onChange={(e) => { setFrom(e.target.value); setPreset("custom"); setNoteTouched(false); }} />
             </div>
             <div>
-              <div style={labelStyle}>To</div>
-              <input type="date" value={to} min={from} onChange={(e) => { setTo(e.target.value); setPreset("custom"); setNoteTouched(false); }} style={inputStyle} />
+              <div className={labelStyle}>To</div>
+              <input type="date" className={inputStyle} value={to} min={from} onChange={(e) => { setTo(e.target.value); setPreset("custom"); setNoteTouched(false); }} />
             </div>
             {!isStaff && (
               <div>
-                <div style={labelStyle}>Person</div>
-                <select value={userId} onChange={(e) => setUserId(e.target.value)} style={inputStyle}>
+                <div className={labelStyle}>Person</div>
+                <select className={inputStyle} value={userId} onChange={(e) => setUserId(e.target.value)}>
                   <option value="">Everyone</option>
                   {users.map((u) => (
                     <option key={u.id} value={u.id}>
@@ -240,11 +240,11 @@ export default function ReportsPage() {
             )}
             {isStaff && (
               <div>
-                <div style={labelStyle}>Person</div>
-                <div style={{ ...inputStyle, background: "#f1f5f9", color: "#475569" }}>Me</div>
+                <div className={labelStyle}>Person</div>
+                <div className={`${inputStyle} bg-shell text-ink-muted`}>Me</div>
               </div>
             )}
-            {!valid && <span className="text-red-600 text-[13px]">&quot;From&quot; must be on or before &quot;To&quot;</span>}
+            {!valid && <span className="text-[#ba0517] text-[13px]">&quot;From&quot; must be on or before &quot;To&quot;</span>}
           </div>
         </div>
 
@@ -253,49 +253,49 @@ export default function ReportsPage() {
         {report && !loading && (
           <>
             {/* Totals */}
-            <div className="bg-white border border-slate-200 mb-5 rounded-[10px] p-4">
+            <div className="bg-white border border-line mb-5 rounded-[10px] p-4">
               <div className="font-bold mb-3">
                 Totals{" "}
-                <span className="font-normal text-slate-500 text-[13px]">
+                <span className="font-normal text-ink-muted text-[13px]">
                   {report.scope.branchName} | {report.scope.userName || "Everyone"} | {report.range.from} to {report.range.to}
                 </span>
               </div>
               <div className="grid grid-cols-[repeat(auto-fill,_minmax(150px,_1fr))] gap-2">
                 {KPI_KEYS.map((k) => (
-                  <div key={k} className="bg-slate-50 border border-[#eef2f7] px-2.5 py-2 rounded-lg">
-                    <div className="text-slate-500 text-[11.2px]">{KPI_LABELS[k]}</div>
-                    <div className={`${`font-bold ${report.totals[k] > 0 ? "text-[#1f3864]" : "text-slate-400"}`} text-[17.6px]`}>{report.totals[k]}</div>
+                  <div key={k} className="bg-[#fafaf9] border border-line px-2.5 py-2 rounded-lg">
+                    <div className="text-ink-muted text-[11px]">{KPI_LABELS[k]}</div>
+                    <div className={`font-bold ${report.totals[k] > 0 ? "text-brand-dark" : "text-ink-muted"} text-[17.6px]`}>{report.totals[k]}</div>
                   </div>
                 ))}
               </div>
             </div>
 
             {/* Week-by-week table */}
-            <div className="bg-white border border-slate-200 mb-5 rounded-[10px] p-4">
+            <div className="bg-white border border-line mb-5 rounded-[10px] p-4">
               <div className="font-bold mb-3">Week by week</div>
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px] border-collapse">
                   <thead>
                     <tr>
-                      <th className="text-left px-2.5 py-2 border-b-2 border-b-slate-200 sticky left-0 bg-white">Week</th>
+                      <th className="text-left px-2.5 py-2 border-b-2 border-b-line sticky left-0 bg-white">Week</th>
                       {KPI_KEYS.map((k) => (
-                        <th key={k} className="text-right px-2.5 py-2 border-b-2 border-b-slate-200 whitespace-nowrap">{KPI_LABELS[k]}</th>
+                        <th key={k} className="text-right px-2.5 py-2 border-b-2 border-b-line whitespace-nowrap text-ink-muted">{KPI_LABELS[k]}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
                     {report.weeks.map((w) => (
                       <tr key={w.label}>
-                        <td className="px-2.5 py-2 border-b border-b-slate-100 whitespace-nowrap sticky left-0 bg-white">{w.label}</td>
+                        <td className="px-2.5 py-2 border-b border-[#ecebea] whitespace-nowrap sticky left-0 bg-white">{w.label}</td>
                         {KPI_KEYS.map((k) => (
-                          <td key={k} className={`text-right px-2.5 py-2 border-b border-b-slate-100 ${w.kpis[k] > 0 ? "text-[#1f3864] font-semibold" : "text-slate-300 font-normal"}`}>
+                          <td key={k} className={`text-right px-2.5 py-2 border-b border-[#ecebea] ${w.kpis[k] > 0 ? "text-brand-dark font-semibold" : "text-ink-muted font-normal"}`}>
                             {w.kpis[k]}
                           </td>
                         ))}
                       </tr>
                     ))}
-                    <tr className="bg-slate-50">
-                      <td className="px-2.5 py-2 font-bold sticky left-0 bg-slate-50">TOTAL</td>
+                    <tr className="bg-[#fafaf9]">
+                      <td className="px-2.5 py-2 font-bold sticky left-0 bg-[#fafaf9]">TOTAL</td>
                       {KPI_KEYS.map((k) => (
                         <td key={k} className="text-right px-2.5 py-2 font-bold">{report.totals[k]}</td>
                       ))}
@@ -307,30 +307,32 @@ export default function ReportsPage() {
 
             {/* Weekly note (single-week ranges only) */}
             {singleWeek && (
-              <div className="bg-white border border-slate-200 mb-5 rounded-[10px] p-4">
+              <div className="bg-white border border-line mb-5 rounded-[10px] p-4">
                 <div className="font-bold mb-1">Weekly note</div>
-                <div className="text-[13px] text-slate-500 mb-2.5">
+                <div className="text-[13px] text-ink-muted mb-2.5">
                   Highlights and blockers for {mondayOf(from)}
                   {report.myNote?.userName ? ` (saved by ${report.myNote.userName})` : ""}
                 </div>
                 <div className="grid gap-2.5">
                   <div>
-                    <div style={labelStyle}>Highlights</div>
+                    <div className={labelStyle}>Highlights</div>
                     <textarea
+                      className={`${inputStyle} w-full`}
                       value={highlights}
                       onChange={(e) => { setHighlights(e.target.value); setNoteTouched(true); }}
                       rows={3}
-                      style={{ ...inputStyle, width: "100%", resize: "vertical" }}
+                      style={{ resize: "vertical" }}
                       placeholder="What went well this week..."
                     />
                   </div>
                   <div>
-                    <div style={labelStyle}>Blockers</div>
+                    <div className={labelStyle}>Blockers</div>
                     <textarea
+                      className={`${inputStyle} w-full`}
                       value={blockers}
                       onChange={(e) => { setBlockers(e.target.value); setNoteTouched(true); }}
                       rows={2}
-                      style={{ ...inputStyle, width: "100%", resize: "vertical" }}
+                      style={{ resize: "vertical" }}
                       placeholder="What held things up..."
                     />
                   </div>
@@ -349,7 +351,7 @@ export default function ReportsPage() {
                 <Badge color="yellow">Note</Badge>
                 <span className="text-[13px] font-semibold">Data limitations</span>
               </div>
-              <ul className="pl-[18px] text-slate-500 text-[13px] m-0">
+              <ul className="pl-[18px] text-ink-muted text-[13px] m-0">
                 {report.limitations.map((l) => (
                   <li key={l} className="mb-1">{l}</li>
                 ))}
