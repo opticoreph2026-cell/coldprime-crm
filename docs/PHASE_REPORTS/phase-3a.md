@@ -1,7 +1,7 @@
 # PHASE REPORT — Phase 3a: Quotation Pricing Engine
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: **BUILT — pure library, behind CI.** No deploy, no database change, no UI.
+Status: **BUILT — pure library, CI green on main.** No deploy, no database change, no UI.
 Created: 2026-12-05 · Updated: 2026-12-05
 Authority: `docs/DECISIONS.md` §9 (I-2 resolved 2026-12-05) and C-12.
 
@@ -36,6 +36,7 @@ Phase 3a is the pure pricing library described in C-12 and D5. It has no DB, Pri
 
 ## Test evidence
 
+- CI run **47481866763** (run #21) on commit **`5c1a496`**: **success** (`https://github.com/opticoreph2026-cell/coldprime-crm/actions/runs/47481866763`).
 - `npm test`: **103/103 passing** (11 files), including **32** pricing tests.
 - `npx tsc --noEmit`: clean.
 - `npm run lint`: 0 errors, 5 pre-existing warnings in `lib/outbox.test.ts`.
@@ -71,7 +72,7 @@ Database models/migrations, item master, persisted price-book tables, importer U
 
 ## Gate status
 
-- Phase 3a is a pure library and can merge behind CI; **nothing deploys**.
+- Phase 3a is a pure library and is merged behind CI (run 47481866763 on `5c1a496`); **nothing deploys**.
 - Phase 0 remains **unconfirmed** (staging deploy, restore drill, UI/data audit reviews).
 - Phase 1a/1b remain **deferred, not waived**.
 - Phase 2 does **not** start until Phase 0 is confirmed.
@@ -81,6 +82,6 @@ Database models/migrations, item master, persisted price-book tables, importer U
 
 ## Next
 
-1. Run CI on `main`; record the run id.
+1. ~~Run CI on `main`; record the run id.~~ Done: run **47481866763** (run #21) on `5c1a496` is green.
 2. Julius reviews this report and confirms C-13 / CEC0757→CEC0758 / 75% labor intent.
 3. Phase 3a is complete as a library. Do not start Phase 3b/4 or Phase 2 until the gate conditions in C-12 are met.

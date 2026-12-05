@@ -3,7 +3,7 @@
 - **Created:** 2026-11-24
 - **Document hierarchy (per master §0/line 8):** `COLDPRIME_MASTER_INSTRUCTIONS.md` > `COLDPRIME_FEATURE_SPEC.md` > `ARCHITECTURE_AUDIT.md`
 - **Current codebase baseline:** `0f11172` (Phase 0 + Phase 1 shell slices 1–16)
-- **Status:** Phase 0 build slices delivered but the exit gate is **not closed** (CI green; staging deploy, restore drill and the UI/data audit reviews are still open). Phase 1a/1b gates are **deferred, not waived** (C-12). Phase 3a is **built as a pure library** (`docs/PHASE_REPORTS/phase-3a.md`). Phase 2 does not start until Phase 0 is confirmed; Phase 4 stays blocked until Phase 1a passes. Evidence: `docs/PHASE_REPORTS/phase-0.md`, `phase-3a.md` and §10 below.
+- **Status:** Phase 0 build slices delivered but the exit gate is **not closed** (CI green; staging deploy, restore drill and the UI/data audit reviews are still open). Phase 1a/1b gates are **deferred, not waived** (C-12). Phase 3a is **built as a pure library**, CI green on `5c1a496` (`docs/PHASE_REPORTS/phase-3a.md`). Phase 2 does not start until Phase 0 is confirmed; Phase 4 stays blocked until Phase 1a passes. Evidence: `docs/PHASE_REPORTS/phase-0.md`, `phase-3a.md` and §10 below.
 
 ---
 
@@ -101,6 +101,7 @@ Working plan confirmed by C-3. R1 is the first production release; Phase 2 remai
 | 2026-11-24 | DOC-01 conflicts resolved in Phase 0 (templates path, bulk send flag, SEED_KEY) | OpenCode |
 | 2026-12-05 | I-1/I-2/I-3 updated after analysing CEC0622 quotation workbook; rules recorded in `docs/reference/QUOTATION_WORKBOOK_ANALYSIS.md` | OpenCode |
 | 2026-12-05 | I-2 resolved by Julius: A1–A6, B1–B4, C1–C10, D1–D5 recorded in §9; rounding corrections accepted; 75% labor seeded as editable scenario default; C-12 accepted with conditions; C-13 proposed; I-11 added; Phase 0/1a/1b status recorded in §10 | Julius / OpenCode |
+| 2026-12-05 | Phase 3a pure pricing library built; CI run **47481866763** (run #21) on `5c1a496` green; report recorded in `docs/PHASE_REPORTS/phase-3a.md` | OpenCode |
 
 ---
 
@@ -281,7 +282,7 @@ The CRM has no Excel capacity limits. Keep at most a soft performance warning fo
 | Phase 1a | **NOT MET / DEFERRED** | No registry for Account/Contact/Opportunity; no permission sets/capabilities/central access layer + test matrix; no `DocumentSequence`; no soft delete/optimistic concurrency; shell lacks persistent workspace tabs, `?` help and dark mode/WCAG audit. |
 | Phase 1b | **NOT MET / DEFERRED** | No full `ListView` (saved views, filters, column picker, inline edit, mass actions, kanban, server paging); no Path/highlights/related lists/activity composer/timeline/Feed/approvals; Setup still legacy; no custom fields/indexing; PH HVAC picklists absent; acceptance checklist and 50k-row benchmark not run. |
 | Phase 2 | **NOT STARTED** | Blocked until Phase 0 is confirmed (C-12). |
-| Phase 3a | **BUILT (pure library)** | `lib/pricing/` + 40-line synthetic fixture + 32 tests. No deploy, no DB/UI. Report: `docs/PHASE_REPORTS/phase-3a.md`. |
+| Phase 3a | **BUILT (pure library), CI GREEN** | `lib/pricing/` + 40-line synthetic fixture + 32 tests. CI run **47481866763** (run #21) on `5c1a496` green. No deploy, no DB/UI. Report: `docs/PHASE_REPORTS/phase-3a.md`. |
 | Phase 4 | **BLOCKED** | Needs Phase 1a shell and object registry. |
 | Phase 5 | **BLOCKED** | Needs I-3 and I-4; approval thresholds still `UNCONFIRMED`. |
 
