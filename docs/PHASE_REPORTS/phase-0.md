@@ -6,13 +6,13 @@ Created: 2026-11-24 · Updated: 2026-12-05
 
 ## Exit gate (per master §5)
 
-- [x] CI green on `main` — run **#19** (`47473899408`), commit `0f11172`, conclusion **success**, completed 2026-12-05T03:35:05Z. Run #18 (`47469813096`, `edfcbc8`) was also green.
+- [x] CI green on `main` — run **#25** (`47493287873`), commit `66cd208`, conclusion **success**: `ci` success, `staging-check` success (secret absent → flagged), `staging-rehearsal` skipped as designed. Earlier green runs: #19 (`47473899408`, `0f11172`) and #18 (`47469813096`, `edfcbc8`).
 - [x] `npm audit --omit=dev` meets the written gate: **0 critical, 0 high, 6 moderate** (`exceljs → archiver → archiver-utils/glob/rimraf/zip-stream`). The earlier "0 vulnerabilities" claim in this report was stale. `npm audit fix --force` would downgrade `exceljs` to 0.3.0, so it is not applied.
 - [x] `npx tsc --noEmit` clean
 - [x] `npm run lint` — 0 errors, 5 warnings (`lib/outbox.test.ts`)
 - [x] `npm test` — current suite **103/103 passing** (11 files), including the Phase 3a pricing tests; Phase 0 baseline was 71/71.
 - [x] Migration sequence check passes (15 sequential files)
-- [ ] Staging deploys from CI — `.github/workflows/ci.yml` now has `staging-check` and `staging-rehearsal` jobs; the rehearsal applies pending Prisma migrations after `ci` and skips with a notice until `STAGING_DATABASE_URL` exists. The separate Supabase staging project and secret are not created yet.
+- [ ] Staging deploys from CI — `.github/workflows/ci.yml` now has `staging-check` and `staging-rehearsal` jobs; the rehearsal applies pending Prisma migrations after `ci` and skips with a notice until `STAGING_DATABASE_URL` exists. Verified on run **#25**: `staging-check` success, rehearsal skipped because the secret is absent. The separate Supabase staging project and secret are not created yet.
 - [ ] Backup + tested restore drill documented — `docs/RUNBOOK_BACKUP.md` now exists with the dump/PITR/drill procedure; PITR is not enabled and no drill evidence is recorded yet.
 - [ ] `docs/UI_AUDIT.md` reviewed by Julius — exists; live screenshots/walkthrough pending.
 - [ ] `docs/DATA_AUDIT.md` reviewed by Julius — exists; review not recorded.
@@ -27,6 +27,7 @@ Created: 2026-11-24 · Updated: 2026-12-05
 | 4 | Event outbox skeleton: EventOutbox model + migration 015, lib/outbox.ts (emitInTransaction, publishOutbox, ALLOWED_AUTOMATION_ACTIONS whitelist), unit tests | c3c7c25 |
 | 5 | CI fix: remove invalid `prisma db push --skip-generate` step; migrations validated by sequence check + staging rehearsal | 25f69c8 |
 | 6 | Sanitized CEC0622 workbook analysis; input register update; CI #19 green | 0f11172 |
+| 7 | C-13 accepted; 75% labor confirmed; secret-gated staging migration rehearsal; CI #25 green | 66cd208 |
 
 ## Docs added
 
@@ -56,9 +57,9 @@ The 16 Phase 1 shell slices are reskin work, not gate completion. Phase 2 has no
 
 ## Next
 
-Phase 3a is built and CI green (`5c1a496`), and I-11 is resolved. The next work is **Phase 0 close-out**, not Phase 2 or Phase 3b:
+Phase 3a is built and CI green, C-13 is accepted, I-11 is resolved, and the CI staging rehearsal job exists (`66cd208`). The next work is **Phase 0 close-out**, not Phase 2 or Phase 3b:
 
-1. Provision the staging Supabase project and add `STAGING_DATABASE_URL`; add the CI staging deploy/rehearsal job.
+1. Provision the staging Supabase project and add `STAGING_DATABASE_URL`; the CI rehearsal job is already in place and will run once the secret exists.
 2. Enable PITR; execute the restore drill in `docs/RUNBOOK_BACKUP.md`; record the evidence.
 3. Julius reviews `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`.
 
