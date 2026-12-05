@@ -1,7 +1,7 @@
 # PHASE REPORT — Phase 0: Stabilize
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: **IN PROGRESS — exit gate NOT closed.** CI is green; staging deploy, restore drill and the UI/data audit reviews remain open.
+Status: **IN PROGRESS — exit gate NOT closed.** CI is green; the backup/restore runbook is written, but staging deploy, PITR enablement, the restore drill and the UI/data audit reviews remain open.
 Created: 2026-11-24 · Updated: 2026-12-05
 
 ## Exit gate (per master §5)
@@ -10,10 +10,10 @@ Created: 2026-11-24 · Updated: 2026-12-05
 - [x] `npm audit --omit=dev` meets the written gate: **0 critical, 0 high, 6 moderate** (`exceljs → archiver → archiver-utils/glob/rimraf/zip-stream`). The earlier "0 vulnerabilities" claim in this report was stale. `npm audit fix --force` would downgrade `exceljs` to 0.3.0, so it is not applied.
 - [x] `npx tsc --noEmit` clean
 - [x] `npm run lint` — 0 errors, 5 warnings (`lib/outbox.test.ts`)
-- [x] `npm test` — 71/71 passing (8 files)
+- [x] `npm test` — current suite **103/103 passing** (11 files), including the Phase 3a pricing tests; Phase 0 baseline was 71/71.
 - [x] Migration sequence check passes (15 sequential files)
 - [ ] Staging deploys from CI — `.github/workflows/ci.yml` has only the `ci` job; no `STAGING_DATABASE_URL`; the separate Supabase staging project is not created.
-- [ ] Backup + tested restore drill documented — `docs/RUNBOOK_BACKUP.md` does not exist; PITR is not enabled; no drill evidence.
+- [ ] Backup + tested restore drill documented — `docs/RUNBOOK_BACKUP.md` now exists with the dump/PITR/drill procedure; PITR is not enabled and no drill evidence is recorded yet.
 - [ ] `docs/UI_AUDIT.md` reviewed by Julius — exists; live screenshots/walkthrough pending.
 - [ ] `docs/DATA_AUDIT.md` reviewed by Julius — exists; review not recorded.
 
@@ -33,6 +33,7 @@ Created: 2026-11-24 · Updated: 2026-12-05
 - `docs/DECISIONS.md` — input register (I-1..I-11), I-10 infrastructure decisions, accepted changes C-1..C-12 plus proposed C-13, data profile, DOC-01 conflict resolutions, quotation-engine decisions §9, phase gate status §10
 - `docs/reference/QUOTATION_WORKBOOK_ANALYSIS.md` — sanitized workbook map, pricing rules, linter mapping, arithmetic contract
 - `docs/DATA_AUDIT.md` — production row counts + implications
+- `docs/RUNBOOK_BACKUP.md` — PITR + nightly logical dump + restore drill procedure and evidence log (drill still pending)
 - `.github/workflows/ci.yml` — GitHub Actions CI (ubuntu + Postgres 16)
 
 ## Phase 1 status (2026-12-05)
@@ -51,8 +52,14 @@ The 16 Phase 1 shell slices are reskin work, not gate completion. Phase 2 has no
 - **I-6:** structured vendor price lists → Phase 3b.
 - **I-3:** PCAB/registration per branch and client PDF layout → Phase 5.
 - **I-4:** discount threshold + PO approval matrix → Phases 5, 8.
-- **I-11:** confirm CEC0757 as highest issued and choose one shared sequence or branch prefixes.
+- **I-11:** **RESOLVED 2026-12-05** — continue the document-control series at **CEC0758** (last issued CEC0757); last number configurable in Setup; one shared `CEC` series at launch. Allocation lands with `DocumentSequence` in Phase 1a/3b.
 
 ## Next
 
-Record the decision docs (this commit), then start **Phase 3a** as a pure `lib/pricing/` library. Do not deploy, do not start Phase 2, and do not polish the shell. Phase 0 stays unconfirmed until the four open gate items close.
+Phase 3a is built and CI green (`5c1a496`), and I-11 is resolved. The next work is **Phase 0 close-out**, not Phase 2 or Phase 3b:
+
+1. Provision the staging Supabase project and add `STAGING_DATABASE_URL`; add the CI staging deploy/rehearsal job.
+2. Enable PITR; execute the restore drill in `docs/RUNBOOK_BACKUP.md`; record the evidence.
+3. Julius reviews `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`.
+
+Do not deploy to production, start Phase 2, or start Phase 3b. Phase 0 stays unconfirmed until those gate items close.

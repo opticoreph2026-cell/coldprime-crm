@@ -23,7 +23,7 @@ Legend: **BLOCKED** = needed from Julius/Accounting, no default allowed · **DEF
 | I-8 | Withholding-agent status + BIR e-invoicing coverage (Accounting) | Phase 6 | **BLOCKED** (default allowed) | Default: structured invoice fields + issuance log built, switched **off** per branch. B8 is Must in Phase 6; raise with Accounting at Phase 6 start. |
 | I-9 | Field mode (mobile/offline) in v1? | End of Phase 6 | **OPEN** (decide by) | Default: **not in Release 1**; pulled forward as its own phase only if confirmed (master §Phase 10). |
 | I-10 | Hosting target, private object storage, expected user count/roles, backup target | Phase 0 | **RESOLVED** (2026-11-24) | See §7. Vercel (stay) · **Supabase Storage** with signed URLs · **separate Supabase project** for staging · **PITR + nightly logical dumps** (RPO ≈ 5 min, RTO ≈ 2 h) · **11–30 users at R1 go-live** (~13 roles → permission sets) |
-| I-11 | Quote-number source: highest issued number across Cebu and Manila; one shared series or branch-specific prefixes | Phase 3a (input); Phase 3b (allocation) | **OPEN** (2026-12-05) | No CRM quote log exists yet and the database contains no quote numbers. Highest number found in local quote files is **CEC0757**; proposed next number is **CEC0758**, pending Julius confirming 0757 is the highest issued across both branches. Recommendation: **one shared `CEC` sequence**; branch is recorded on the quote. If separate series are required, define branch prefixes in Setup. |
+| I-11 | Quote-number source: highest issued number across Cebu and Manila; one shared series or branch-specific prefixes | Phase 3a (input); Phase 3b (allocation) | **RESOLVED** (2026-12-05) | Julius confirmed the document-control series continues at **CEC0758** (last issued = **CEC0757**). The last number is a configurable Setup value, so a new series can start at **CEC0000** if required. Active launch series: **one shared `CEC` sequence** across Cebu and Manila; branch is recorded on the quote. Per-branch series remain configurable in Setup. Allocation is transactional in `DocumentSequence` (Phase 1a/3b). |
 
 ---
 
@@ -102,6 +102,7 @@ Working plan confirmed by C-3. R1 is the first production release; Phase 2 remai
 | 2026-12-05 | I-1/I-2/I-3 updated after analysing CEC0622 quotation workbook; rules recorded in `docs/reference/QUOTATION_WORKBOOK_ANALYSIS.md` | OpenCode |
 | 2026-12-05 | I-2 resolved by Julius: A1–A6, B1–B4, C1–C10, D1–D5 recorded in §9; rounding corrections accepted; 75% labor seeded as editable scenario default; C-12 accepted with conditions; C-13 proposed; I-11 added; Phase 0/1a/1b status recorded in §10 | Julius / OpenCode |
 | 2026-12-05 | Phase 3a pure pricing library built; CI run **47481866763** (run #21) on `5c1a496` green; report recorded in `docs/PHASE_REPORTS/phase-3a.md` | OpenCode |
+| 2026-12-05 | I-11 resolved: next document-control number **CEC0758** (last issued CEC0757); last number configurable in Setup; one shared `CEC` series at launch | Julius / OpenCode |
 
 ---
 
@@ -112,7 +113,7 @@ Working plan confirmed by C-3. R1 is the first production release; Phase 2 remai
 | Hosting | **Stay on Vercel** for R1 | CI builds on ubuntu runners (removes the win32 local-build gap). Optional: custom domain in Phase 0. |
 | Object storage | **Supabase Storage** (private buckets + signed URLs) | Owner: create bucket(s) `documents`, `drawings`, `attachments` in the Supabase project; service-role key stays server-side only. |
 | Staging | **Separate Supabase project** | Owner: provision project + copy schema (migrations 001–015 replayed), then add `STAGING_DATABASE_URL` in Vercel/CI. **Not yet done** — this is a Phase 0 gate blocker. |
-| Backups | **PITR + nightly logical dumps** | Owner: enable PITR on the production plan; dumps go to Supabase Storage with 30-day retention. RPO ≈ 5 min, RTO ≈ 2 h. Restore drill documented in `docs/RUNBOOK_BACKUP.md` (Phase 0). |
+| Backups | **PITR + nightly logical dumps** | Owner: enable PITR on the production plan; dumps go to Supabase Storage with 30-day retention. RPO ≈ 5 min, RTO ≈ 2 h. Procedure written in `docs/RUNBOOK_BACKUP.md` (2026-12-05); PITR enablement and restore-drill evidence are still pending. |
 | Users | **11–30 at R1 go-live** | Build permission sets for the ~13 spec roles; paginated list views remain required but 50k-row benchmark is a safety margin, not a current volume. |
 | Rate limiting | **DEFAULTED:** Postgres-backed fixed-window limiter (`RateLimit` table), no new vendor | Meets the shared-store requirement across serverless instances. Alternative if preferred: Upstash Redis / Vercel KV. Flag for confirmation. |
 
@@ -138,7 +139,7 @@ These are Julius's answers to the CEC0622 workbook questions and the Phase 3a ru
 | ID | Subject | Decision |
 |---|---|---|
 | **A1** | Rounding | Production is **centavo-per-line**, half away from zero (Excel `ROUND`, not banker's rounding). Round the unit price, then the line amount; sum rounded lines. Internal costs use the same order. VAT is computed **once on the net total** and rounded, never per line. `legacy-unrounded` mode exists only for CEC0622 workbook parity; it is not a production mode. Money is integer centavos or exact decimal, never binary floats. |
-| **A2** | Quote numbering | `CEC` + 4 digits allocated by `DocumentSequence`; revisions `Rev n`. `CEC0622` fits the series. Highest local quote file found is **CEC0757**; proposed next is **CEC0758**, pending confirmation that 0757 is the highest across both branches. Series scope is still open (I-11). |
+| **A2** | Quote numbering | `CEC` + 4 digits allocated by `DocumentSequence`; revisions `Rev n`. `CEC0622` fits the series. Next number is **CEC0758** (last issued CEC0757). The last number is a configurable Setup value; a new series may start at **CEC0000**. Active launch series is one shared `CEC` sequence; per-branch series remain configurable. |
 | **A3** | Discount controls | `B24 Apply client discount` gates **both** the per-line equipment discount and `B25 Extra lump-sum discount`. With B24 = No the extra discount is also off (workbook `P3676` is inside the `IF`). Client discount applies to **equipment material only** — never labor or non-equipment materials. |
 | **A4** | Linter | The 13 workbook `Checks` become `L-01`–`L-13` in sheet order. `L-06`, `L-07` and `L-13` are Excel capacity limits (1,700 lines, 2,200 display rows, 15 categories) and are **advisory/retired** in the CRM. `L-05` (qty 0 / no price) stays warning-only. `L-08`–`L-11` are blocking tie-outs. Spec rules become `L-14`–`L-18`. |
 | **A5** | Procurement grouping | Group by **item-master ID**, not free-text description. The workbook currently groups by `description + unit`; the importer fuzzy-matches to the item master with human confirmation. Unmatched lines stay free-text and flagged. Phase 3b/4, not 3a. |
@@ -160,7 +161,7 @@ These are Julius's answers to the CEC0622 workbook questions and the Phase 3a ru
 | **D1** | Phase sequencing (C-12) | Phase 3a may start before Phase 2 **only** as a pure library. Phase 1a/1b gates are deferred, not waived. Phase 3a may merge behind CI, but nothing deploys and Phase 2 does not start until Phase 0 is confirmed. Phase 4 stays blocked until Phase 1a passes. |
 | **D2** | Phase 0 evidence | Phase 0 stays **unconfirmed** until CI #19 is green and the exit-gate evidence (staging deploy, restore drill, UI/data audit reviews) is complete. CI #19 is green; the other items are still open. |
 | **D3** | Golden-test gate change | C-13 is **proposed**, not yet accepted: private `legacy-unrounded` parity, synthetic CI goldens, documented production deviation. |
-| **D4** | Quote-number source | No CRM quote log or DB quote records exist. Local file evidence points to CEC0757 as the highest; next is CEC0758 pending confirmation. Recommend one shared `CEC` sequence; branch-specific prefixes remain an option in Setup. |
+| **D4** | Quote-number source | Julius confirmed **CEC0758** as the next number and that the last number is configurable in Setup. One shared `CEC` sequence at launch; branch-specific prefixes remain an option in Setup. |
 | **D5** | Phase 3a boundary | Phase 3a is the pure engine only. It excludes DB models/migrations, item master, price-book tables, importer UI, quotation builder, PDF, approvals, issue/send and `DocumentSequence` allocation. Those are Phase 3b/4/5 or Phase 1a. |
 
 ### 9.2 Arithmetic order (A1, accepted with corrections)
@@ -229,13 +230,13 @@ Julius's numbering assumption is confirmed: in `Checks` row order, checks 6, 7 a
 
 The CRM has no Excel capacity limits. Keep at most a soft performance warning for very large quotes.
 
-### 9.7 Numbering (A2, D4)
+### 9.7 Numbering (A2, D4, I-11 resolved)
 
 - Format: `CEC` + 4 digits, allocated by `DocumentSequence`; revisions use `Rev n`.
-- No CRM quote log exists and the database has no quote records. Highest local quote file found: **CEC0757**.
-- Proposed start: **CEC0758**, pending Julius confirming CEC0757 is the highest issued across both Cebu and Manila.
-- Recommendation: **one shared `CEC` sequence** across both branches; branch is recorded on the quote. If separate series are required, define branch prefixes in Setup.
-- Phase 3a accepts a quote number as input. Allocation integration is Phase 3b/1a.
+- Julius confirmed: continue the document-control series at **CEC0758** (last issued = **CEC0757**).
+- The **last issued number is configurable in Setup**. A new series can start at **CEC0000** (first allocation `CEC0001`). An admin change must be permissioned, audited and cannot move below an already-issued number.
+- Active launch series: **one shared `CEC` sequence** across Cebu and Manila; branch is recorded on the quote. Per-branch series remain configurable in Setup.
+- Phase 3a accepts a quote number as input. Allocation integration is Phase 1a/3b.
 
 ### 9.8 Fixtures and tests (A6, C9, D3)
 
@@ -263,8 +264,8 @@ The CRM has no Excel capacity limits. Keep at most a soft performance warning fo
 
 ### 9.11 Open items from this resolution
 
-1. Confirm **CEC0757** is the highest issued quote across both branches and approve **CEC0758** as the start.
-2. Choose **one shared `CEC` sequence** or branch-specific prefixes.
+1. ~~Confirm **CEC0757** is the highest issued quote across both branches and approve **CEC0758** as the start.~~ **RESOLVED 2026-12-05:** continue at **CEC0758**; last number configurable.
+2. ~~Choose **one shared `CEC` sequence** or branch-specific prefixes.~~ **RESOLVED 2026-12-05:** one shared `CEC` series at launch; per-branch configurable later.
 3. Confirm whether the **75% labor-counted** scenario value is intentional (it is seeded editable either way).
 4. Confirm **C-13** (private legacy parity + synthetic CI goldens + documented production deviation).
 5. I-1: 1–2 more quotations including a revision, plus the issued client PDF.
@@ -278,7 +279,7 @@ The CRM has no Excel capacity limits. Keep at most a soft performance warning fo
 
 | Gate | Status | Evidence / gap |
 |---|---|---|
-| Phase 0 | **NOT CONFIRMED** | CI #19 green (`0f11172`, 2026-12-05T03:35:05Z); `tsc` clean; lint 0 errors/5 warnings; 71/71 tests; `db:check` 15 files; `npm audit --omit=dev` 0 critical/0 high/**6 moderate**. Open: staging deploy job + `STAGING_DATABASE_URL`; `docs/RUNBOOK_BACKUP.md` + restore drill; `UI_AUDIT.md` and `DATA_AUDIT.md` reviewed by Julius. |
+| Phase 0 | **NOT CONFIRMED** | CI #19 green (`0f11172`, 2026-12-05T03:35:05Z); `tsc` clean; lint 0 errors/5 warnings; current suite 103/103 tests; `db:check` 15 files; `npm audit --omit=dev` 0 critical/0 high/**6 moderate**. `docs/RUNBOOK_BACKUP.md` written. Open: staging deploy job + `STAGING_DATABASE_URL`; PITR enablement + restore drill evidence; `UI_AUDIT.md` and `DATA_AUDIT.md` reviewed by Julius. |
 | Phase 1a | **NOT MET / DEFERRED** | No registry for Account/Contact/Opportunity; no permission sets/capabilities/central access layer + test matrix; no `DocumentSequence`; no soft delete/optimistic concurrency; shell lacks persistent workspace tabs, `?` help and dark mode/WCAG audit. |
 | Phase 1b | **NOT MET / DEFERRED** | No full `ListView` (saved views, filters, column picker, inline edit, mass actions, kanban, server paging); no Path/highlights/related lists/activity composer/timeline/Feed/approvals; Setup still legacy; no custom fields/indexing; PH HVAC picklists absent; acceptance checklist and 50k-row benchmark not run. |
 | Phase 2 | **NOT STARTED** | Blocked until Phase 0 is confirmed (C-12). |

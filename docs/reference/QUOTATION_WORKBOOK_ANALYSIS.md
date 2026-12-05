@@ -264,8 +264,7 @@ The workbook blocks sending unless all checks pass. These become `L-01`–`L-13`
 
 **Still open:**
 
-- Confirm **CEC0757** is the highest issued quote across Cebu and Manila and approve **CEC0758** as the next number.
-- Choose one shared `CEC` sequence or branch-specific prefixes.
+- **Resolved 2026-12-05:** document-control series continues at **CEC0758** (last issued CEC0757); the last number is configurable in Setup; one shared `CEC` series at launch, with per-branch series configurable later.
 - Confirm whether the **75% labor-counted** scenario value is intentional (seeded editable).
 - Confirm **C-13** (private legacy parity + synthetic CI goldens + documented production deviation).
 - I-1: 1–2 more quotations including a revision, plus the issued client PDF.

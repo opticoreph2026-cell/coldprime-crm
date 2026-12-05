@@ -78,10 +78,10 @@ Database models/migrations, item master, persisted price-book tables, importer U
 - Phase 2 does **not** start until Phase 0 is confirmed.
 - Phase 4 remains **blocked** until Phase 1a passes.
 - C-13 remains **proposed**; the private parity harness follows it pending confirmation.
-- I-11 (highest quote number and shared/branch series) does not block the engine; Phase 3a accepts the quote number as input.
+- I-11 **resolved 2026-12-05:** next document-control number is **CEC0758** (last issued CEC0757); the last number is configurable in Setup; one shared `CEC` series at launch. The engine already accepts the quote number as input; allocation is Phase 1a/3b.
 
 ## Next
 
 1. ~~Run CI on `main`; record the run id.~~ Done: run **47481866763** (run #21) on `5c1a496` is green.
-2. Julius reviews this report and confirms C-13 / CEC0757→CEC0758 / 75% labor intent.
+2. Julius reviews this report and confirms C-13 / 75% labor intent. Numbering is resolved: next is CEC0758.
 3. Phase 3a is complete as a library. Do not start Phase 3b/4 or Phase 2 until the gate conditions in C-12 are met.
