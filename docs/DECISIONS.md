@@ -3,7 +3,7 @@
 - **Created:** 2026-11-24
 - **Document hierarchy (per master §0/line 8):** `COLDPRIME_MASTER_INSTRUCTIONS.md` > `COLDPRIME_FEATURE_SPEC.md` > `ARCHITECTURE_AUDIT.md`
 - **Current codebase baseline:** `0f11172` (Phase 0 + Phase 1 shell slices 1–16)
-- **Status:** Phase 0 build slices delivered but the exit gate is **not closed** (CI green; staging deploy, restore drill and the UI/data audit reviews are still open). Phase 1a/1b gates are **deferred, not waived** (C-12). Phase 3a is approved to start as a pure library once this register is recorded. Phase 2 does not start until Phase 0 is confirmed; Phase 4 stays blocked until Phase 1a passes. Evidence: `docs/PHASE_REPORTS/phase-0.md` and §10 below.
+- **Status:** Phase 0 build slices delivered but the exit gate is **not closed** (CI green; staging deploy, restore drill and the UI/data audit reviews are still open). Phase 1a/1b gates are **deferred, not waived** (C-12). Phase 3a is **built as a pure library** (`docs/PHASE_REPORTS/phase-3a.md`). Phase 2 does not start until Phase 0 is confirmed; Phase 4 stays blocked until Phase 1a passes. Evidence: `docs/PHASE_REPORTS/phase-0.md`, `phase-3a.md` and §10 below.
 
 ---
 
@@ -281,7 +281,7 @@ The CRM has no Excel capacity limits. Keep at most a soft performance warning fo
 | Phase 1a | **NOT MET / DEFERRED** | No registry for Account/Contact/Opportunity; no permission sets/capabilities/central access layer + test matrix; no `DocumentSequence`; no soft delete/optimistic concurrency; shell lacks persistent workspace tabs, `?` help and dark mode/WCAG audit. |
 | Phase 1b | **NOT MET / DEFERRED** | No full `ListView` (saved views, filters, column picker, inline edit, mass actions, kanban, server paging); no Path/highlights/related lists/activity composer/timeline/Feed/approvals; Setup still legacy; no custom fields/indexing; PH HVAC picklists absent; acceptance checklist and 50k-row benchmark not run. |
 | Phase 2 | **NOT STARTED** | Blocked until Phase 0 is confirmed (C-12). |
-| Phase 3a | **APPROVED TO START** | Pure library only, after this register is recorded. No deploy. Phase 3a report to follow. |
+| Phase 3a | **BUILT (pure library)** | `lib/pricing/` + 40-line synthetic fixture + 32 tests. No deploy, no DB/UI. Report: `docs/PHASE_REPORTS/phase-3a.md`. |
 | Phase 4 | **BLOCKED** | Needs Phase 1a shell and object registry. |
 | Phase 5 | **BLOCKED** | Needs I-3 and I-4; approval thresholds still `UNCONFIRMED`. |
 
