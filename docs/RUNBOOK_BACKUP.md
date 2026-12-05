@@ -56,6 +56,7 @@ Retain 30 daily copies. Do not prune until the newest copy has passed its checks
 
 - PostgreSQL client tools version 16 or newer (`pg_dump`, `pg_restore`, `psql`) are installed on the operator machine or CI runner.
 - `PRODUCTION_DATABASE_URL` is available only through the password manager or CI secret store. It is never written to the repo, a shell profile, or a log.
+- Use the Supabase **direct** connection string (or session pooler) for `pg_dump`, not the transaction pooler. Long-running dumps are not reliable through a transaction pooler.
 - `RESTORE_DATABASE_URL` points to a **disposable** database or project, never production.
 - A private backup bucket exists and the operator has write access.
 - The operator has the Supabase project role needed to view PITR and create a restore target.
@@ -91,6 +92,12 @@ pg_dump "$PRODUCTION_DATABASE_URL" \
   --file="$dump"
 ```
 
+Verify the archive is readable before uploading:
+
+```bash
+pg_restore --list "$dump" > /dev/null
+```
+
 ### 5.2 Checksum and manifest
 
 ```powershell
@@ -112,7 +119,7 @@ The manifest must include at least:
   "startedAtUtc": "2026-12-05T18:00:00Z",
   "finishedAtUtc": "2026-12-05T18:04:12Z",
   "pgDumpVersion": "pg_dump (PostgreSQL) 16.x",
-  "migrationCount": 0,
+  "migrationCount": "from SELECT count(*) FROM \"_prisma_migrations\"",
   "rowCounts": {},
   "operator": "job-or-person",
   "sha256": "from the .sha256 file"
