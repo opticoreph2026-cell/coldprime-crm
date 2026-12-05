@@ -61,7 +61,7 @@ All C-1…C-11 accepted as written. No reinterpretation.
 
 **C-12 — Phase 3a before Phase 2 (accepted with conditions, 2026-12-05).** Phase 3a is a pure library: no UI, no database, no migrations, and no dependency on Phase 0 or Phase 1. Phase 1a/1b gates are **deferred, not waived**. Phase 3a may merge behind CI, but nothing deploys and Phase 2 does not start until Phase 0 is confirmed. Phase 4 (the builder) needs the Phase 1a shell and object registry and remains blocked until Phase 1a passes. Full conditions in §9.10.
 
-**C-13 — golden-test evidence (PROPOSED, 2026-12-05).** Master Phase 3 asks golden tests built from real quotations and reproduced to the centavo. Production per-line rounding deliberately deviates from the workbook, and the real fixture must stay private. Proposal: `legacy-unrounded` parity on the private CEC0622 fixture; synthetic golden tests in CI; document the production deviation. Awaiting Julius's explicit confirmation; Phase 3a will use this approach in the meantime.
+**C-13 — golden-test evidence (ACCEPTED, 2026-12-05).** Master Phase 3 asks golden tests built from real quotations and reproduced to the centavo. Production per-line rounding deliberately deviates from the workbook, and the real fixture must stay private. Accepted approach: `legacy-unrounded` parity on the private CEC0622 fixture; synthetic golden tests in CI; the production deviation is documented. The real workbook and centavo-level snapshot stay outside the repo.
 
 ---
 
@@ -103,6 +103,7 @@ Working plan confirmed by C-3. R1 is the first production release; Phase 2 remai
 | 2026-12-05 | I-2 resolved by Julius: A1–A6, B1–B4, C1–C10, D1–D5 recorded in §9; rounding corrections accepted; 75% labor seeded as editable scenario default; C-12 accepted with conditions; C-13 proposed; I-11 added; Phase 0/1a/1b status recorded in §10 | Julius / OpenCode |
 | 2026-12-05 | Phase 3a pure pricing library built; CI run **47481866763** (run #21) on `5c1a496` green; report recorded in `docs/PHASE_REPORTS/phase-3a.md` | OpenCode |
 | 2026-12-05 | I-11 resolved: next document-control number **CEC0758** (last issued CEC0757); last number configurable in Setup; one shared `CEC` series at launch | Julius / OpenCode |
+| 2026-12-05 | C-13 accepted (private legacy parity + synthetic CI goldens + documented production deviation); 75% labor-counted scenario confirmed intentional and kept editable | Julius / OpenCode |
 
 ---
 
@@ -112,7 +113,7 @@ Working plan confirmed by C-3. R1 is the first production release; Phase 2 remai
 |---|---|---|
 | Hosting | **Stay on Vercel** for R1 | CI builds on ubuntu runners (removes the win32 local-build gap). Optional: custom domain in Phase 0. |
 | Object storage | **Supabase Storage** (private buckets + signed URLs) | Owner: create bucket(s) `documents`, `drawings`, `attachments` in the Supabase project; service-role key stays server-side only. |
-| Staging | **Separate Supabase project** | Owner: provision project + copy schema (migrations 001–015 replayed), then add `STAGING_DATABASE_URL` in Vercel/CI. **Not yet done** — this is a Phase 0 gate blocker. |
+| Staging | **Separate Supabase project** | Owner: provision project + production-shaped copy, then add `STAGING_DATABASE_URL` as a repository/environment secret. CI now has a `staging-rehearsal` job that applies pending migrations after `ci`, gated on that secret; it skips with a notice until the project exists. **Project/secret still missing** — Phase 0 gate blocker. |
 | Backups | **PITR + nightly logical dumps** | Owner: enable PITR on the production plan; dumps go to Supabase Storage with 30-day retention. RPO ≈ 5 min, RTO ≈ 2 h. Procedure written in `docs/RUNBOOK_BACKUP.md` (2026-12-05); PITR enablement and restore-drill evidence are still pending. |
 | Users | **11–30 at R1 go-live** | Build permission sets for the ~13 spec roles; paginated list views remain required but 50k-row benchmark is a safety margin, not a current volume. |
 | Rate limiting | **DEFAULTED:** Postgres-backed fixed-window limiter (`RateLimit` table), no new vendor | Meets the shared-store requirement across serverless instances. Alternative if preferred: Upstash Redis / Vercel KV. Flag for confirmation. |
@@ -147,7 +148,7 @@ These are Julius's answers to the CEC0622 workbook questions and the Phase 3a ru
 | **B1** | Costing scenarios | Costing scenarios are editable rows, not fixed formulas. |
 | **B2** | Default costing scenario | Default is **with supporting documents**. Do **not** seed the without-supporting-docs scenario as built-in logic; if retained later, it is admin-only, clearly labelled, and never client-facing. |
 | **B3** | Cost visibility | Costing is visible only with the **cost-view capability**; projection is server-side. Client DTOs never contain cost, margin or vendor-discount fields. |
-| **B4** | 75% labor | Workbook `Costing!C20` and `D20` are `0.75`, labelled "Labor cost counted %", carried from the 2026-11-05 costing. Seed **0.75 as an editable scenario default**, not fixed logic, and record its provenance. Julius still needs to confirm whether 75% is intentional; changing it must not change client pricing. |
+| **B4** | 75% labor | Workbook `Costing!C20` and `D20` are `0.75`, labelled "Labor cost counted %", carried from the 2026-11-05 costing. Julius confirmed **75% is intentional** (2026-12-05). Seed **0.75 as an editable scenario default**, not fixed logic; changing it must not change client pricing. |
 | **C1** | Engine contract | `priceQuote(lines, pricingProfile)` is a pure, versioned, deterministic function. No DB, Prisma, React or Next imports. Output includes `engineVersion` and a stable `profileHash`. |
 | **C2** | Line data | Lines store inputs only. Client prices are computed; they are frozen only when the quote is issued (Phase 5). |
 | **C3** | Settings layering | Org defaults live in Setup. Each quote snapshots them and may edit until issue. Changing defaults never reprices existing quotes. |
@@ -160,7 +161,7 @@ These are Julius's answers to the CEC0622 workbook questions and the Phase 3a ru
 | **C10** | Terms and branch data | T&Cs 1–12 seed verbatim as a versioned Setup template and are snapshotted into each issued quote. PCAB/TIN/registration, bank details and signatories live in Setup per branch, never in the repo. |
 | **D1** | Phase sequencing (C-12) | Phase 3a may start before Phase 2 **only** as a pure library. Phase 1a/1b gates are deferred, not waived. Phase 3a may merge behind CI, but nothing deploys and Phase 2 does not start until Phase 0 is confirmed. Phase 4 stays blocked until Phase 1a passes. |
 | **D2** | Phase 0 evidence | Phase 0 stays **unconfirmed** until CI #19 is green and the exit-gate evidence (staging deploy, restore drill, UI/data audit reviews) is complete. CI #19 is green; the other items are still open. |
-| **D3** | Golden-test gate change | C-13 is **proposed**, not yet accepted: private `legacy-unrounded` parity, synthetic CI goldens, documented production deviation. |
+| **D3** | Golden-test gate change | C-13 is **accepted** (2026-12-05): private `legacy-unrounded` parity, synthetic CI goldens, documented production deviation. |
 | **D4** | Quote-number source | Julius confirmed **CEC0758** as the next number and that the last number is configurable in Setup. One shared `CEC` sequence at launch; branch-specific prefixes remain an option in Setup. |
 | **D5** | Phase 3a boundary | Phase 3a is the pure engine only. It excludes DB models/migrations, item master, price-book tables, importer UI, quotation builder, PDF, approvals, issue/send and `DocumentSequence` allocation. Those are Phase 3b/4/5 or Phase 1a. |
 
@@ -266,8 +267,8 @@ The CRM has no Excel capacity limits. Keep at most a soft performance warning fo
 
 1. ~~Confirm **CEC0757** is the highest issued quote across both branches and approve **CEC0758** as the start.~~ **RESOLVED 2026-12-05:** continue at **CEC0758**; last number configurable.
 2. ~~Choose **one shared `CEC` sequence** or branch-specific prefixes.~~ **RESOLVED 2026-12-05:** one shared `CEC` series at launch; per-branch configurable later.
-3. Confirm whether the **75% labor-counted** scenario value is intentional (it is seeded editable either way).
-4. Confirm **C-13** (private legacy parity + synthetic CI goldens + documented production deviation).
+3. ~~Confirm whether the **75% labor-counted** scenario value is intentional.~~ **RESOLVED 2026-12-05:** intentional; kept as an editable scenario default.
+4. ~~Confirm **C-13** (private legacy parity + synthetic CI goldens + documented production deviation).~~ **RESOLVED 2026-12-05:** accepted.
 5. I-1: 1–2 more quotations including a revision, plus the issued client PDF.
 6. I-3: PCAB/registration details per branch and the client PDF layout.
 7. I-6: structured vendor price lists.
@@ -279,11 +280,11 @@ The CRM has no Excel capacity limits. Keep at most a soft performance warning fo
 
 | Gate | Status | Evidence / gap |
 |---|---|---|
-| Phase 0 | **NOT CONFIRMED** | CI #19 green (`0f11172`, 2026-12-05T03:35:05Z); `tsc` clean; lint 0 errors/5 warnings; current suite 103/103 tests; `db:check` 15 files; `npm audit --omit=dev` 0 critical/0 high/**6 moderate**. `docs/RUNBOOK_BACKUP.md` written. Open: staging deploy job + `STAGING_DATABASE_URL`; PITR enablement + restore drill evidence; `UI_AUDIT.md` and `DATA_AUDIT.md` reviewed by Julius. |
+| Phase 0 | **NOT CONFIRMED** | CI #19 green (`0f11172`, 2026-12-05T03:35:05Z); `tsc` clean; lint 0 errors/5 warnings; current suite 103/103 tests; `db:check` 15 files; `npm audit --omit=dev` 0 critical/0 high/**6 moderate**. `docs/RUNBOOK_BACKUP.md` written; CI staging rehearsal job added and gated on the secret. Open: staging project + `STAGING_DATABASE_URL`; PITR enablement + restore drill evidence; `UI_AUDIT.md` and `DATA_AUDIT.md` reviewed by Julius. |
 | Phase 1a | **NOT MET / DEFERRED** | No registry for Account/Contact/Opportunity; no permission sets/capabilities/central access layer + test matrix; no `DocumentSequence`; no soft delete/optimistic concurrency; shell lacks persistent workspace tabs, `?` help and dark mode/WCAG audit. |
 | Phase 1b | **NOT MET / DEFERRED** | No full `ListView` (saved views, filters, column picker, inline edit, mass actions, kanban, server paging); no Path/highlights/related lists/activity composer/timeline/Feed/approvals; Setup still legacy; no custom fields/indexing; PH HVAC picklists absent; acceptance checklist and 50k-row benchmark not run. |
 | Phase 2 | **NOT STARTED** | Blocked until Phase 0 is confirmed (C-12). |
-| Phase 3a | **BUILT (pure library), CI GREEN** | `lib/pricing/` + 40-line synthetic fixture + 32 tests. CI run **47481866763** (run #21) on `5c1a496` green. No deploy, no DB/UI. Report: `docs/PHASE_REPORTS/phase-3a.md`. |
+| Phase 3a | **BUILT (pure library), CI GREEN** | `lib/pricing/` + 40-line synthetic fixture + 32 tests. CI run **47481866763** (run #21) on `5c1a496` green. C-13 accepted; 75% labor confirmed. No deploy, no DB/UI. Report: `docs/PHASE_REPORTS/phase-3a.md`. |
 | Phase 4 | **BLOCKED** | Needs Phase 1a shell and object registry. |
 | Phase 5 | **BLOCKED** | Needs I-3 and I-4; approval thresholds still `UNCONFIRMED`. |
 

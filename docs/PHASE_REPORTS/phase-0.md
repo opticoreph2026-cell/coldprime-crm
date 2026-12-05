@@ -12,7 +12,7 @@ Created: 2026-11-24 · Updated: 2026-12-05
 - [x] `npm run lint` — 0 errors, 5 warnings (`lib/outbox.test.ts`)
 - [x] `npm test` — current suite **103/103 passing** (11 files), including the Phase 3a pricing tests; Phase 0 baseline was 71/71.
 - [x] Migration sequence check passes (15 sequential files)
-- [ ] Staging deploys from CI — `.github/workflows/ci.yml` has only the `ci` job; no `STAGING_DATABASE_URL`; the separate Supabase staging project is not created.
+- [ ] Staging deploys from CI — `.github/workflows/ci.yml` now has `staging-check` and `staging-rehearsal` jobs; the rehearsal applies pending Prisma migrations after `ci` and skips with a notice until `STAGING_DATABASE_URL` exists. The separate Supabase staging project and secret are not created yet.
 - [ ] Backup + tested restore drill documented — `docs/RUNBOOK_BACKUP.md` now exists with the dump/PITR/drill procedure; PITR is not enabled and no drill evidence is recorded yet.
 - [ ] `docs/UI_AUDIT.md` reviewed by Julius — exists; live screenshots/walkthrough pending.
 - [ ] `docs/DATA_AUDIT.md` reviewed by Julius — exists; review not recorded.
@@ -30,11 +30,11 @@ Created: 2026-11-24 · Updated: 2026-12-05
 
 ## Docs added
 
-- `docs/DECISIONS.md` — input register (I-1..I-11), I-10 infrastructure decisions, accepted changes C-1..C-12 plus proposed C-13, data profile, DOC-01 conflict resolutions, quotation-engine decisions §9, phase gate status §10
+- `docs/DECISIONS.md` — input register (I-1..I-11), I-10 infrastructure decisions, accepted changes C-1..C-13, data profile, DOC-01 conflict resolutions, quotation-engine decisions §9, phase gate status §10
 - `docs/reference/QUOTATION_WORKBOOK_ANALYSIS.md` — sanitized workbook map, pricing rules, linter mapping, arithmetic contract
 - `docs/DATA_AUDIT.md` — production row counts + implications
 - `docs/RUNBOOK_BACKUP.md` — PITR + nightly logical dump + restore drill procedure and evidence log (drill still pending)
-- `.github/workflows/ci.yml` — GitHub Actions CI (ubuntu + Postgres 16)
+- `.github/workflows/ci.yml` — GitHub Actions CI (ubuntu + Postgres 16), plus the secret-gated staging migration rehearsal
 
 ## Phase 1 status (2026-12-05)
 

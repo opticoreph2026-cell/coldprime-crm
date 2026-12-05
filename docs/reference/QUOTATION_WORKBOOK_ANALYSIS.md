@@ -153,7 +153,7 @@ Internal model on top of the net contract price:
 
 > **Tax/BIR flag — do not automate the "without supporting docs" scenario.** It assumes only 20% of material and 0% of equipment costs are supported, which materially understates input VAT and overstates net income. The CRM implements the **with-supporting-docs** model by default; scenario rows remain editable. If the without-docs scenario is retained, keep it admin-only, clearly labelled, and never use it for client-facing documents.
 
-> **75% labor:** both columns use `0.75`, labelled "Labor cost counted %" and carried from the 2026-11-05 costing. Seed it as an **editable scenario default** with that provenance, not fixed logic. Julius to confirm whether 75% is intentional; it never affects client pricing.
+> **75% labor:** both columns use `0.75`, labelled "Labor cost counted %" and carried from the 2026-11-05 costing. Julius confirmed **75% is intentional** (2026-12-05). Seed it as an **editable scenario default** with that provenance, not fixed logic; it never affects client pricing.
 
 **Crew budget:** the workbook compares a crew budget against BOQ labor, leaving labor headroom for subcon margin. The exact figures are withheld here.
 
@@ -265,8 +265,8 @@ The workbook blocks sending unless all checks pass. These become `L-01`–`L-13`
 **Still open:**
 
 - **Resolved 2026-12-05:** document-control series continues at **CEC0758** (last issued CEC0757); the last number is configurable in Setup; one shared `CEC` series at launch, with per-branch series configurable later.
-- Confirm whether the **75% labor-counted** scenario value is intentional (seeded editable).
-- Confirm **C-13** (private legacy parity + synthetic CI goldens + documented production deviation).
+- **Resolved 2026-12-05:** the **75% labor-counted** scenario value is intentional and stays an editable default.
+- **Resolved 2026-12-05:** **C-13 accepted** — private legacy parity + synthetic CI goldens + documented production deviation.
 - I-1: 1–2 more quotations including a revision, plus the issued client PDF.
 - I-3: PCAB/registration per branch and the client PDF layout.
 - I-6: structured vendor price lists.
