@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
-import Link from "next/link";
 import { DOCUMENT_CATEGORIES, COMPANY_TYPE_LABELS } from "@/lib/enums";
 import type { Company, Document, EmailLog } from "@/lib/types";
 import { ErrorBanner, ConfirmDialog, Badge, Button } from "@/components/ui";
@@ -17,14 +16,6 @@ const ACCREDITATION_LABELS: Record<string, string> = {
   UNDER_REVIEW: "Under Review",
   ACCREDITED: "Accredited",
   REJECTED: "Rejected",
-};
-
-const ACCREDITATION_BADGE: Record<string, string> = {
-  NOT_STARTED: "badge-gray",
-  DOCUMENTS_SUBMITTED: "badge-blue",
-  UNDER_REVIEW: "badge-yellow",
-  ACCREDITED: "badge-green",
-  REJECTED: "badge-red",
 };
 
 const ACCREDITATION_STAGE_ORDER: string[] = [
