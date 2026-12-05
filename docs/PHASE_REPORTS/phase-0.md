@@ -1,21 +1,21 @@
 # PHASE REPORT — Phase 0: Stabilize
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: IN PROGRESS — CI green pending (run #5)
-Created: 2026-11-24 · Updated: 2026-11-26
+Status: **IN PROGRESS — exit gate NOT closed.** CI is green; staging deploy, restore drill and the UI/data audit reviews remain open.
+Created: 2026-11-24 · Updated: 2026-12-05
 
 ## Exit gate (per master §5)
 
-- [x] CI green on `main` (run #5 in progress)
-- [x] `npm audit --omit=dev`: 0 vulnerabilities
+- [x] CI green on `main` — run **#19** (`47473899408`), commit `0f11172`, conclusion **success**, completed 2026-12-05T03:35:05Z. Run #18 (`47469813096`, `edfcbc8`) was also green.
+- [x] `npm audit --omit=dev` meets the written gate: **0 critical, 0 high, 6 moderate** (`exceljs → archiver → archiver-utils/glob/rimraf/zip-stream`). The earlier "0 vulnerabilities" claim in this report was stale. `npm audit fix --force` would downgrade `exceljs` to 0.3.0, so it is not applied.
 - [x] `npx tsc --noEmit` clean
-- [x] `npm run lint` clean
-- [x] `npm test`: 71/71 passing
+- [x] `npm run lint` — 0 errors, 5 warnings (`lib/outbox.test.ts`)
+- [x] `npm test` — 71/71 passing (8 files)
 - [x] Migration sequence check passes (15 sequential files)
-- [ ] Staging deploys from CI (needs separate Supabase project + STAGING_DATABASE_URL)
-- [ ] Backup + tested restore drill documented (docs/RUNBOOK_BACKUP.md)
-- [ ] docs/UI_AUDIT.md reviewed by Julius
-- [ ] docs/DATA_AUDIT.md reviewed by Julius
+- [ ] Staging deploys from CI — `.github/workflows/ci.yml` has only the `ci` job; no `STAGING_DATABASE_URL`; the separate Supabase staging project is not created.
+- [ ] Backup + tested restore drill documented — `docs/RUNBOOK_BACKUP.md` does not exist; PITR is not enabled; no drill evidence.
+- [ ] `docs/UI_AUDIT.md` reviewed by Julius — exists; live screenshots/walkthrough pending.
+- [ ] `docs/DATA_AUDIT.md` reviewed by Julius — exists; review not recorded.
 
 ## Slices delivered
 
@@ -26,22 +26,33 @@ Created: 2026-11-24 · Updated: 2026-11-26
 | 3 | Hygiene: bulk-send flag-gated (BULK_SEND_ENABLED, default off), DOC-01 conflicts resolved, src/ deleted, middleware.ts → proxy.ts, shared Postgres rate limiter (RateLimit table, migration 014), RATE_LIMIT_STORE escape hatch | a5575f7, dbcc378, 904323b |
 | 4 | Event outbox skeleton: EventOutbox model + migration 015, lib/outbox.ts (emitInTransaction, publishOutbox, ALLOWED_AUTOMATION_ACTIONS whitelist), unit tests | c3c7c25 |
 | 5 | CI fix: remove invalid `prisma db push --skip-generate` step; migrations validated by sequence check + staging rehearsal | 25f69c8 |
+| 6 | Sanitized CEC0622 workbook analysis; input register update; CI #19 green | 0f11172 |
 
 ## Docs added
 
-- `docs/DECISIONS.md` — input register (I-1..I-10), I-10 infrastructure decisions, accepted deliberate changes C-1..C-11, data profile, DOC-01 conflict resolutions
+- `docs/DECISIONS.md` — input register (I-1..I-11), I-10 infrastructure decisions, accepted changes C-1..C-12 plus proposed C-13, data profile, DOC-01 conflict resolutions, quotation-engine decisions §9, phase gate status §10
+- `docs/reference/QUOTATION_WORKBOOK_ANALYSIS.md` — sanitized workbook map, pricing rules, linter mapping, arithmetic contract
 - `docs/DATA_AUDIT.md` — production row counts + implications
 - `.github/workflows/ci.yml` — GitHub Actions CI (ubuntu + Postgres 16)
 
+## Phase 1 status (2026-12-05)
+
+**Phase 1a — NOT MET / DEFERRED (C-12).** Shell chrome is partial (AppShell, header, launcher, nav, command palette, quick create, notification bell; no persistent workspace tabs, no `?` help, navigation-only search; no dark mode/WCAG audit). No object registry for Account/Contact/Opportunity; no permission sets/capabilities/central access layer + path-by-path test matrix; no `DocumentSequence`; no soft delete/optimistic concurrency. Only the legacy `lib/cost.ts` role helper exists.
+
+**Phase 1b — NOT MET / DEFERRED (C-12).** No full `ListView` (saved views, filters, column picker, inline edit, mass actions, kanban, server paging); no Path/highlights/related lists/activity composer/timeline/Feed/approvals; Setup is the legacy admin pages; no custom fields/indexing; no PH HVAC picklists; acceptance checklist and 50k-row benchmark not run.
+
+The 16 Phase 1 shell slices are reskin work, not gate completion. Phase 2 has not started. Phase 3a is approved as a pure library only; Phase 4 remains blocked until Phase 1a passes.
+
 ## Blocked / awaiting Julius
 
-- I-1: real quotations (client PDF + Excel BOQ/costing) → Phase 3 pricing engine
-- I-2: written pricing rules (discount spread, markups, rounding) → Phase 3
-- I-6: first vendor price lists → Phase 3
-- I-3: Terms 1–12, bank details, quotation PDF/layout → Phase 5
-- I-4: discount threshold + PO approval matrix → Phases 5, 8
-- Staging Supabase project + PITR + backup target (I-10 owner actions)
+- **Phase 0 close-out:** staging Supabase project + `STAGING_DATABASE_URL` + CI staging deploy; PITR + `docs/RUNBOOK_BACKUP.md` + restore drill; review `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`.
+- **I-1:** 1–2 more quotations, including one revision, plus the issued client PDF → full Phase 3 completion.
+- **I-2:** resolved 2026-12-05 (see `docs/DECISIONS.md` §9).
+- **I-6:** structured vendor price lists → Phase 3b.
+- **I-3:** PCAB/registration per branch and client PDF layout → Phase 5.
+- **I-4:** discount threshold + PO approval matrix → Phases 5, 8.
+- **I-11:** confirm CEC0757 as highest issued and choose one shared sequence or branch prefixes.
 
 ## Next
 
-Awaiting Julius's Phase 0 exit-gate confirmation, then Phase 1 (shell + permission sets + Setup + docs/UI_AUDIT.md).
+Record the decision docs (this commit), then start **Phase 3a** as a pure `lib/pricing/` library. Do not deploy, do not start Phase 2, and do not polish the shell. Phase 0 stays unconfirmed until the four open gate items close.

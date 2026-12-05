@@ -3,7 +3,8 @@
 - **Source:** `CEC0622_Cebu_Doctors_Quotation_Automated.xlsx` (received 2026-12-05)
 - **Purpose:** reference for the Phase 3 quotation/pricing engine (inputs I-1 and I-2)
 - **Workbook:** 11 sheets, 708 BOQ lines, one client quotation + one internal costing quotation, procurement summaries, costing simulation, terms, validation checks
-- **Status:** I-1 received (1 of 2–3 requested samples); I-2 pricing rules extracted — **pending Julius sign-off**
+- **Status:** I-1 received (1 of 2–3 requested samples); I-2 **RESOLVED** 2026-12-05 — Julius answered the pricing, rounding, numbering, linter and fixture questions. The engine rules below are now the Phase 3a contract.
+- **Revision 2026-12-05:** corrected rounding (the workbook does not round lines), quote-number format (`CEC0622` fits `CEC` + 4 digits), B24/B25 gating, linter mapping, item-master grouping and fixture policy.
 - **Confidentiality:** the source workbook contains real customer and pricing data and is **not committed** (master operating rule 11). This repository version records the **rules, structure and validation logic only**; client identity, peso amounts, bank details and signatory names are withheld. The full figure-level analysis is kept with the source workbook outside the repo.
 
 ---
@@ -39,7 +40,7 @@ The header block carries:
 | Contact | Optional phone/email |
 | Project, Location | Project name and site address (may differ from billing address) |
 | Subject | Free text; uppercased on the quote |
-| Quotation No. | Free text in Excel; CRM must use the configured series (`CEC` + 4 digits, revisions `Rev n` — spec §12) |
+| Quotation No. | Free text in Excel; CRM must use the configured series (`CEC` + 4 digits, revisions `Rev n` — spec §12). `CEC0622` **does** fit the series; allocation moves to `DocumentSequence` (Phase 3b/1a). |
 | Date | Issue date |
 | Salutation / Intro | Editable greeting and opening paragraph |
 | Prepared by, Checked by, Approved by | Name + title; printed on the Terms page |
@@ -48,7 +49,7 @@ The header block carries:
 
 ## 3. Pricing rules (I-2 draft)
 
-All monetary results are rounded to 2 decimals at the end; the amount in words uses pesos and centavos.
+The workbook stores unrounded doubles and displays 2 decimals. The only `ROUND()` calls in the calculation path are the `Checks` comparisons and `Engine!AW2/AW4` (amount in words). Production deliberately adds **centavo-per-line** rounding; `legacy-unrounded` mode exists only for workbook parity. See §11 for the exact order.
 
 ### 3.1 Equipment lines
 
@@ -56,11 +57,12 @@ Equipment is priced by **grossing up the internal (vendor net) cost** using the 
 
 ```
 Client unit material (SRP) = Internal unit material / (1 − Vendor discount %)
-Client discount amount      = Client material total × Client discount %
-Net equipment price         = Client material total − Client discount amount
+Client material total      = Qty × Client unit material
+Client discount amount     = Client material total × Client discount %
+Net equipment price        = Client material total − Client discount amount
 ```
 
-The `LESS DISCOUNT` line is the sum of all equipment-line discount amounts. Labor is **not** discounted.
+The `LESS DISCOUNT` line is the sum of all equipment-line discount amounts. Labor is **not** discounted, and neither is non-equipment material. In production, round the unit SRP and the line material total to centavos first, then `round(rounded material × client %)`. A vendor price-book net price overrides the equipment-type table when present.
 
 | Equipment type | Vendor discount | Client discount | Net multiplier on internal material |
 |---|---:|---:|---:|
@@ -104,13 +106,13 @@ Category table (defaults used in the sample):
 
 ### 3.3 Discount and VAT
 
-- **Client discount switch:** `Apply client discount = Yes/No`. When off, the SRP is shown without the `LESS DISCOUNT` line.
-- **Extra lump-sum discount (PHP):** optional, added to the equipment discount total.
-- **VAT rate:** 12% (editable).
+- **Client discount switch:** `Apply client discount = Yes/No`. When off, the SRP is shown without the `LESS DISCOUNT` line, **and the extra lump-sum discount is also off** — workbook `P3676 = IF(Apply_Disc="Yes", -(SUM(Q)+Extra_Disc), 0)`.
+- **Extra lump-sum discount (PHP):** optional, inside the same `IF` as the per-line equipment discount.
+- **VAT rate:** 12% (editable). Compute VAT **once on the net total after discount**, then round; never per line.
 - **Client total display:**
   - `VAT Exclusive` → print `GRAND TOTAL (VAT EXCLUSIVE)` only; no VAT line.
   - `VAT Inclusive` → print `NET TOTAL (VAT EXCLUSIVE)`, `ADD: VAT (12%)`, then `GRAND TOTAL (VAT INCLUSIVE)`.
-- The spec requires the quotation to show **both** VAT-inclusive and exclusive totals; the workbook can print either. Treat the spec as authoritative and render both, with the configured mode controlling the headline total. **Confirm with Julius.**
+- The CRM stores **both** VAT-exclusive and VAT-inclusive amounts on every quote. The PDF display mode is per quote: **Exclusive (default), Inclusive, or Both**.
 - Totals only print when at least one line exists; the discount line only prints when the discount is non-zero.
 
 ### 3.4 Ordering and layout
@@ -119,7 +121,7 @@ Category table (defaults used in the sample):
 - Quote output shows section headers, category headers (`A. EQUIPMENT`, …), optional sub-category headers, and a **subtotal after each section**.
 - Client quote columns: `ITEM NO. | AREA SERVED | DESCRIPTION | QTY | UNIT | MATERIAL COST | TOTAL MATERIAL COST | LABOR | TOTAL LABOR COST | TOTAL COST`.
 - Internal quote uses the same 10 columns with internal prices.
-- Limits in Excel: 1,700 BOQ lines, 2,200 quote display rows, 15 sections/categories. The CRM database removes these limits.
+- Limits in Excel: 1,700 BOQ lines, 2,200 quote display rows, 15 sections/categories. The CRM has no such limits; these checks become advisory or are retired (L-06/L-07/L-13).
 
 ---
 
@@ -130,7 +132,7 @@ Category table (defaults used in the sample):
 - 10 categories: General Requirements, A–H, Ducting Works.
 - All 708 lines pass the workbook `Checks` sheet (`OK`).
 - Engine totals, client quote totals, internal quote totals, section subtotals and procurement totals all tie out to the workbook's own checks.
-- The full centavo-level totals are retained with the source workbook and will be used as a private golden-test fixture in Phase 3.
+- The full centavo-level totals are retained with the source workbook and will be used as a private golden-test fixture outside the repo. Production per-line rounding will differ from the workbook's unrounded totals; `legacy-unrounded` mode is what reproduces the workbook to the centavo.
 
 ---
 
@@ -149,7 +151,9 @@ Internal model on top of the net contract price:
 | Contingency | 2% of contract | 2% of contract |
 | VAT payable treated as cost | Yes | Yes |
 
-> **Tax/BIR flag — do not automate the "without supporting docs" scenario.** It assumes only 20% of material and 0% of equipment costs are supported, which materially understates input VAT and overstates net income. The CRM should implement the **with-supporting-docs** model only unless Accounting explicitly approves scenario modeling; if retained, keep it admin-only, clearly labelled, and never use it for client-facing documents.
+> **Tax/BIR flag — do not automate the "without supporting docs" scenario.** It assumes only 20% of material and 0% of equipment costs are supported, which materially understates input VAT and overstates net income. The CRM implements the **with-supporting-docs** model by default; scenario rows remain editable. If the without-docs scenario is retained, keep it admin-only, clearly labelled, and never use it for client-facing documents.
+
+> **75% labor:** both columns use `0.75`, labelled "Labor cost counted %" and carried from the 2026-11-05 costing. Seed it as an **editable scenario default** with that provenance, not fixed logic. Julius to confirm whether 75% is intentional; it never affects client pricing.
 
 **Crew budget:** the workbook compares a crew budget against BOQ labor, leaving labor headroom for subcon margin. The exact figures are withheld here.
 
@@ -163,7 +167,8 @@ Internal model on top of the net contract price:
 | Materials & consumables | 167 |
 | **Combined** | **256** |
 
-- Grouping key: `description + unit` across all floors.
+- Workbook grouping key: `description + unit` across all floors.
+- CRM grouping key: **item-master ID**. The importer fuzzy-matches to the item master with human confirmation; unmatched lines stay free text and are flagged. This is Phase 3b/4, not Phase 3a.
 - Equipment summary also carries `Equipment Type`.
 - `Supplier` and `Lead Time` columns exist but are **blank for all 708 lines** in this sample — vendor price lists (I-6) are still required.
 
@@ -192,23 +197,30 @@ Internal model on top of the net contract price:
 
 ## 8. Validation rules (`Checks`)
 
-The workbook blocks sending unless all checks pass:
+The workbook blocks sending unless all checks pass. These become `L-01`–`L-13` in sheet order, with `L-14`–`L-18` added from the spec:
 
-1. BOQ lines with any problem (missing section/category, invalid equipment type, text numbers, qty 0/no price, client price below internal cost)
-2. Section/category not in the Inputs lists (line would be hidden)
-3. Equipment type missing or not in the discount table
-4. Numbers entered as text
-5. Qty 0 or no price (warning only)
-6. Lines beyond engine capacity
-7. Quote display rows over capacity
-8. Internal quote items vs BOQ total = 0
-9. Client quote items vs BOQ total = 0
-10. Client subtotals vs items = 0
-11. Procurement totals vs BOQ material cost = 0
-12. Client price below internal cost (count)
-13. Section/category list longer than 15 entries
+| Rule | Workbook check | Meaning | CRM severity |
+|---|---|---|---|
+| L-01 | 1 | BOQ lines with any problem (roll-up) | Error roll-up |
+| L-02 | 2 | Section/category not in list; missing description | Error |
+| L-03 | 3 | Equipment type missing or not in list | Error |
+| L-04 | 4 | Number entered as text | Error |
+| L-05 | 5 | Qty 0 or no price | **Warning only** |
+| L-06 | 6 | 1,700-line engine capacity | Advisory / retired |
+| L-07 | 7 | 2,200 quotation display rows | Advisory / retired |
+| L-08 | 8 | Internal quote items vs BOQ total | Blocking tie-out |
+| L-09 | 9 | Client quote items vs BOQ total | Blocking tie-out |
+| L-10 | 10 | Client subtotals vs items | Blocking tie-out |
+| L-11 | 11 | Procurement vs BOQ material cost | Blocking tie-out (Phase 3b/4) |
+| L-12 | 12 | Client price below internal cost | Error/warning |
+| L-13 | 13 | 15 section/category entries | Advisory / retired |
+| L-14 | spec | Unit mismatch | Error |
+| L-15 | spec | Rate drift (stale markup/discount) | Error |
+| L-16 | spec | Negative margin | Warning/error, threshold later |
+| L-17 | spec | Expired price | Warning/error |
+| L-18 | spec | Missing supplier/lead time | Warning |
 
-**CRM implication:** implement the same checks as non-blocking line warnings + a blocking "ready to send" gate (all errors resolved; warnings acknowledged).
+**CRM implication:** implement the same checks, but with errors blocking issue/send and warnings requiring acknowledgement. The Excel capacity checks are advisory or retired; the CRM has no 1,700/2,200/15 limits.
 
 ---
 
@@ -220,8 +232,8 @@ The workbook blocks sending unless all checks pass:
 | Equipment discount table | `EquipmentTypeDiscount` (type, vendor %, client %, effective dates) |
 | Category mark-up table | `CategoryMarkup` (category, material %, labor %, show row, is equipment) |
 | Sections/floors | `QuotationSection` (order, title, show header, subtotal label, work group) |
-| `BOQ` line | `QuotationLine` (section, category, subcategory, area, description, qty, unit, equipment type, internal material/labor unit cost, supplier, lead time; computed client prices/totals; validation status) |
-| Totals block | `QuotationTotals` snapshot (internal totals, client before discount, discount, net, VAT, grand total, amount in words) |
+| `BOQ` line | `QuotationLine` (section, category, subcategory, area, description, qty, unit, equipment type, internal material/labor unit cost, supplier, lead time, item-master link; validation status). **Inputs only** — client prices are computed by the engine. |
+| Totals block | `QuotationTotals` snapshot frozen at issue (internal totals, client before discount, discount, net, VAT-exclusive, VAT, VAT-inclusive, amount in words, engine version/profile hash) |
 | `Quote Client` / `Quote Internal` | PDF renderers over the same data; internal PDF watermarked "CONFIDENTIAL" |
 | `Proc - Equipment` / `Proc - Materials` | Procurement summary views grouped by description + unit |
 | `Costing` | `CostingScenario` (assumptions + results), admin-only; default to with-supporting-docs |
@@ -233,28 +245,60 @@ The workbook blocks sending unless all checks pass:
 
 ---
 
-## 10. Open questions for Julius (I-2 sign-off)
+## 10. Resolved questions (I-2, 2026-12-05) and remaining inputs
 
-1. **Equipment discount table:** are the four vendor/client percentages current, and do they apply by equipment type only — or also by brand/supplier? Should changes be effective-dated?
-2. **Mark-ups:** confirm the 50% material / 60% labor defaults for every category (A. EQUIPMENT material = 0%). Any category-specific exceptions beyond this sample?
-3. **Costing scenarios:** confirm the CRM should implement **only** the "with supporting docs" scenario. The "without supporting docs" scenario is a tax-compliance risk and should not be automated without Accounting/BIR approval.
-4. **Quote numbering:** spec §12 says `CEC` + 4 digits and revisions as `Rev n`; the sample uses free text. Confirm the series and branch prefix.
-5. **Rounding:** 2 decimals and amount-in-words as shown — any rounding to the nearest peso?
-6. **Defaults:** should 30-day validity, 4-month delivery, 50/50 equipment and 20/80 installation terms be branch defaults or per-quote?
-7. **Discount line:** confirm the client discount applies to equipment material only (not labor, not materials).
-8. **I-6:** supplier and lead time are blank in this sample — vendor price lists are still needed for procurement. Vendor quotation PDFs for the same project (Daikin VRV and DX) are available locally and can seed the first price list, subject to confirmation.
-9. **I-3:** can the 12 Terms & Conditions sections be seeded verbatim? Need PCAB/registration details per branch (not present in this workbook).
-10. **PDF layout:** replicate the 10-column layout and letterhead? The embedded logo/letterhead can be reused.
-11. **I-4:** approval thresholds for discounts are still required before Phase 5.
-12. **VAT display:** spec requires both inclusive and exclusive totals; the workbook prints one. Confirm both should appear on the client PDF.
+**Resolved by Julius:**
+
+1. **Equipment discount table:** the four pairs are current — VRV 60/40, SPLIT-RA 45/25, SPLIT-SA 40/20, WINDOW 30/20 — effective-dated per equipment type, with optional brand/vendor override. Vendor price-book net price wins over the type table.
+2. **Mark-ups:** 50% material / 60% labor defaults; `A. EQUIPMENT` 0% material / 60% labor. Org defaults are snapshotted per quote.
+3. **Costing scenarios:** editable rows; default with-supporting-docs; do not seed without-docs as built-in logic; visible only with cost-view capability.
+4. **Quote numbering:** `CEC` + 4 digits; `CEC0622` fits; revisions `Rev n`.
+5. **Rounding:** centavo-per-line production mode, half away from zero, integer centavos/exact decimals; legacy-unrounded mode for workbook parity.
+6. **Defaults:** kept as quote/branch settings; 30-day validity, 4-month delivery, 50/50 equipment and 20/80 installation terms are configurable.
+7. **Discount line:** equipment material only; never labor or non-equipment material; extra discount gated by B24.
+8. **I-6:** Daikin, Everest/Unifresh and Hisense are only a seed list; Procurement will enter all vendors/products. Build bulk import with preview, confirmation, validity and duplicate detection; no hard-coded vendors.
+9. **I-3:** T&Cs 1–12 seed verbatim as a versioned Setup template; PCAB/TIN/bank/signatories per branch in Setup.
+10. **PDF layout:** still needed; the issued client PDF is part of I-1/I-3.
+11. **I-4:** approval thresholds still pending; `UNCONFIRMED` placeholders block Phase 5 only.
+12. **VAT display:** store both VAT-exclusive and VAT-inclusive; PDF option per quote is Exclusive (default), Inclusive, or Both.
+
+**Still open:**
+
+- Confirm **CEC0757** is the highest issued quote across Cebu and Manila and approve **CEC0758** as the next number.
+- Choose one shared `CEC` sequence or branch-specific prefixes.
+- Confirm whether the **75% labor-counted** scenario value is intentional (seeded editable).
+- Confirm **C-13** (private legacy parity + synthetic CI goldens + documented production deviation).
+- I-1: 1–2 more quotations including a revision, plus the issued client PDF.
+- I-3: PCAB/registration per branch and the client PDF layout.
+- I-6: structured vendor price lists.
 
 ---
 
-## 11. Input register impact
+## 11. Arithmetic and rounding specification (Phase 3a contract)
+
+Production mode is `centavo-per-line`; `legacy-unrounded` is test-only parity with this workbook. All money is integer centavos or exact decimal; no binary floats. Rounding is half away from zero (Excel `ROUND`), not banker's rounding.
+
+1. **Internal unit costs:** round to centavos.
+2. **Internal line amounts:** `round(qty × rounded unit)`; line internal total = material + labor.
+3. **Client unit prices:** round SRP/markup to centavos.
+4. **Client line amounts:** `round(qty × rounded unit)`.
+5. **Equipment discount:** `round(rounded line client material × client discount %)`; equipment lines only.
+6. **Line total before discount:** client material + client labor.
+7. **Totals:** sum the rounded lines; do not re-round the sum.
+8. **Extra discount:** included only when `Apply client discount = Yes`.
+9. **Net total:** client total before discount − total discount.
+10. **VAT:** `round(net total × VAT rate)`, once, on the net total.
+11. **VAT-inclusive:** net total + VAT.
+
+Workbook evidence for the ordering: `Engine!L5` grosses up equipment material; `Engine!M5 = E5*L5`; `Engine!Q5 = M5*AB5`; `Engine!P3676 = IF(Apply_Disc="Yes", -(SUM(Q)+Extra_Disc), 0)`; `Engine!P3677 = P3675+P3676`; `Engine!P3678 = P3677*VAT_Rate`; `Engine!P3679 = P3677+P3678`. The workbook does not round these cells; production adds steps 1–5.
+
+---
+
+## 12. Input register impact
 
 | ID | Previous | New status |
 |---|---|---|
 | I-1 | BLOCKED | **PARTIAL (2026-12-05)** — 1 workbook received and analysed; request 1–2 more quotations incl. a revised quote and the issued client PDF |
-| I-2 | BLOCKED | **IN REVIEW (2026-12-05)** — rules extracted above; awaiting Julius sign-off |
+| I-2 | BLOCKED | **RESOLVED (2026-12-05)** — rules, rounding, numbering, linter mapping and fixture policy confirmed; Phase 3a contract recorded in `docs/DECISIONS.md` §9 |
 | I-3 | BLOCKED | **PARTIAL (2026-12-05)** — T&Cs 1–12, bank details, signatories and letterhead found; PCAB/registration per branch still missing |
 | I-6 | BLOCKED (default allowed) | **PARTIAL (2026-12-05)** — vendor quotation PDFs for the Cebu project are available locally; still need structured price lists and other vendors |
