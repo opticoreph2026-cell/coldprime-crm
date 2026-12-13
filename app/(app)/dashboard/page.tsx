@@ -3,8 +3,37 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
+import {
+  Activity,
+  Bell,
+  Briefcase,
+  Building2,
+  CalendarClock,
+  CheckCircle2,
+  Circle,
+  FileCheck2,
+  FileText,
+  FolderKanban,
+  Mail,
+  MapPin,
+  Phone,
+  Pin,
+  Target,
+  TrendingUp,
+  Users,
+} from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import type { DashboardStats } from "@/lib/types";
-import { PageHeader, ErrorBanner, Card, EmptyState, Badge, Button } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, ErrorBanner, LoadingState, PageHeader } from "@/components/ui";
 
 const peso = (v: number) =>
   new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", maximumFractionDigits: 0 }).format(v);
@@ -12,19 +41,32 @@ const peso = (v: number) =>
 const fmtDate = (d: string) =>
   new Date(d).toLocaleDateString("en-PH", { month: "short", day: "numeric" });
 
-const TYPE_ICONS: Record<string, string> = {
-  CALL: "📞", EMAIL: "✉️", MEETING: "🤝", SITE_VISIT: "🚚", FOLLOW_UP: "🔔",
-  QUOTATION: "📄", PROPOSAL: "📑", OTHER: "📌",
+const TYPE_ICON: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
+  CALL: Phone,
+  "Phone Call": Phone,
+  EMAIL: Mail,
+  Email: Mail,
+  MEETING: Users,
+  Meeting: Users,
+  SITE_VISIT: MapPin,
+  "Site Visit": MapPin,
+  FOLLOW_UP: Bell,
+  "Follow-Up": Bell,
+  QUOTATION: FileText,
+  "Quotation Sent": FileText,
+  PROPOSAL: Briefcase,
 };
 
-const CARD_COLORS: Record<string, { bg: string; text: string; sub: string }> = {
-  pipeline: { bg: "#eef4ff", text: "#014486", sub: "#0176d3" },
-  followups: { bg: "#fdf3e1", text: "#8a4b04", sub: "#a96404" },
-  accreditations: { bg: "#f3eaff", text: "#5c1f99", sub: "#7526e3" },
-  upcoming: { bg: "#ebf7e6", text: "#1d6b34", sub: "#2e844a" },
-  week: { bg: "#eef4ff", text: "#014486", sub: "#0176d3" },
-  default: { bg: "#f3f3f3", text: "#5c5c5c", sub: "#5c5c5c" },
+const CARD_STYLES: Record<string, { border: string; value: string; sub: string; iconBg: string }> = {
+  pipeline: { border: "border-t-brand", value: "text-brand-dark", sub: "text-brand", iconBg: "bg-brand-light text-brand" },
+  followups: { border: "border-t-warning", value: "text-[#8a4b04]", sub: "text-warning", iconBg: "bg-[#fdf3e1] text-warning" },
+  accreditations: { border: "border-t-[#7526e3]", value: "text-[#5c1f99]", sub: "text-[#7526e3]", iconBg: "bg-[#f3eaff] text-[#7526e3]" },
+  upcoming: { border: "border-t-success", value: "text-[#1d6b34]", sub: "text-success", iconBg: "bg-[#ebf7e6] text-success" },
+  week: { border: "border-t-brand", value: "text-brand-dark", sub: "text-brand", iconBg: "bg-brand-light text-brand" },
+  default: { border: "border-t-line", value: "text-ink", sub: "text-ink-muted", iconBg: "bg-shell text-ink-muted" },
 };
+
+const CHART_COLORS = ["#0176d3", "#2e844a", "#7526e3", "#a96404", "#0b827c", "#3a49da"];
 
 function SetupChecklist({ stats }: { stats: DashboardStats }) {
   const [ready, setReady] = useState(false);
@@ -46,26 +88,41 @@ function SetupChecklist({ stats }: { stats: DashboardStats }) {
   const doneCount = steps.filter((s) => s.done).length;
   if (doneCount === steps.length) return null;
 
-  const dismiss = () => { localStorage.setItem("cp_setup_dismissed", "1"); setDismissed(true); };
+  const dismiss = () => {
+    localStorage.setItem("cp_setup_dismissed", "1");
+    setDismissed(true);
+  };
 
   return (
-    <Card className="mb-4">
-      <div className="flex justify-between items-center mb-1">
-        <h2 className="text-[13px] font-semibold text-ink">Get started — {doneCount}/{steps.length} done</h2>
-        <Button variant="ghost" size="sm" onClick={dismiss}>Dismiss</Button>
+    <Card padding={16} className="mb-4">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h2 className="text-[13px] font-semibold text-ink">
+          Get started — {doneCount}/{steps.length} complete
+        </h2>
+        <Button variant="ghost" size="sm" onClick={dismiss}>
+          Dismiss
+        </Button>
       </div>
-      <p className="text-[12px] text-ink-muted mb-3">Finish these steps to unlock the full Coldprime workflow.</p>
-      <div className="grid grid-cols-[repeat(auto-fill,_minmax(220px,_1fr))] gap-2">
+      <p className="mb-3 text-[12px] text-ink-muted">
+        Finish these steps to unlock the full Coldprime workflow.
+      </p>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {steps.map((s) => (
           <Link
             key={s.label}
-            href={s.href} className={`flex items-center gap-2 px-3 py-2 rounded border ${s.done
-              ? "border-[#bbf7d0] bg-[#ebf7e6] text-[#1d6b34]"
-              : "border-line bg-white text-ink hover:bg-shell"
-            } no-underline`}
+            href={s.href}
+            className={`flex items-center gap-2 rounded border px-3 py-2 text-[12px] no-underline transition-colors ${
+              s.done
+                ? "border-[#b7e1ba] bg-[#ebf7e6] text-[#1d6b34]"
+                : "border-line bg-white text-ink hover:bg-shell"
+            }`}
           >
-            <span>{s.done ? "✅" : "⬜"}</span>
-            <span className={s.done ? "line-through opacity-70" : "no-underline opacity-100"}>{s.label}</span>
+            {s.done ? (
+              <CheckCircle2 size={15} className="shrink-0 text-success" />
+            ) : (
+              <Circle size={15} className="shrink-0 text-ink-muted" />
+            )}
+            <span className={s.done ? "line-through opacity-75" : ""}>{s.label}</span>
           </Link>
         ))}
       </div>
@@ -79,7 +136,8 @@ export default function DashboardPage() {
   const [error, setError] = useState("");
   const branchName = session?.user?.branchName || "All Branches";
 
-  useEffect(() => {
+  const loadDashboard = () => {
+    setError("");
     fetch("/api/dashboard")
       .then((r) => {
         if (!r.ok) throw new Error("Failed to load dashboard");
@@ -87,31 +145,100 @@ export default function DashboardPage() {
       })
       .then(setStats)
       .catch((e) => setError(e.message || "Failed to load dashboard"));
+  };
+
+  useEffect(() => {
+    loadDashboard();
   }, []);
 
-  if (error) return (
-    <div className="page">
-      <ErrorBanner message={error}>
-        <Button variant="primary" onClick={() => { setError(""); setStats(null); window.location.reload(); }}>Retry</Button>
-      </ErrorBanner>
-    </div>
-  );
+  if (error) {
+    return (
+      <div className="page">
+        <ErrorBanner message={error}>
+          <Button variant="primary" size="sm" onClick={loadDashboard}>
+            Retry
+          </Button>
+        </ErrorBanner>
+      </div>
+    );
+  }
 
-  if (!stats) return <div className="page page-scroll"><p className="text-ink-muted">Loading dashboard…</p></div>;
+  if (!stats) {
+    return (
+      <div className="page page-scroll">
+        <LoadingState message="Loading dashboard…" />
+      </div>
+    );
+  }
 
   const cards = [
-    { key: "pipeline", label: "Pipeline Value", value: peso(stats.pipelineTotal), sub: `${stats.activeLeads} open leads` },
-    { key: "followups", label: "Follow-Ups Due Today", value: stats.followUpsDueToday.toLocaleString(), sub: stats.overdueFollowUps > 0 ? `${stats.overdueFollowUps} overdue` : "on track" },
-    { key: "accreditations", label: "Accreditations Pending", value: stats.accreditationsPending.toLocaleString(), sub: "docs submitted / under review" },
-    { key: "upcoming", label: "Upcoming Follow-Ups", value: stats.upcomingFollowUps.toLocaleString(), sub: "next 7 days" },
-    { key: "week", label: "This Week", value: stats.activitiesThisWeek.toLocaleString(), sub: `${stats.newLeadsThisWeek} new leads since Monday` },
-    { key: "companies", label: "Total Companies", value: stats.totalCompanies.toLocaleString(), sub: "" },
-    { key: "contacts", label: "Total Contacts", value: stats.totalContacts.toLocaleString(), sub: "" },
-    { key: "leads", label: "Active Leads", value: stats.activeLeads.toLocaleString(), sub: "" },
-    { key: "projects", label: "Active Projects", value: stats.activeProjects.toLocaleString(), sub: "" },
+    {
+      key: "pipeline",
+      label: "Pipeline Value",
+      value: peso(stats.pipelineTotal),
+      sub: `${stats.activeLeads} open leads`,
+      href: "/leads",
+      icon: TrendingUp,
+    },
+    {
+      key: "followups",
+      label: "Follow-Ups Due Today",
+      value: stats.followUpsDueToday.toLocaleString(),
+      sub: stats.overdueFollowUps > 0 ? `${stats.overdueFollowUps} overdue` : "on track",
+      href: "/activities",
+      icon: CalendarClock,
+    },
+    {
+      key: "accreditations",
+      label: "Accreditations Pending",
+      value: stats.accreditationsPending.toLocaleString(),
+      sub: "docs submitted / under review",
+      href: "/companies?accreditation=UNDER_REVIEW",
+      icon: FileCheck2,
+    },
+    {
+      key: "upcoming",
+      label: "Upcoming Follow-Ups",
+      value: stats.upcomingFollowUps.toLocaleString(),
+      sub: "next 7 days",
+      href: "/activities",
+      icon: Bell,
+    },
+    {
+      key: "week",
+      label: "This Week",
+      value: stats.activitiesThisWeek.toLocaleString(),
+      sub: `${stats.newLeadsThisWeek} new leads since Monday`,
+      href: "/reports",
+      icon: Activity,
+    },
+    {
+      key: "companies",
+      label: "Total Companies",
+      value: stats.totalCompanies.toLocaleString(),
+      sub: "client accounts",
+      href: "/companies",
+      icon: Building2,
+    },
+    {
+      key: "contacts",
+      label: "Total Contacts",
+      value: stats.totalContacts.toLocaleString(),
+      sub: "saved contacts",
+      href: "/contacts",
+      icon: Users,
+    },
+    {
+      key: "projects",
+      label: "Active Projects",
+      value: stats.activeProjects.toLocaleString(),
+      sub: `${stats.totalProjects} total projects`,
+      href: "/projects",
+      icon: FolderKanban,
+    },
   ];
 
-  const maxPipeline = Math.max(...stats.pipelineByStatus.map((p) => p.value), 1);
+  const totalProjectsCount = stats.projectsByStatus.reduce((sum, p) => sum + p.count, 0) || 1;
 
   return (
     <div className="page">
@@ -119,67 +246,137 @@ export default function DashboardPage() {
         title="Dashboard"
         subtitle={`Coldprime Enterprises Corporation — ${branchName}`}
         actions={
-          <span className="text-[12px] text-ink-muted self-center">
-            This month: <strong className="text-ink">{stats.activitiesThisMonth}</strong> activities · <strong className="text-ink">{stats.newLeadsThisMonth}</strong> new leads
-          </span>
+          <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-muted">
+            <span>
+              This month: <strong className="text-ink">{stats.activitiesThisMonth}</strong> activities ·{" "}
+              <strong className="text-ink">{stats.newLeadsThisMonth}</strong> new leads
+            </span>
+            <Link href="/reports" className="btn btn-secondary btn-sm">
+              <FileText size={13} /> Weekly Report
+            </Link>
+          </div>
         }
       />
 
       <div className="page-scroll">
         <SetupChecklist stats={stats} />
 
-        <div className="grid grid-cols-4 gap-3 mb-5">
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {cards.map((card) => {
-            const theme = CARD_COLORS[card.key] ?? CARD_COLORS.default;
+            const theme = CARD_STYLES[card.key] ?? CARD_STYLES.default;
+            const Icon = card.icon;
             return (
-              <Card key={card.key} padding={16} className="bg-white border border-line rounded">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-ink-muted mb-1">{card.label}</div>
-                <div className="text-[24px] font-bold mt-1" style={{ color: theme.text }}>
-                  {card.value}
-                </div>
-                {card.sub && (
-                  <div className="mt-1 text-[12px]" style={{ color: theme.sub }}>{card.sub}</div>
-                )}
-              </Card>
+              <Link key={card.key} href={card.href} className="block no-underline">
+                <Card
+                  padding={16}
+                  className={`h-full border-t-[3px] transition-shadow hover:shadow-md ${theme.border}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                      {card.label}
+                    </div>
+                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded ${theme.iconBg}`}>
+                      <Icon size={14} />
+                    </span>
+                  </div>
+                  <div className={`mt-1.5 text-[22px] font-bold tracking-tight ${theme.value}`}>
+                    {card.value}
+                  </div>
+                  {card.sub && <div className={`mt-0.5 text-[12px] ${theme.sub}`}>{card.sub}</div>}
+                </Card>
+              </Link>
             );
           })}
         </div>
 
-        <div className="grid grid-cols-[2fr_1fr] gap-3 mb-5">
-          <Card padding={16} className="bg-white border border-line rounded">
-            <div className="flex items-baseline gap-1 mb-3">
-              <h2 className="text-[13px] font-semibold text-ink">Pipeline Value by Status</h2>
-              <span className="text-[11px] text-ink-muted">open leads, excl. completed/cancelled</span>
+        <div className="mb-4 grid grid-cols-1 gap-3 lg:grid-cols-[2fr_1fr]">
+          <Card padding={16}>
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex items-baseline gap-2">
+                <h2 className="text-[13px] font-semibold text-ink">Pipeline Value by Status</h2>
+                <span className="text-[11px] text-ink-muted">open leads, excl. Won / Lost</span>
+              </div>
+              <Link href="/leads" className="text-[12px] text-brand hover:underline">
+                View leads →
+              </Link>
             </div>
             {stats.pipelineByStatus.length === 0 ? (
-              <EmptyState message="No open leads with estimated values yet." />
+              <EmptyState
+                message="No open leads with estimated values yet."
+                action={
+                  <Link href="/leads?new=1" className="btn btn-secondary btn-sm">
+                    <Target size={13} /> New Lead
+                  </Link>
+                }
+              />
             ) : (
-              <div className="flex flex-col gap-2">
-                {stats.pipelineByStatus.map((p) => (
-                  <div key={p.status} className="group">
-                    <div className="flex justify-between mb-1 text-[12px]">
-                      <span className="font-medium text-ink">{p.status} <span className="text-ink-muted">({p.count})</span></span>
-                      <span className="font-semibold" style={{ color: "#0176d3" }}>{peso(p.value)}</span>
-                    </div>
-                    <div className="bg-[#ecebea] overflow-hidden h-1.5 rounded">
-                      <div className="h-full bg-brand rounded" style={{ width: `${Math.max(2, (p.value / maxPipeline) * 100)}%` }} />
-                    </div>
-                  </div>
-                ))}
+              <div className="h-[220px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={stats.pipelineByStatus}
+                    margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#ecebea" vertical={false} />
+                    <XAxis dataKey="status" tick={{ fontSize: 11, fill: "#5c5c5c" }} />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: "#5c5c5c" }}
+                      tickFormatter={(v: number) =>
+                        v >= 1_000_000
+                          ? `₱${(v / 1_000_000).toFixed(1)}M`
+                          : v >= 1_000
+                            ? `₱${Math.round(v / 1_000)}k`
+                            : `₱${v}`
+                      }
+                    />
+                    <Tooltip
+                      formatter={(value) => [peso(Number(value || 0)), "Value"]}
+                      contentStyle={{
+                        fontSize: 12,
+                        borderRadius: 6,
+                        borderColor: "#dddbda",
+                      }}
+                    />
+                    <Bar dataKey="value" radius={[4, 4, 0, 0]}>
+                      {stats.pipelineByStatus.map((entry, idx) => (
+                        <Cell key={entry.status} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
             )}
           </Card>
 
-          <Card padding={16} className="bg-white border border-line rounded">
-            <h2 className="text-[13px] font-semibold text-ink mb-3">Projects by Status</h2>
+          <Card padding={16}>
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h2 className="text-[13px] font-semibold text-ink">Projects by Status</h2>
+              <Link href="/projects" className="text-[12px] text-brand hover:underline">
+                View all →
+              </Link>
+            </div>
             {stats.projectsByStatus.length === 0 ? (
-              <EmptyState message="No projects yet." />
+              <EmptyState
+                message="No projects yet."
+                action={
+                  <Link href="/projects?new=1" className="btn btn-secondary btn-sm">
+                    <FolderKanban size={13} /> New Project
+                  </Link>
+                }
+              />
             ) : (
-              <div className="flex gap-2 flex-wrap">
+              <div className="space-y-2.5">
                 {stats.projectsByStatus.map((p) => (
-                  <div key={p.status} className="px-2.5 py-[5px] bg-[#ecebea] rounded text-[12px]">
-                    <span className="font-medium text-ink">{p.count}</span>{" "}
-                    <span className="text-ink-muted">{p.status}</span>
+                  <div key={p.status}>
+                    <div className="mb-1 flex justify-between text-[12px]">
+                      <span className="font-medium text-ink">{p.status}</span>
+                      <span className="font-semibold text-ink-muted">{p.count}</span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded bg-[#ecebea]">
+                      <div
+                        className="h-full rounded bg-[#3a49da]"
+                        style={{ width: `${Math.max(4, (p.count / totalProjectsCount) * 100)}%` }}
+                      />
+                    </div>
                   </div>
                 ))}
               </div>
@@ -187,31 +384,68 @@ export default function DashboardPage() {
           </Card>
         </div>
 
-        <Card padding={16} className="bg-white border border-line rounded">
-          <div className="flex justify-between items-center mb-3">
+        <Card padding={16}>
+          <div className="mb-3 flex items-center justify-between">
             <h2 className="text-[13px] font-semibold text-ink">Recent Activity</h2>
-            <Link href="/activities" className="text-[12px] text-brand hover:text-brand-dark">View all →</Link>
+            <Link href="/activities" className="text-[12px] text-brand hover:underline">
+              View all →
+            </Link>
           </div>
           {stats.recentActivities.length === 0 ? (
-            <EmptyState message="No activities logged yet." />
+            <EmptyState
+              message="No activities logged yet."
+              action={
+                <Link href="/activities?new=1" className="btn btn-secondary btn-sm">
+                  Log Activity
+                </Link>
+              }
+            />
           ) : (
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col">
               {stats.recentActivities.map((a, i) => {
                 const overdue = a.nextFollowUp && new Date(a.nextFollowUp) < new Date();
+                const Icon = TYPE_ICON[a.type] || Pin;
                 return (
-                  <div key={a.id} className={`flex items-start gap-2.5 py-2 ${i > 0 ? "border-t border-[#ecebea]" : ""}`}>
-                    <span className="text-center w-6">{TYPE_ICONS[a.type] || "📌"}</span>
-                    <span className="text-[11px] text-ink-muted whitespace-nowrap w-14">{fmtDate(a.date)}</span>
-                    <Badge color="gray" title={a.type}>{a.type.replace(/_/g, " ")}</Badge>
-                    <span className="flex-1 text-[13px] text-ink overflow-hidden text-ellipsis whitespace-nowrap">
+                  <div
+                    key={a.id}
+                    className={`flex flex-wrap items-center gap-2.5 py-2.5 ${
+                      i > 0 ? "border-t border-[#ecebea]" : ""
+                    }`}
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-shell text-ink-muted">
+                      <Icon size={14} />
+                    </span>
+                    <span className="w-14 shrink-0 whitespace-nowrap text-[11px] text-ink-muted">
+                      {fmtDate(a.date)}
+                    </span>
+                    <Badge color="gray" title={a.type}>
+                      {a.type.replace(/_/g, " ")}
+                    </Badge>
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-ink">
                       {a.description || "—"}
-                      {(a.company || a.project) && (
-                        <span className="text-ink-muted"> · {a.company?.name || a.project?.projectName}</span>
+                      {a.company && (
+                        <>
+                          {" · "}
+                          <Link
+                            href={`/companies/${a.company.id}`}
+                            className="text-brand hover:underline"
+                          >
+                            {a.company.name}
+                          </Link>
+                        </>
+                      )}
+                      {!a.company && a.project && (
+                        <span className="text-ink-muted"> · {a.project.projectName}</span>
                       )}
                     </span>
                     {a.nextFollowUp && (
-                      <span className={`ml-2 whitespace-nowrap text-[12px] ${overdue ? "text-[#ba0517] font-semibold" : "text-[#0b827c] font-medium"}`}>
-                        {overdue ? "overdue " : "next "}{fmtDate(a.nextFollowUp)}
+                      <span
+                        className={`ml-auto whitespace-nowrap text-[12px] ${
+                          overdue ? "font-semibold text-danger" : "font-medium text-[#0b827c]"
+                        }`}
+                      >
+                        {overdue ? "overdue " : "next "}
+                        {fmtDate(a.nextFollowUp)}
                       </span>
                     )}
                   </div>

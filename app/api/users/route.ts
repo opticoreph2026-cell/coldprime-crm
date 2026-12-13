@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getBranchFilter, requireRole } from "@/lib/branch";
 import bcrypt from "bcryptjs";
+import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { userCreateSchema } from "@/lib/validations/user";
 
@@ -90,6 +91,15 @@ export async function POST(request: Request) {
         branchId: userBranchId,
       },
       include: { branch: { select: { id: true, name: true, slug: true } } },
+    });
+
+    await logAudit({
+      userId: session.user.id as string,
+      branchId: userBranchId,
+      action: "CREATE",
+      entity: "user",
+      entityId: user.id,
+      details: { email: user.email, role: user.role },
     });
 
     return NextResponse.json({

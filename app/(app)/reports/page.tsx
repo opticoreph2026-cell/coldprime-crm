@@ -317,22 +317,20 @@ export default function ReportsPage() {
                   <div>
                     <div className={labelStyle}>Highlights</div>
                     <textarea
-                      className={`${inputStyle} w-full`}
+                      className={`${inputStyle} w-full resize-y`}
                       value={highlights}
                       onChange={(e) => { setHighlights(e.target.value); setNoteTouched(true); }}
                       rows={3}
-                      style={{ resize: "vertical" }}
                       placeholder="What went well this week..."
                     />
                   </div>
                   <div>
                     <div className={labelStyle}>Blockers</div>
                     <textarea
-                      className={`${inputStyle} w-full`}
+                      className={`${inputStyle} w-full resize-y`}
                       value={blockers}
                       onChange={(e) => { setBlockers(e.target.value); setNoteTouched(true); }}
                       rows={2}
-                      style={{ resize: "vertical" }}
                       placeholder="What held things up..."
                     />
                   </div>

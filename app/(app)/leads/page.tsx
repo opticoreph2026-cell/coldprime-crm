@@ -1,19 +1,24 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { LEAD_TYPES, LEAD_TYPE_STAGES } from "@/lib/enums";
 import type { Lead, CompanyOption } from "@/lib/types";
 import {
-  PageHeader,
-  ErrorBanner,
-  EmptyRow,
-  EmptyState,
-  Pagination,
-  SearchInput,
-  Modal,
-  ConfirmDialog,
   Badge,
   Button,
+  ConfirmDialog,
+  EmptyRow,
+  EmptyState,
+  ErrorBanner,
+  FormField,
+  Modal,
+  PageHeader,
+  Pagination,
+  SearchInput,
+  Table,
 } from "@/components/ui";
 
 const PRIORITIES = ["Low", "Medium", "High"];
@@ -24,6 +29,17 @@ const TYPE_LABELS: Record<string, string> = {
   DESIGN_PARTNERSHIP: "Design Partnership",
 };
 
+const emptyForm = {
+  companyId: "",
+  type: "PROJECT_BID",
+  status: "New",
+  source: "",
+  industry: "",
+  priority: "Medium",
+  estimatedValue: "",
+  nextFollowUp: "",
+  notes: "",
+};
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -37,9 +53,21 @@ export default function LeadsPage() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [error, setError] = useState("");
-  const [form, setForm] = useState({ companyId: "", type: "PROJECT_BID", source: "", industry: "", priority: "Medium", estimatedValue: "", notes: "" });
+  const [formError, setFormError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("new") === "1") {
+      setShowForm(true);
+      setEditingId(null);
+      setForm(emptyForm);
+    }
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
@@ -60,7 +88,6 @@ export default function LeadsPage() {
       .catch(() => {});
   }, []);
 
-  // Pipeline stages available for a lead's type, intersected with seeded definitions
   const stagesFor = (type: string, current?: string): string[] => {
     const stages = LEAD_TYPE_STAGES[type] || statuses;
     const available = stages.filter((s) => statuses.length === 0 || statuses.includes(s));
@@ -77,11 +104,15 @@ export default function LeadsPage() {
       if (typeFilter) params.set("type", typeFilter);
       const res = await fetch(`/api/leads?${params}`);
       const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to load leads");
+        return;
+      }
       setLeads(data.data || []);
       setTotal(data.pagination?.total || 0);
-    } catch (error) {
+    } catch (err) {
       setError("Failed to load leads");
-      console.error("Failed to fetch leads:", error);
+      console.error("Failed to fetch leads:", err);
     } finally {
       setLoading(false);
     }
@@ -89,31 +120,94 @@ export default function LeadsPage() {
 
   useEffect(() => {
     fetchLeads();
+  }, [fetchLeads]);
+
+  useEffect(() => {
     fetch("/api/companies?limit=999")
       .then((r) => r.json())
       .then((d) => setCompanies((d.data || []).map((c: CompanyOption) => ({ id: c.id, name: c.name }))))
       .catch(console.error);
-  }, [fetchLeads]);
+  }, []);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-    if (!res.ok) { setError("Failed to save - please try again"); return; }
-    setShowForm(false);
-    fetchLeads();
+    setFormError("");
+    setSaving(true);
+    try {
+      const url = editingId ? `/api/leads/${editingId}` : "/api/leads";
+      const method = editingId ? "PUT" : "POST";
+      const payload = {
+        ...form,
+        companyId: form.companyId || null,
+        estimatedValue: form.estimatedValue || null,
+        nextFollowUp: form.nextFollowUp || null,
+      };
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const firstField = data.fields ? Object.values(data.fields)[0] : null;
+        setFormError(String(firstField || data.error || "Failed to save lead"));
+        return;
+      }
+      toast.success(editingId ? "Lead updated" : "Lead created");
+      setShowForm(false);
+      setEditingId(null);
+      setForm(emptyForm);
+      fetchLeads();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleEdit = (l: Lead) => {
+    setFormError("");
+    setForm({
+      companyId: l.company?.id || "",
+      type: l.type,
+      status: l.status,
+      source: l.source || "",
+      industry: l.industry || "",
+      priority: l.priority || "Medium",
+      estimatedValue: l.estimatedValue !== null && l.estimatedValue !== undefined ? String(l.estimatedValue) : "",
+      nextFollowUp: l.nextFollowUp ? String(l.nextFollowUp).slice(0, 10) : "",
+      notes: l.notes || "",
+    });
+    setEditingId(l.id);
+    setShowForm(true);
   };
 
   const handleStatusChange = async (id: string, status: string) => {
-    const res = await fetch(`/api/leads/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
-    if (res.ok) fetchLeads();
+    const res = await fetch(`/api/leads/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      toast.success(`Status updated to ${status}`);
+      fetchLeads();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error || "Failed to update status");
+    }
   };
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
-    await fetch(`/api/leads/${deleteTarget.id}`, { method: "DELETE" });
+    const res = await fetch(`/api/leads/${deleteTarget.id}`, { method: "DELETE" });
     setDeleteTarget(null);
-    fetchLeads();
+    if (res.ok) {
+      toast.success("Lead deleted");
+      fetchLeads();
+    } else {
+      toast.error("Failed to delete lead");
+    }
   };
+
+  const hasFilters = Boolean(search || debouncedSearch || statusFilter || typeFilter);
 
   return (
     <div className="page">
@@ -121,35 +215,68 @@ export default function LeadsPage() {
         title="Leads"
         subtitle={`${total} leads total`}
         actions={
-          <Button variant="primary" onClick={() => setShowForm(true)}>
-            + New Lead
+          <Button
+            variant="primary"
+            onClick={() => {
+              setEditingId(null);
+              setForm(emptyForm);
+              setFormError("");
+              setShowForm(true);
+            }}
+          >
+            <Plus size={14} /> New Lead
           </Button>
         }
       />
 
-      {error && <ErrorBanner message={error} />}
+      <ErrorBanner message={error} />
 
-      <Modal open={showForm} title="New Lead" onClose={() => setShowForm(false)}>
-        <form onSubmit={handleCreate}>
-          <div className="grid grid-cols-2 gap-3">
-            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Company</label><select className="w-full border border-line rounded bg-white" value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}>
-              <option value="">Select company</option>
-              {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select></div>
-            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Lead Type</label><select className="w-full border border-line rounded bg-white" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-              {LEAD_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABELS[t] || t}</option>)}
-            </select></div>
-            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Source</label><input className="w-full border border-line rounded bg-white" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} placeholder="Referral, Website, Walk-in..." /></div>
-            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Industry</label><input className="w-full border border-line rounded bg-white" value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} /></div>
-            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Priority</label><select className="w-full border border-line rounded bg-white" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
-              {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
-            </select></div>
-            <div><label className="text-[11px] font-bold block mb-1 text-ink-muted">Estimated Value</label><input type="number" className="w-full border border-line rounded bg-white" value={form.estimatedValue} onChange={(e) => setForm({ ...form, estimatedValue: e.target.value })} placeholder="0.00" /></div>
-            <div className="col-span-2"><label className="text-[11px] font-bold block mb-1 text-ink-muted">Notes</label><textarea rows={2} className="w-full border border-line rounded bg-white" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
+      <Modal open={showForm} title={editingId ? "Edit Lead" : "New Lead"} onClose={() => { setShowForm(false); setEditingId(null); }}>
+        <form onSubmit={handleSubmit}>
+          <ErrorBanner message={formError} />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="Company">
+              <select className="w-full" value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}>
+                <option value="">Walk-in / Unassigned</option>
+                {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </FormField>
+            <FormField label="Lead Type">
+              <select className="w-full" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                {LEAD_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABELS[t] || t}</option>)}
+              </select>
+            </FormField>
+            {editingId && (
+              <FormField label="Status">
+                <select className="w-full" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                  {stagesFor(form.type, form.status).map((s) => <option key={s}>{s}</option>)}
+                </select>
+              </FormField>
+            )}
+            <FormField label="Priority">
+              <select className="w-full" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
+                {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
+              </select>
+            </FormField>
+            <FormField label="Estimated Value (PHP)">
+              <input type="number" step="0.01" className="w-full" value={form.estimatedValue} onChange={(e) => setForm({ ...form, estimatedValue: e.target.value })} placeholder="0.00" />
+            </FormField>
+            <FormField label="Next Follow-Up">
+              <input type="date" className="w-full" value={form.nextFollowUp} onChange={(e) => setForm({ ...form, nextFollowUp: e.target.value })} />
+            </FormField>
+            <FormField label="Source">
+              <input className="w-full" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} placeholder="Referral, Website, Walk-in..." />
+            </FormField>
+            <FormField label="Industry">
+              <input className="w-full" value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} />
+            </FormField>
+            <FormField label="Notes" span={2}>
+              <textarea rows={2} className="w-full" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            </FormField>
           </div>
-          <div className="mt-3 flex gap-2">
-            <Button type="submit" variant="primary">Create Lead</Button>
-            <Button variant="secondary" onClick={() => setShowForm(false)}>Cancel</Button>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
+            <Button type="submit" variant="primary" busy={saving}>{editingId ? "Update Lead" : "Create Lead"}</Button>
           </div>
         </form>
       </Modal>
@@ -162,67 +289,84 @@ export default function LeadsPage() {
         onConfirm={handleDelete}
       />
 
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <SearchInput placeholder="Search leads..." value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
-        <select value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setStatusFilter(""); setPage(1); }} className="border border-line rounded bg-white text-[12px]">
+        <select value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setStatusFilter(""); setPage(1); }}>
           <option value="">All Types</option>
           {LEAD_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABELS[t] || t}</option>)}
         </select>
-        <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="border border-line rounded bg-white text-[12px]">
+        <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
           <option value="">All Statuses</option>
           {(typeFilter ? stagesFor(typeFilter) : statuses).map((s) => <option key={s}>{s}</option>)}
         </select>
       </div>
 
       <div className="page-scroll">
-        {!loading && leads.length === 0 && !search && !debouncedSearch && !statusFilter && !typeFilter && !error ? (
-          <EmptyState message="No leads yet — use + New Lead to create the first one." />
+        {!loading && leads.length === 0 && !hasFilters && !error ? (
+          <EmptyState
+            message="No leads yet — create your first lead."
+            action={
+              <Button variant="primary" size="sm" onClick={() => setShowForm(true)}>
+                <Plus size={14} /> New Lead
+              </Button>
+            }
+          />
         ) : (
-          <div className="bg-white border border-line overflow-hidden rounded">
-            <table className="text-[12px]">
-              <thead>
-                <tr>
-                  <th className="text-ink-muted font-bold text-left pb-2">Date</th>
-                  <th className="text-ink-muted font-bold text-left pb-2">Company</th>
-                  <th className="text-ink-muted font-bold text-left pb-2">Type</th>
-                  <th className="text-ink-muted font-bold text-left pb-2">Source</th>
-                  <th className="text-ink-muted font-bold text-left pb-2">Industry</th>
-                  <th className="text-ink-muted font-bold text-left pb-2">Status</th>
-                  <th className="text-ink-muted font-bold text-left pb-2">Priority</th>
-                  <th className="text-ink-muted font-bold text-left pb-2">Next Follow-Up</th>
-                  <th className="text-ink-muted font-bold text-left pb-2">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {leads.map((l) => (
-                  <tr key={l.id} className="border-b border-[#ecebea]">
-                    <td className="py-2 whitespace-nowrap text-ink-muted">{new Date(l.dateAdded).toLocaleDateString("en-PH")}</td>
-                    <td className="py-2 font-medium text-ink">{l.company?.name || "Walk-in"}</td>
-                    <td className="py-2"><Badge color="blue">{TYPE_LABELS[l.type] || l.type}</Badge></td>
-                    <td className="py-2 text-ink-muted">{l.source || "—"}</td>
-                    <td className="py-2 text-ink-muted">{l.industry || "—"}</td>
-                    <td className="py-2">
-                      <select value={l.status} onChange={(e) => handleStatusChange(l.id, e.target.value)} className="border border-line rounded bg-white text-[11px] px-1.5 py-0.5">
-                        {stagesFor(l.type, l.status).map((s) => <option key={s}>{s}</option>)}
-                      </select>
-                    </td>
-                    <td className="py-2"><Badge color={l.priority === "High" ? "red" : l.priority === "Low" ? "gray" : "blue"}>{l.priority}</Badge></td>
-                    <td className="py-2 whitespace-nowrap text-ink-muted">{l.nextFollowUp ? new Date(l.nextFollowUp).toLocaleDateString("en-PH") : "—"}</td>
-                    <td className="py-2">
-                      <Button variant="ghost" size="sm" onClick={() => setDeleteTarget({ id: l.id, name: l.company?.name || "Walk-in" })}>Delete</Button>
-                    </td>
-                  </tr>
-                ))}
-                {leads.length === 0 && <EmptyRow colSpan={9} message={loading ? "Loading…" : "No leads found"} />}
-              </tbody>
-            </table>
-          </div>
+          <Table columns={["Date", "Company", "Type", "Value", "Source", "Status", "Priority", "Next Follow-Up", "Actions"]}>
+            {leads.map((l) => (
+              <tr key={l.id} className="text-[12px]">
+                <td className="whitespace-nowrap text-ink-muted">{new Date(l.dateAdded).toLocaleDateString("en-PH")}</td>
+                <td className="font-medium text-ink">
+                  {l.company ? (
+                    <Link href={`/companies/${l.company.id}`} className="text-brand hover:underline">
+                      {l.company.name}
+                    </Link>
+                  ) : (
+                    "Walk-in"
+                  )}
+                </td>
+                <td><Badge color="blue">{TYPE_LABELS[l.type] || l.type}</Badge></td>
+                <td className="whitespace-nowrap text-ink">
+                  {l.estimatedValue ? `₱${Number(l.estimatedValue).toLocaleString()}` : "—"}
+                </td>
+                <td className="text-ink-muted">{l.source || "—"}</td>
+                <td>
+                  <select
+                    aria-label="Lead status"
+                    value={l.status}
+                    onChange={(e) => handleStatusChange(l.id, e.target.value)}
+                    className="min-h-0 px-1.5 py-0.5 text-[11px]"
+                  >
+                    {stagesFor(l.type, l.status).map((s) => <option key={s}>{s}</option>)}
+                  </select>
+                </td>
+                <td>
+                  <Badge color={l.priority === "High" ? "red" : l.priority === "Low" ? "gray" : "blue"}>{l.priority}</Badge>
+                </td>
+                <td className="whitespace-nowrap text-ink-muted">
+                  {l.nextFollowUp ? new Date(l.nextFollowUp).toLocaleDateString("en-PH") : "—"}
+                </td>
+                <td className="whitespace-nowrap">
+                  <Button variant="ghost" size="sm" onClick={() => handleEdit(l)}>
+                    <Pencil size={12} /> Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-danger"
+                    onClick={() => setDeleteTarget({ id: l.id, name: l.company?.name || "Walk-in" })}
+                  >
+                    <Trash2 size={12} /> Delete
+                  </Button>
+                </td>
+              </tr>
+            ))}
+            {leads.length === 0 && <EmptyRow colSpan={9} message={loading ? "Loading…" : "No leads found"} />}
+          </Table>
         )}
       </div>
 
-      {total > 50 && (
-        <Pagination page={page} total={total} onPage={setPage} />
-      )}
+      {total > 50 && <Pagination page={page} total={total} onPage={setPage} />}
     </div>
   );
 }

@@ -1,18 +1,21 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { requireRole } from "@/lib/branch";
+import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { parseOr400, readJson } from "@/lib/validations";
 import { branchSwitchSchema } from "@/lib/validations/user";
 
 export async function POST(request: Request) {
   try {
-    const session = await auth();
-    if (!session?.user) {
+    let session;
+    try {
+      session = await requireRole(["HEAD_ADMIN"]);
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : "";
+      if (msg === "Forbidden") {
+        return NextResponse.json({ error: "Only Head Admin can switch branches" }, { status: 403 });
+      }
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "HEAD_ADMIN") {
-      return NextResponse.json({ error: "Only Head Admin can switch branches" }, { status: 403 });
     }
 
     const parsed = parseOr400(branchSwitchSchema, await readJson(request));
@@ -26,10 +29,23 @@ export async function POST(request: Request) {
       }
     }
 
-    await prisma.user.update({
-      where: { id: session.user.id },
+    const updated = await prisma.user.update({
+      where: { id: session.user.id as string },
       data: { activeBranchId: branchId || null },
+      select: { branchId: true },
     });
+
+    const auditBranchId = branchId || updated.branchId;
+    if (auditBranchId) {
+      await logAudit({
+        userId: session.user.id as string,
+        branchId: auditBranchId,
+        action: "SWITCH_BRANCH",
+        entity: "user",
+        entityId: session.user.id as string,
+        details: { activeBranchId: branchId },
+      });
+    }
 
     return NextResponse.json({
       success: true,

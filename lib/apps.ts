@@ -149,11 +149,11 @@ export type QuickCreateAction = {
 };
 
 export const QUICK_CREATE: QuickCreateAction[] = [
-  { id: "company", label: "New Company", href: "/companies", icon: Building2, keywords: "account client customer" },
-  { id: "contact", label: "New Contact", href: "/contacts", icon: UserPlus, keywords: "person" },
-  { id: "lead", label: "New Lead", href: "/leads", icon: Target, keywords: "prospect opportunity" },
-  { id: "project", label: "New Project", href: "/projects", icon: FolderPlus, keywords: "job site" },
-  { id: "activity", label: "Log Activity", href: "/activities", icon: CalendarPlus, keywords: "call meeting task follow-up" },
+  { id: "company", label: "New Company", href: "/companies?new=1", icon: Building2, keywords: "account client customer" },
+  { id: "contact", label: "New Contact", href: "/contacts?new=1", icon: UserPlus, keywords: "person" },
+  { id: "lead", label: "New Lead", href: "/leads?new=1", icon: Target, keywords: "prospect opportunity" },
+  { id: "project", label: "New Project", href: "/projects?new=1", icon: FolderPlus, keywords: "job site" },
+  { id: "activity", label: "Log Activity", href: "/activities?new=1", icon: CalendarPlus, keywords: "call meeting task follow-up" },
   { id: "email", label: "New Email", href: "/emails/compose", icon: Mail, keywords: "compose message" },
 ];
 

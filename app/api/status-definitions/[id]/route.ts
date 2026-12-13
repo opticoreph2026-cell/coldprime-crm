@@ -1,17 +1,18 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireRole, requireBranchId } from "@/lib/branch";
+import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { statusDefinitionUpdateSchema } from "@/lib/validations/status-definition";
 
 async function requireAdmin() {
   try {
-    await requireRole(["HEAD_ADMIN", "BRANCH_ADMIN"]);
-    return null;
+    const session = await requireRole(["HEAD_ADMIN", "BRANCH_ADMIN"]);
+    return { session, error: null };
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
-    if (msg === "Forbidden") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (msg === "Forbidden") return { session: null, error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
+    return { session: null, error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   }
 }
 
@@ -25,8 +26,8 @@ const RENAME_TARGETS: Record<string, [string, string]> = {
 };
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const authError = await requireAdmin();
-  if (authError) return authError;
+  const { session, error: authError } = await requireAdmin();
+  if (authError || !session) return authError ?? NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const branchId = await requireBranchId();
     const { id } = await params;
@@ -64,6 +65,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       where: { id },
       data: { ...(name !== undefined && { name }), ...(isActive !== undefined && { isActive }) },
     });
+    await logAudit({
+      userId: session.user.id as string,
+      branchId,
+      action: "UPDATE",
+      entity: "status_definition",
+      entityId: id,
+      details: { type: existing.type, previousName: existing.name, name: updated.name, isActive: updated.isActive },
+    });
     return NextResponse.json(updated);
   } catch (error) {
     console.error("Error updating status definition:", error);
@@ -72,8 +81,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 }
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const authError = await requireAdmin();
-  if (authError) return authError;
+  const { session, error: authError } = await requireAdmin();
+  if (authError || !session) return authError ?? NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const branchId = await requireBranchId();
     const { id } = await params;
@@ -84,6 +93,14 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     }
 
     const updated = await prisma.statusDefinition.update({ where: { id }, data: { isActive: false } });
+    await logAudit({
+      userId: session.user.id as string,
+      branchId,
+      action: "DEACTIVATE",
+      entity: "status_definition",
+      entityId: id,
+      details: { type: existing.type, name: existing.name },
+    });
     return NextResponse.json(updated);
   } catch (error) {
     console.error("Error deactivating status definition:", error);

@@ -75,6 +75,8 @@ export async function PUT(
       data: {
         ...(body.type !== undefined && { type: body.type as LeadType }),
         ...(body.status !== undefined && { status: body.status }),
+        ...(body.source !== undefined && { source: body.source?.trim() || null }),
+        ...(body.industry !== undefined && { industry: body.industry?.trim() || null }),
         ...(body.priority !== undefined && { priority: body.priority }),
         ...(body.companyId !== undefined && { companyId: body.companyId || null }),
         ...(body.contactId !== undefined && { contactId: body.contactId || null }),

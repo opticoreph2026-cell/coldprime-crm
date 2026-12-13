@@ -1,9 +1,26 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
+import { Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
 import { COMPANY_TYPES, COMPANY_TYPE_LABELS } from "@/lib/enums";
 import type { Company } from "@/lib/types";
-import { PageHeader, EmptyRow, EmptyState, Pagination, SearchInput, Modal, ConfirmDialog } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyRow,
+  EmptyState,
+  ErrorBanner,
+  FormField,
+  Modal,
+  NoticeBanner,
+  PageHeader,
+  Pagination,
+  SearchInput,
+  Table,
+} from "@/components/ui";
 
 const emptyForm = {
   name: "", type: "OTHER", industry: "Other", email: "",
@@ -22,13 +39,30 @@ const ACCREDITATION_LABELS: Record<string, string> = {
 };
 
 const ACCREDITATION_BADGE: Record<string, string> = {
-  DOCUMENTS_SUBMITTED: "badge-blue",
-  UNDER_REVIEW: "badge-yellow",
-  ACCREDITED: "badge-green",
-  REJECTED: "badge-red",
+  DOCUMENTS_SUBMITTED: "blue",
+  UNDER_REVIEW: "yellow",
+  ACCREDITED: "green",
+  REJECTED: "red",
 };
 
-const industries = ["General Contractor", "Architectural", "Construction", "Business Process Outsourcing (BPO)", "Security Systems", "Hotel", "Hospital", "Restaurant", "Retail", "Government", "Manufacturing", "Real Estate", "Education", "IT / Technology", "Healthcare", "Other"];
+const industries = [
+  "General Contractor",
+  "Architectural",
+  "Construction",
+  "Business Process Outsourcing (BPO)",
+  "Security Systems",
+  "Hotel",
+  "Hospital",
+  "Restaurant",
+  "Retail",
+  "Government",
+  "Manufacturing",
+  "Real Estate",
+  "Education",
+  "IT / Technology",
+  "Healthcare",
+  "Other",
+];
 const fallbackStatuses = ["Active", "Inactive", "Pending", "Prospect", "Archived"];
 
 export default function CompaniesPage() {
@@ -47,6 +81,8 @@ export default function CompaniesPage() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [apiError, setApiError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const [mobiles, setMobiles] = useState([""]);
   const [landlines, setLandlines] = useState([""]);
@@ -54,6 +90,17 @@ export default function CompaniesPage() {
   const [replyMsg, setReplyMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [statuses, setStatuses] = useState<string[]>(fallbackStatuses);
   const [industryList, setIndustryList] = useState<string[]>(industries);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("new") === "1") {
+      setShowForm(true);
+      setEditingId(null);
+      setForm(emptyForm);
+    }
+    const accr = params.get("accreditation");
+    if (accr) setAccrFilter(accr);
+  }, []);
 
   useEffect(() => {
     fetch("/api/status-definitions?type=industry")
@@ -97,8 +144,8 @@ export default function CompaniesPage() {
       if (outreachFilter) params.set("outreach", outreachFilter);
       const res = await fetch(`/api/companies?${params}`);
       const data = await res.json();
-      if (data.error) {
-        setApiError(data.error);
+      if (!res.ok || data.error) {
+        setApiError(data.error || "Failed to load companies");
         setCompanies([]);
       } else {
         setCompanies(data.data || []);
@@ -112,7 +159,9 @@ export default function CompaniesPage() {
     }
   }, [page, debouncedSearch, statusFilter, outreachFilter, typeFilter, accrFilter]);
 
-  useEffect(() => { fetchCompanies(); }, [fetchCompanies]);
+  useEffect(() => {
+    fetchCompanies();
+  }, [fetchCompanies]);
 
   const syncPhoneFields = (mobs: string[], lins: string[]) => {
     setForm((prev) => ({
@@ -132,13 +181,15 @@ export default function CompaniesPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setApiError("");
+    setFormError("");
+    setSaving(true);
     const url = editingId ? `/api/companies/${editingId}` : "/api/companies";
     const method = editingId ? "PUT" : "POST";
     try {
       const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
       const data = await res.json();
       if (res.ok) {
+        toast.success(editingId ? "Company updated" : "Company created");
         setShowForm(false);
         setEditingId(null);
         setForm(emptyForm);
@@ -146,16 +197,20 @@ export default function CompaniesPage() {
         setLandlines([""]);
         fetchCompanies();
       } else if (res.status === 409 && data.duplicate) {
-        setApiError(`Possible duplicate: "${data.duplicate.name}" (email: ${data.duplicate.email || "none"}, phone: ${data.duplicate.mobile1 || "none"})`);
+        setFormError(`Possible duplicate: "${data.duplicate.name}" (email: ${data.duplicate.email || "none"}, phone: ${data.duplicate.mobile1 || "none"})`);
       } else {
-        setApiError(data.error || "Failed to save");
+        const firstField = data.fields ? Object.values(data.fields)[0] : null;
+        setFormError(String(firstField || data.error || "Failed to save"));
       }
     } catch {
-      setApiError("Network error");
+      setFormError("Network error");
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleEdit = (c: Company) => {
+    setFormError("");
     setForm({
       name: c.name, type: c.type || "OTHER", industry: c.industry, email: c.email || "",
       mobile1: c.mobile1 || "", mobile2: c.mobile2 || "", mobile3: c.mobile3 || "",
@@ -172,9 +227,15 @@ export default function CompaniesPage() {
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
-    await fetch(`/api/companies/${deleteTarget.id}`, { method: "DELETE" });
+    const res = await fetch(`/api/companies/${deleteTarget.id}`, { method: "DELETE" });
     setDeleteTarget(null);
-    fetchCompanies();
+    if (res.ok) {
+      toast.success("Company deleted");
+      fetchCompanies();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error || "Failed to delete company");
+    }
   };
 
   const handleCheckReplies = async () => {
@@ -201,94 +262,129 @@ export default function CompaniesPage() {
 
   const phoneLabel = (c: Company) => {
     const phones = [c.mobile1, c.mobile2, c.mobile3].filter(Boolean);
-    if (phones.length === 0) return "-";
+    if (phones.length === 0) return "—";
     return phones[0] + (phones.length > 1 ? ` +${phones.length - 1}` : "");
   };
 
   const landlineLabel = (c: Company) => {
     const lines = [c.landline1, c.landline2, c.landline3].filter(Boolean);
-    if (lines.length === 0) return "-";
+    if (lines.length === 0) return "—";
     return lines[0] + (lines.length > 1 ? ` +${lines.length - 1}` : "");
   };
+
+  const hasFilters = Boolean(search || debouncedSearch || statusFilter || typeFilter || accrFilter || outreachFilter);
 
   return (
     <div className="page">
       <PageHeader
-          title="Companies"
-          subtitle={`${total} potential clients total`}
-          actions={
-            <>
-              <button className="btn btn-secondary" onClick={handleCheckReplies} disabled={checkingReplies}>
-                {checkingReplies ? "Checking…" : "🔄 Check replies"}
-              </button>
-              <button className="btn btn-primary" onClick={() => { setShowForm(true); setEditingId(null); setForm(emptyForm); setMobiles([""]); setLandlines([""]); }}>
-                + Add Company
-              </button>
-            </>
-          }
-        />
+        title="Companies"
+        subtitle={`${total} potential clients total`}
+        actions={
+          <>
+            <Button variant="secondary" onClick={handleCheckReplies} busy={checkingReplies}>
+              <RefreshCw size={14} /> Check replies
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setShowForm(true);
+                setEditingId(null);
+                setFormError("");
+                setForm(emptyForm);
+                setMobiles([""]);
+                setLandlines([""]);
+              }}
+            >
+              <Plus size={14} /> Add Company
+            </Button>
+          </>
+        }
+      />
 
-        {replyMsg && (
-          <div className={`mb-4 p-3 rounded-lg ${replyMsg.ok ? "bg-green-100 text-green-800 border-[#bbf7d0]" : "bg-red-50 text-red-600 border-[#fecaca]"}`}>
-            {replyMsg.text}
-          </div>
-        )}
+      {replyMsg && (replyMsg.ok ? <NoticeBanner message={replyMsg.text} /> : <ErrorBanner message={replyMsg.text} />)}
 
-        {apiError && (
-          <div className="bg-red-50 text-red-600 mb-4 border border-red-200 p-3 rounded-lg">
-            ⚠️ {apiError} — Please ensure you have a branch selected in the sidebar.
-          </div>
-        )}
+      {apiError && (
+        <ErrorBanner message={`${apiError} — Ensure an active branch is selected in the top bar.`}>
+          <Button variant="secondary" size="sm" onClick={fetchCompanies}>Retry</Button>
+        </ErrorBanner>
+      )}
 
       <Modal open={showForm} title={editingId ? "Edit Company" : "New Company"} onClose={() => { setShowForm(false); setEditingId(null); }}>
         <form onSubmit={handleSubmit}>
-          <div className="grid grid-cols-2 gap-4">
-            <div><label className="text-[0.75rem] font-medium block mb-[4px]">Company Name *</label><input required className="w-full" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-            <div><label className="text-[0.75rem] font-medium block mb-[4px]">Client Type</label><select className="w-full" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>{COMPANY_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABELS[t] || t}</option>)}</select></div>
-            <div><label className="text-[0.75rem] font-medium block mb-[4px]">Industry</label><select className="w-full" value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })}>{(industryList.includes(form.industry) ? industryList : [form.industry, ...industryList]).map((i) => <option key={i}>{i}</option>)}</select></div>
-            <div><label className="text-[0.75rem] font-medium block mb-[4px]">Email</label><input type="email" className="w-full" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-            <div><label className="text-[0.75rem] font-medium block mb-[4px]">Website</label><input className="w-full" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} /></div>
-            <div className="col-span-2"><label className="text-[0.75rem] font-medium block mb-[4px]">Address</label><input className="w-full" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
+          <ErrorBanner message={formError} />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="Company Name" required>
+              <input required className="w-full" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </FormField>
+            <FormField label="Client Type">
+              <select className="w-full" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                {COMPANY_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABELS[t] || t}</option>)}
+              </select>
+            </FormField>
+            <FormField label="Industry">
+              <select className="w-full" value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })}>
+                {(industryList.includes(form.industry) ? industryList : [form.industry, ...industryList]).map((i) => <option key={i}>{i}</option>)}
+              </select>
+            </FormField>
+            <FormField label="Email">
+              <input type="email" className="w-full" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            </FormField>
+            <FormField label="Website">
+              <input className="w-full" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
+            </FormField>
+            <FormField label="Status">
+              <select className="w-full" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                {statuses.map((s) => <option key={s}>{s}</option>)}
+              </select>
+            </FormField>
+            <FormField label="Address" span={2}>
+              <input className="w-full" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+            </FormField>
 
-            {/* Mobile Numbers */}
-            <div className="col-span-2">
-              <label className="text-[0.75rem] font-medium block mb-[8px]">Mobile Numbers</label>
+            <div className="sm:col-span-2">
+              <label className="field-label">Mobile Numbers</label>
               {mobiles.map((val, i) => (
-                <div key={i} className="flex gap-2 mb-1.5">
+                <div key={i} className="mb-1.5 flex gap-2">
                   <input className="flex-1" value={val} onChange={(e) => updateMobile(i, e.target.value)} placeholder="0917-123-4567" />
                   {mobiles.length > 1 && (
-                    <button type="button" onClick={() => removeMobile(i)} className="px-2 py-1 bg-red-100 text-red-600 cursor-pointer text-sm border-0 rounded">✕</button>
+                    <Button variant="ghost" size="sm" className="text-danger" onClick={() => removeMobile(i)} title="Remove mobile">
+                      <X size={14} />
+                    </Button>
                   )}
                 </div>
               ))}
               {mobiles.length < 3 && (
-                <button type="button" onClick={addMobile} className="px-3 py-1 bg-[#eff6ff] text-blue-800 border border-dashed border-blue-300 cursor-pointer text-xs rounded">+ Add Mobile</button>
+                <Button variant="secondary" size="sm" onClick={addMobile}>+ Add Mobile</Button>
               )}
             </div>
 
-            {/* Landline Numbers */}
-            <div className="col-span-2">
-              <label className="text-[0.75rem] font-medium block mb-[8px]">Landline Numbers</label>
+            <div className="sm:col-span-2">
+              <label className="field-label">Landline Numbers</label>
               {landlines.map((val, i) => (
-                <div key={i} className="flex gap-2 mb-1.5">
+                <div key={i} className="mb-1.5 flex gap-2">
                   <input className="flex-1" value={val} onChange={(e) => updateLandline(i, e.target.value)} placeholder="(032) 123-4567" />
                   {landlines.length > 1 && (
-                    <button type="button" onClick={() => removeLandline(i)} className="px-2 py-1 bg-red-100 text-red-600 cursor-pointer text-sm border-0 rounded">✕</button>
+                    <Button variant="ghost" size="sm" className="text-danger" onClick={() => removeLandline(i)} title="Remove landline">
+                      <X size={14} />
+                    </Button>
                   )}
                 </div>
               ))}
               {landlines.length < 3 && (
-                <button type="button" onClick={addLandline} className="px-3 py-1 bg-[#eff6ff] text-blue-800 border border-dashed border-blue-300 cursor-pointer text-xs rounded">+ Add Landline</button>
+                <Button variant="secondary" size="sm" onClick={addLandline}>+ Add Landline</Button>
               )}
             </div>
 
-            <div><label className="text-[0.75rem] font-medium block mb-[4px]">Status</label><select className="w-full" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>{statuses.map((s) => <option key={s}>{s}</option>)}</select></div>
-            <div><label className="text-[0.75rem] font-medium block mb-[4px]">Source</label><input className="w-full" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} placeholder="Referral, Website, Walk-in..." /></div>
-            <div className="col-span-2"><label className="text-[0.75rem] font-medium block mb-[4px]">Notes</label><textarea rows={2} className="w-full" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
+            <FormField label="Source" span={2}>
+              <input className="w-full" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} placeholder="Referral, Website, Walk-in..." />
+            </FormField>
+            <FormField label="Notes" span={2}>
+              <textarea rows={2} className="w-full" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            </FormField>
           </div>
-          <div className="mt-4 flex gap-2">
-            <button type="submit" className="btn btn-primary">{editingId ? "Update" : "Create"}</button>
-            <button type="button" className="btn btn-secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</button>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
+            <Button type="submit" variant="primary" busy={saving}>{editingId ? "Update Company" : "Create Company"}</Button>
           </div>
         </form>
       </Modal>
@@ -301,7 +397,7 @@ export default function CompaniesPage() {
         onConfirm={handleDelete}
       />
 
-      <div className="flex gap-3 mb-4 flex-wrap">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <SearchInput placeholder="Search companies..." value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
         <select value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}>
           <option value="">All Types</option>
@@ -322,81 +418,124 @@ export default function CompaniesPage() {
           <option value="EMAILED">Emailed</option>
           <option value="REPLIED">Replied</option>
         </select>
-        {apiError && <button className="btn btn-secondary" onClick={fetchCompanies}>Retry</button>}
+        {hasFilters && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setSearch("");
+              setTypeFilter("");
+              setAccrFilter("");
+              setStatusFilter("");
+              setOutreachFilter("");
+              setPage(1);
+            }}
+          >
+            Clear
+          </Button>
+        )}
       </div>
 
       <div className="page-scroll">
-      {apiError ? (
-        <div className="bg-white border border-slate-200 text-center text-slate-400 rounded-lg p-8">
-          Unable to load companies. Check that a branch is selected and try again.
-        </div>
-      ) : !loading && companies.length === 0 && !search && !debouncedSearch && !statusFilter && !typeFilter && !accrFilter && !outreachFilter ? (
-        <EmptyState message="No companies yet — use + Add Company to create the first one." />
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Company</th>
-              <th>Type</th>
-              <th>Industry</th>
-              <th>Email</th>
-              <th>Mobile</th>
-              <th>Landline</th>
-              <th>Status</th>
-              <th>Accreditation</th>
-              <th>Outreach</th>
-              <th>Contacts</th>
-              <th>Projects</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
+        {apiError ? (
+          <EmptyState message="Unable to load companies. Check that an active branch is selected and try again." />
+        ) : !loading && companies.length === 0 && !hasFilters ? (
+          <EmptyState
+            message="No companies yet — add your first potential client."
+            action={
+              <Button variant="primary" size="sm" onClick={() => setShowForm(true)}>
+                <Plus size={14} /> Add Company
+              </Button>
+            }
+          />
+        ) : (
+          <Table
+            columns={[
+              "Company",
+              "Type",
+              "Industry",
+              "Email",
+              "Mobile",
+              "Landline",
+              "Status",
+              "Accreditation",
+              "Outreach",
+              "Contacts",
+              "Projects",
+              "Actions",
+            ]}
+          >
             {companies.map((c) => (
-              <tr key={c.id}>
+              <tr key={c.id} className="text-[12px]">
                 <td className="font-medium">
-                  <a href={`/companies/${c.id}`} className="text-blue-800 no-underline">{c.name}</a>
+                  <Link href={`/companies/${c.id}`} className="text-brand hover:underline">
+                    {c.name}
+                  </Link>
                 </td>
-                <td><span className="badge badge-gray">{TYPE_LABELS[c.type] || c.type}</span></td>
+                <td>
+                  <Badge color="gray">{TYPE_LABELS[c.type] || c.type}</Badge>
+                </td>
                 <td>{c.industry}</td>
-                <td>{c.email || "-"}</td>
+                <td>{c.email || "—"}</td>
                 <td className="whitespace-nowrap">{phoneLabel(c)}</td>
                 <td className="whitespace-nowrap">{landlineLabel(c)}</td>
-                <td><span className={`badge badge-${c.status === "Active" ? "green" : c.status === "Inactive" ? "gray" : "blue"}`}>{c.status}</span></td>
+                <td>
+                  <Badge color={c.status === "Active" ? "green" : c.status === "Inactive" ? "gray" : "blue"}>
+                    {c.status}
+                  </Badge>
+                </td>
                 <td>
                   {c.accreditationStatus && c.accreditationStatus !== "NOT_STARTED" ? (
-                    <span className={`badge ${ACCREDITATION_BADGE[c.accreditationStatus] || "badge-gray"}`}>{ACCREDITATION_LABELS[c.accreditationStatus] || c.accreditationStatus}</span>
+                    <Badge color={ACCREDITATION_BADGE[c.accreditationStatus] || "gray"}>
+                      {ACCREDITATION_LABELS[c.accreditationStatus] || c.accreditationStatus}
+                    </Badge>
                   ) : (
-                    <span className="text-slate-300">—</span>
+                    <span className="text-ink-muted">—</span>
                   )}
                 </td>
                 <td>
                   {c.outreachStatus ? (
-                    <span
-                      className={`badge badge-${c.outreachStatus === "REPLIED" ? "green" : "blue"}`}
-                      title={c.outreachStatus === "REPLIED" && c.lastRepliedAt ? `Replied: ${new Date(c.lastRepliedAt).toLocaleString()}` : c.lastEmailedAt ? `Emailed: ${new Date(c.lastEmailedAt).toLocaleString()}` : ""}
+                    <Badge
+                      color={c.outreachStatus === "REPLIED" ? "green" : "blue"}
+                      title={
+                        c.outreachStatus === "REPLIED" && c.lastRepliedAt
+                          ? `Replied: ${new Date(c.lastRepliedAt).toLocaleString()}`
+                          : c.lastEmailedAt
+                            ? `Emailed: ${new Date(c.lastEmailedAt).toLocaleString()}`
+                            : ""
+                      }
                     >
                       {c.outreachStatus}
-                    </span>
+                    </Badge>
                   ) : (
-                    <span className="text-slate-300">—</span>
+                    <span className="text-ink-muted">—</span>
                   )}
                 </td>
                 <td>{c.contacts.length}</td>
                 <td>{c.projects.length}</td>
-                <td>
-                  <button className="btn btn-ghost px-2 py-1" onClick={() => handleEdit(c)}>Edit</button>
-                  <button className="btn btn-ghost px-2 py-1 text-red-600" onClick={() => setDeleteTarget({ id: c.id, name: c.name })}>Delete</button>
+                <td className="whitespace-nowrap">
+                  <Button variant="ghost" size="sm" onClick={() => handleEdit(c)}>
+                    <Pencil size={12} /> Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-danger"
+                    onClick={() => setDeleteTarget({ id: c.id, name: c.name })}
+                  >
+                    <Trash2 size={12} /> Delete
+                  </Button>
                 </td>
               </tr>
             ))}
-            {companies.length === 0 && <EmptyRow colSpan={12} message={loading ? "Loading…" : "No companies found"} />}
-          </tbody>
-        </table>
-      )}
+            {companies.length === 0 && (
+              <EmptyRow colSpan={12} message={loading ? "Loading…" : "No companies match the active filters"} />
+            )}
+          </Table>
+        )}
       </div>
-      {total > 50 && (
-        <Pagination page={page} total={total} onPage={setPage} />
-      )}
+
+      {total > 50 && <Pagination page={page} total={total} onPage={setPage} />}
     </div>
   );
 }

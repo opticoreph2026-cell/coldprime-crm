@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { AlertCircle, CheckCircle2, Loader2, Search, X } from "lucide-react";
 
 export function Modal({ open, title, onClose, children, footer, width = 560 }: {
   open: boolean;
@@ -26,16 +27,32 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
 
   return (
     <div
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} className="fixed inset-0 bg-[rgba(15,23,42,0.45)] z-50 flex items-start justify-center pb-4 px-4 pt-[6vh]"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className="fixed inset-0 z-50 flex items-start justify-center bg-ink/45 px-4 pb-4 pt-[6vh] backdrop-blur-[1px]"
     >
-      <div role="dialog" aria-modal="true" aria-label={title} className="bg-white w-full max-h-[86vh] overflow-y-auto shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] rounded-[10px]" style={{ maxWidth: width }}>
-        <div className="flex justify-between items-center px-6 py-3.5 border-b border-b-slate-200 sticky top-0 bg-white rounded-[10px_10px_0px_0px]">
-          <h2 className="text-base font-semibold m-0">{title}</h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="bg-transparent text-xl text-slate-500 cursor-pointer leading-none border-0">✕</button>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="max-h-[86vh] w-full overflow-y-auto rounded-lg border border-line bg-white shadow-[0_24px_48px_rgba(0,0,0,0.22)]"
+        style={{ maxWidth: width }}
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between rounded-t-lg border-b border-line bg-white px-5 py-3.5">
+          <h2 className="m-0 text-[15px] font-semibold text-ink">{title}</h2>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={onClose}
+            className="shell-icon-btn"
+          >
+            <X size={17} />
+          </button>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="p-5">{children}</div>
         {footer && (
-          <div className="px-6 py-3.5 border-t border-t-slate-200 flex justify-end gap-2 sticky bottom-0 bg-white rounded-[0px_0px_10px_10px]">{footer}</div>
+          <div className="sticky bottom-0 z-10 flex justify-end gap-2 rounded-b-lg border-t border-line bg-[#fafaf9] px-5 py-3">
+            {footer}
+          </div>
         )}
       </div>
     </div>
@@ -61,14 +78,14 @@ export function ConfirmDialog({ open, title = "Are you sure?", message, confirmL
       width={420}
       footer={
         <>
-          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>{cancelLabel}</button>
-          <button type="button" className="btn btn-primary" onClick={onConfirm} disabled={busy} style={danger ? { background: "#dc2626", borderColor: "#dc2626" } : undefined}>
-            {busy ? "Working…" : confirmLabel}
-          </button>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>{cancelLabel}</Button>
+          <Button variant={danger ? "danger" : "primary"} onClick={onConfirm} busy={busy}>
+            {confirmLabel}
+          </Button>
         </>
       }
     >
-      <p className="text-sm text-slate-700 m-0">{message}</p>
+      <p className="m-0 text-[13px] leading-relaxed text-ink">{message}</p>
     </Modal>
   );
 }
@@ -79,12 +96,12 @@ export function PageHeader({ title, subtitle, actions }: {
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex justify-between items-center mb-6 flex-wrap gap-3">
-      <div>
-        <h1 className="text-2xl font-bold">{title}</h1>
-        {subtitle && <p className="text-slate-500 text-sm">{subtitle}</p>}
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="m-0 text-xl font-bold tracking-tight text-ink">{title}</h1>
+        {subtitle && <p className="mt-0.5 text-[13px] text-ink-muted">{subtitle}</p>}
       </div>
-      {actions && <div className="flex gap-2 flex-wrap ml-auto justify-end">{actions}</div>}
+      {actions && <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>}
     </div>
   );
 }
@@ -92,8 +109,11 @@ export function PageHeader({ title, subtitle, actions }: {
 export function ErrorBanner({ message, children }: { message: string; children?: React.ReactNode }) {
   if (!message) return null;
   return (
-    <div className="bg-red-50 text-red-600 mb-4 border border-red-200 flex justify-between items-center gap-3 p-3 rounded-lg">
-      <span>{message}</span>
+    <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded-md border border-[#f5c2c7] bg-[#fdecec] px-3.5 py-2.5 text-[13px] text-danger">
+      <div className="flex items-center gap-2">
+        <AlertCircle size={16} className="shrink-0" />
+        <span>{message}</span>
+      </div>
       {children}
     </div>
   );
@@ -102,8 +122,11 @@ export function ErrorBanner({ message, children }: { message: string; children?:
 export function NoticeBanner({ message, children }: { message: string; children?: React.ReactNode }) {
   if (!message) return null;
   return (
-    <div className="bg-green-100 text-green-800 mb-4 border border-green-200 flex justify-between items-center gap-3 p-3 rounded-lg">
-      <span>{message}</span>
+    <div role="status" className="mb-3 flex items-center justify-between gap-3 rounded-md border border-[#b7e1ba] bg-[#ebf7e6] px-3.5 py-2.5 text-[13px] text-[#1d6b34]">
+      <div className="flex items-center gap-2">
+        <CheckCircle2 size={16} className="shrink-0" />
+        <span>{message}</span>
+      </div>
       {children}
     </div>
   );
@@ -112,14 +135,14 @@ export function NoticeBanner({ message, children }: { message: string; children?
 export function EmptyRow({ colSpan, message }: { colSpan: number; message: string }) {
   return (
     <tr>
-      <td colSpan={colSpan} className="text-center text-slate-400 p-8">{message}</td>
+      <td colSpan={colSpan} className="p-8 text-center text-[13px] text-ink-muted">{message}</td>
     </tr>
   );
 }
 
 export function EmptyState({ message, action }: { message: string; action?: React.ReactNode }) {
   return (
-    <div className="bg-white border border-slate-200 text-center text-slate-400 rounded-lg p-8">
+    <div className="rounded-md border border-line bg-white p-8 text-center text-[13px] text-ink-muted">
       <div>{message}</div>
       {action && <div className="mt-3">{action}</div>}
     </div>
@@ -127,7 +150,12 @@ export function EmptyState({ message, action }: { message: string; action?: Reac
 }
 
 export function LoadingState({ message = "Loading..." }: { message?: string }) {
-  return <div className="text-center text-slate-400 p-10">{message}</div>;
+  return (
+    <div className="flex items-center justify-center gap-2 p-10 text-[13px] text-ink-muted">
+      <Loader2 size={16} className="animate-spin text-brand" />
+      <span>{message}</span>
+    </div>
+  );
 }
 
 export function Pagination({ page, total, limit = 50, onPage }: {
@@ -137,23 +165,50 @@ export function Pagination({ page, total, limit = 50, onPage }: {
   onPage: (page: number) => void;
 }) {
   const totalPages = Math.max(1, Math.ceil(total / limit));
-  const btnStyle = { padding: "0.5rem 1rem", fontSize: "0.875rem" };
+  const start = total === 0 ? 0 : (page - 1) * limit + 1;
+  const end = Math.min(total, page * limit);
   return (
-    <div className="flex justify-center gap-2 mt-4">
-      <button className="btn btn-secondary" style={{ ...btnStyle, opacity: page <= 1 ? 0.5 : 1 }} disabled={page <= 1} onClick={() => onPage(page - 1)}>Prev</button>
-      <span className="px-4 py-2 text-sm">Page {page} of {totalPages}</span>
-      <button className="btn btn-secondary" style={{ ...btnStyle, opacity: page >= totalPages ? 0.5 : 1 }} disabled={page >= totalPages} onClick={() => onPage(page + 1)}>Next</button>
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[12px] text-ink-muted">
+      <span>Showing {start}–{end} of {total}</span>
+      <div className="flex items-center gap-2">
+        <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>Prev</Button>
+        <span className="px-2 font-medium text-ink">Page {page} of {totalPages}</span>
+        <Button variant="secondary" size="sm" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>Next</Button>
+      </div>
     </div>
   );
 }
 
-export function SearchInput({ value, onChange, placeholder, width = 300 }: {
+export function SearchInput({ value, onChange, placeholder, width = 280 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   width?: number | string;
 }) {
-  return <input placeholder={placeholder} className={`w-[${typeof width === "number" ? width : width}px]`} value={value} onChange={(e) => onChange(e.target.value)} />;
+  const resolvedWidth = typeof width === "number" ? `${width}px` : width;
+  return (
+    <div className="relative max-w-full" style={{ width: resolvedWidth }}>
+      <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted" />
+      <input
+        type="search"
+        aria-label={placeholder || "Search"}
+        placeholder={placeholder}
+        className="w-full pl-8 pr-7"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {value && (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={() => onChange("")}
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-muted hover:bg-shell hover:text-ink"
+        >
+          <X size={13} />
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function FormField({ label, required, span, children }: {
@@ -164,8 +219,8 @@ export function FormField({ label, required, span, children }: {
 }) {
   return (
     <div className={span === 2 ? "col-span-2" : undefined}>
-      <label className="text-xs font-medium block mb-1">
-        {label}{required && " *"}
+      <label className="field-label">
+        {label}{required && <span className="text-danger"> *</span>}
       </label>
       {children}
     </div>
@@ -189,14 +244,25 @@ export function Badge({ color = "blue", title, children }: {
   return <span className={`badge ${BADGE_COLORS[color] || BADGE_COLORS.gray}`} title={title}>{children}</span>;
 }
 
+const CARD_PADDING: Record<number, string> = {
+  0: "p-0",
+  12: "p-3",
+  16: "p-4",
+  20: "p-5",
+  24: "p-6",
+};
+
 export function Card({ children, padding = 24, className = "" }: {
   children: React.ReactNode;
   padding?: number;
   className?: string;
 }) {
-  const pad = `${padding}px`;
+  const padClass = CARD_PADDING[padding];
   return (
-    <div className={`bg-white border border-line rounded px-[${pad}] py-[${pad}] ${className}`}>
+    <div
+      className={`rounded-md border border-line bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)] ${padClass ?? ""} ${className}`}
+      style={padClass === undefined ? { padding } : undefined}
+    >
       {children}
     </div>
   );
@@ -229,13 +295,15 @@ export function Table({ columns, children, className = "" }: {
   className?: string;
 }) {
   return (
-    <table className={className}>
-      {columns && (
-        <thead>
-          <tr>{columns.map((c) => <th key={c}>{c}</th>)}</tr>
-        </thead>
-      )}
-      <tbody>{children}</tbody>
-    </table>
+    <div className="overflow-hidden rounded-md border border-line bg-white">
+      <table className={`border-0 ${className}`}>
+        {columns && (
+          <thead>
+            <tr>{columns.map((c) => <th key={c}>{c}</th>)}</tr>
+          </thead>
+        )}
+        <tbody>{children}</tbody>
+      </table>
+    </div>
   );
 }

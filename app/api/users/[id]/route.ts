@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { parseOr400, readJson } from "@/lib/validations";
 import { userUpdateSchema } from "@/lib/validations/user";
 import { isForeignKeyError } from "@/lib/prisma-error";
+import { logAudit } from "@/lib/audit";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -98,6 +99,23 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       include: { branch: { select: { id: true, name: true, slug: true } } },
     });
 
+    const auditBranchId = user.branchId || existing.branchId || session.user.branchId;
+    if (auditBranchId) {
+      await logAudit({
+        userId: session.user.id as string,
+        branchId: auditBranchId,
+        action: "UPDATE",
+        entity: "user",
+        entityId: id,
+        details: {
+          email: user.email,
+          role: user.role,
+          isActive: user.isActive,
+          passwordChanged: Boolean(password),
+        },
+      });
+    }
+
     return NextResponse.json({
       id: user.id,
       email: user.email,
@@ -133,6 +151,17 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     }
 
     await prisma.user.delete({ where: { id } });
+    const auditBranchId = existing.branchId || session.user.branchId;
+    if (auditBranchId) {
+      await logAudit({
+        userId: session.user.id as string,
+        branchId: auditBranchId,
+        action: "DELETE",
+        entity: "user",
+        entityId: id,
+        details: { email: existing.email, role: existing.role },
+      });
+    }
     return NextResponse.json({ success: true });
   } catch (error: unknown) {
     if (isForeignKeyError(error)) {

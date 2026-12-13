@@ -1,5 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { isValidCronAuth } from "@/lib/cron-auth";
 
 // Next.js 16 renamed the middleware file convention to `proxy` (Node.js runtime).
 // This file is intentionally optimistic: it only checks for a session cookie and
@@ -37,8 +38,7 @@ export async function proxy(request: NextRequest) {
 
   // Vercel cron calls the reply-check endpoint with a Bearer secret, no session cookie
   const authHeader = request.headers.get("authorization") || "";
-  const cronSecret = process.env.CRON_SECRET;
-  if (pathname === "/api/emails/check-replies" && cronSecret && authHeader === `Bearer ${cronSecret}`) {
+  if (pathname === "/api/emails/check-replies" && isValidCronAuth(authHeader, process.env.CRON_SECRET)) {
     return NextResponse.next();
   }
 

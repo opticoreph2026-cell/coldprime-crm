@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
+import { toast } from "sonner";
 import type { Vendor } from "@/lib/types";
 import { PageHeader, ErrorBanner, EmptyState, Pagination, SearchInput, Modal, ConfirmDialog, Button } from "@/components/ui";
 
@@ -55,6 +57,7 @@ export default function VendorsPage() {
         body: JSON.stringify(form),
       });
       if (res.ok) {
+        toast.success(editingId ? "Vendor updated" : "Vendor created");
         setShowForm(false);
         setEditingId(null);
         setForm({ name: "", category: "", status: "Active" });
@@ -73,7 +76,12 @@ export default function VendorsPage() {
     try {
       const res = await fetch(`/api/vendors/${deleteTarget.id}`, { method: "DELETE" });
       setDeleteTarget(null);
-      if (res.ok) fetchVendors();
+      if (res.ok) {
+        toast.success("Vendor deleted");
+        fetchVendors();
+      } else {
+        toast.error("Failed to delete vendor");
+      }
     } catch {
       setError("Failed to delete");
     }
@@ -172,7 +180,7 @@ export default function VendorsPage() {
                       {rows.map(({ vendor, m }) => (
                         <tr key={m.id} className="border-b border-[#ecebea]">
                           <td className="py-2 whitespace-nowrap text-ink">
-                            <a href={`/vendors/${vendor.id}`} className="text-brand hover:text-brand-dark no-underline">{vendor.name}</a>
+                            <Link href={`/vendors/${vendor.id}`} className="text-brand hover:text-brand-dark no-underline">{vendor.name}</Link>
                           </td>
                           <td className="py-2 font-medium text-ink">{m.itemName}</td>
                           <td className="py-2 text-ink-muted">{m.category || "—"}</td>
@@ -205,7 +213,7 @@ export default function VendorsPage() {
                     </div>
                   </div>
                   <div className="flex gap-1">
-                    <a href={`/vendors/${v.id}`} className="px-2 py-1 text-[11px] text-brand hover:text-brand-dark no-underline border border-brand-light rounded">View</a>
+                    <Link href={`/vendors/${v.id}`} className="px-2 py-1 text-[11px] text-brand hover:text-brand-dark no-underline border border-brand-light rounded">View</Link>
                     <Button variant="ghost" size="sm" onClick={() => { setEditingId(v.id); setForm({ name: v.name, category: v.category || "", status: v.status }); setShowForm(true); }}>Edit</Button>
                     <Button variant="ghost" size="sm" onClick={() => setDeleteTarget({ id: v.id, name: v.name })}>Delete</Button>
                   </div>

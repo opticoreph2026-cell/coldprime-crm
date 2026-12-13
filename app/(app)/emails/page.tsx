@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
+import { AlertTriangle, FileText, History, Inbox, Mail, Package, RefreshCw } from "lucide-react";
 import type {
   EmailTemplate as Template,
   Recipient,
@@ -10,7 +11,18 @@ import type {
   MailSummary,
   MailViewState,
 } from "@/lib/types";
-import { ConfirmDialog, Badge, Button } from "@/components/ui";
+import {
+  Button,
+  ConfirmDialog,
+  ErrorBanner,
+  LoadingState,
+  NoticeBanner,
+  PageHeader,
+} from "@/components/ui";
+import { BulkSendTab } from "@/components/emails/bulk-send-tab";
+import { TemplatesTab } from "@/components/emails/templates-tab";
+import { MailboxTab } from "@/components/emails/mailbox-tab";
+import { SentHistoryTab } from "@/components/emails/sent-history-tab";
 
 const DEFAULT_SUBJECT =
   "Application for Accreditation as HVAC & IAQ Vendor – Coldprime Enterprises Corporation";
@@ -49,7 +61,7 @@ export default function EmailsPage() {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [logs, setLogs] = useState<EmailLog[]>([]);
-  const [activeTab, setActiveTab] = useState<"bulk" | "templates" | "sent" | "mailbox">("bulk");
+  const [activeTab, setActiveTab] = useState<"bulk" | "templates" | "sent" | "mailbox">("templates");
   const [loading, setLoading] = useState(true);
 
   const [subject, setSubject] = useState(DEFAULT_SUBJECT);
@@ -127,9 +139,7 @@ export default function EmailsPage() {
         setTemplates(tplRes.data || []);
         if (statusRes && !statusRes.error) {
           setEmailStatus(statusRes);
-          if (statusRes.bulkSendEnabled === false) {
-            setActiveTab((tab) => (tab === "bulk" ? "templates" : tab));
-          }
+          if (statusRes.bulkSendEnabled) setActiveTab("bulk");
         }
         const recData = recRes.contacts || [];
         const compData = recRes.companies || [];
@@ -183,9 +193,11 @@ export default function EmailsPage() {
         setMailList(data.data || []);
       } else {
         setMailList(null);
-        setMailListError(res.status === 403
-          ? "Inbox and Sent are restricted to admin accounts (shared mailbox). Your Sent History tab still shows everything the CRM sent."
-          : data.error || "Failed to load mailbox");
+        setMailListError(
+          res.status === 403
+            ? "Inbox and Sent are restricted to admin accounts (shared mailbox). Sent History still shows everything sent from the CRM."
+            : data.error || "Failed to load mailbox"
+        );
       }
     } catch {
       setMailList(null);
@@ -284,7 +296,11 @@ export default function EmailsPage() {
       );
       const data = await res.json();
       if (res.ok) {
-        setNotice(showDeleted ? `Purged "${delLog.subject}".` : `Deleted "${delLog.subject}" from Sent History (kept for audit).`);
+        setNotice(
+          showDeleted
+            ? `Purged "${delLog.subject}".`
+            : `Deleted "${delLog.subject}" from Sent History (kept for audit).`
+        );
         setDelLog(null);
         await loadLogs(showDeleted);
       } else {
@@ -306,7 +322,9 @@ export default function EmailsPage() {
       const data = await res.json();
       if (res.ok) {
         setNotice(
-          `Checked ${data.checked} inbox messages — ${data.repliesFound} replies matched${data.companies?.length ? `: ${data.companies.join(", ")}` : ""}. Companies updated to REPLIED.`
+          `Checked ${data.checked} inbox messages — ${data.repliesFound} replies matched${
+            data.companies?.length ? `: ${data.companies.join(", ")}` : ""
+          }. Companies updated to REPLIED.`
         );
         if (activeTab === "mailbox") fetchMailList(mailboxFolder);
       } else {
@@ -330,11 +348,8 @@ export default function EmailsPage() {
         body: JSON.stringify({ name: senderName, phone, signatureEmail: senderEmail }),
       });
       const data = await res.json();
-      if (res.ok) {
-        setNotice("Your details saved — they will be prefilled next time.");
-      } else {
-        setError(data.error || "Failed to save details");
-      }
+      if (res.ok) setNotice("Your details saved — they will be prefilled next time.");
+      else setError(data.error || "Failed to save details");
     } catch {
       setError("Failed to save details");
     } finally {
@@ -355,20 +370,14 @@ export default function EmailsPage() {
       setError("Select at least one company to send to");
       return;
     }
-    const ccNote = cc.trim() ? ` The CC address (${cc}) will receive a copy of EVERY email sent (${finalTargets.length} copies).` : "";
+    const ccNote = cc.trim()
+      ? ` The CC address (${cc}) will receive a copy of EVERY email sent (${finalTargets.length} copies).`
+      : "";
     setSendConfirm({ count: finalTargets.length, ccNote });
   };
 
   const handleBulkSend = async () => {
-    if (!subject.trim() || !body.trim()) {
-      setError("Subject and body are required");
-      return;
-    }
-    if (finalTargets.length === 0) {
-      setError("Select at least one company to send to");
-      return;
-    }
-
+    if (!subject.trim() || !body.trim() || finalTargets.length === 0) return;
     setError("");
     setNotice("");
     setResult(null);
@@ -391,7 +400,15 @@ export default function EmailsPage() {
         const res = await fetch("/api/emails/bulk-send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ subject, body: finalBody, companyIds: chunk, skipAlreadySent, senderName, cc: cc.trim() || undefined, ccName: ccName.trim() || undefined }),
+          body: JSON.stringify({
+            subject,
+            body: finalBody,
+            companyIds: chunk,
+            skipAlreadySent,
+            senderName,
+            cc: cc.trim() || undefined,
+            ccName: ccName.trim() || undefined,
+          }),
         });
         const data = await res.json();
         if (!res.ok) {
@@ -465,7 +482,12 @@ export default function EmailsPage() {
       const res = await fetch(`/api/emails/templates/${encodeURIComponent(editingId)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, subject: editSubject, body: editBody, category: editCategory || null }),
+        body: JSON.stringify({
+          name,
+          subject: editSubject,
+          body: editBody,
+          category: editCategory || null,
+        }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -473,7 +495,13 @@ export default function EmailsPage() {
         setTemplates((prev) =>
           prev.map((t) =>
             t.id === editingId
-              ? { ...t, name: updated.name ?? name, subject: updated.subject ?? editSubject, body: updated.body ?? editBody, category: (updated.category ?? editCategory) || null }
+              ? {
+                  ...t,
+                  name: updated.name ?? name,
+                  subject: updated.subject ?? editSubject,
+                  body: updated.body ?? editBody,
+                  category: (updated.category ?? editCategory) || null,
+                }
               : t
           )
         );
@@ -488,8 +516,6 @@ export default function EmailsPage() {
       setSavingEdit(false);
     }
   };
-
-  const requestDeleteTemplate = (tpl: Template) => setTplDelete(tpl);
 
   const handleDeleteTemplate = async () => {
     const tpl = tplDelete;
@@ -522,664 +548,212 @@ export default function EmailsPage() {
 
   if (loading) {
     return (
-      <div className="page">
-        <p className="text-center text-ink-muted">Loading emails…</p>
+      <div className="page page-center">
+        <LoadingState message="Loading emails…" />
       </div>
     );
   }
 
-  return (
-    <div className="page max-w-[900px] mx-auto my-0">
-      <h1 className="text-[20px] font-bold text-ink mb-4">
-        ✉️ Email Outreach
-      </h1>
+  const bulkEnabled = emailStatus?.bulkSendEnabled === true;
 
-      <div className="flex gap-2 mb-4 flex-wrap">
-        <Button variant="secondary" onClick={() => router.push("/emails/compose")} size="sm">
-          ✏️ Compose Email
-        </Button>
-        {emailStatus?.bulkSendEnabled !== false && (
-          <Button
-            variant={activeTab === "bulk" ? "primary" : "secondary"}
-            size="sm"
-            onClick={() => setActiveTab("bulk")}
+  return (
+    <div className="page page-center">
+      <PageHeader
+        title="Email Outreach"
+        subtitle={
+          emailStatus
+            ? `Daily send limit: ${emailStatus.sentToday}/${emailStatus.dailyCap} sent today · ${emailStatus.remaining} remaining`
+            : "Templates, mailbox, and sent outreach history"
+        }
+        actions={
+          <>
+            <Button variant="secondary" size="sm" onClick={handleCheckReplies} busy={checkingReplies}>
+              <RefreshCw size={13} /> Check replies
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => router.push("/emails/compose")}>
+              <Mail size={13} /> Compose Email
+            </Button>
+          </>
+        }
+      />
+
+      <div className="mb-3 border-b border-line">
+        <div className="no-scrollbar -mb-px flex gap-1 overflow-x-auto">
+          {bulkEnabled && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("bulk")}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 py-2 text-[13px] ${
+                activeTab === "bulk"
+                  ? "border-brand font-semibold text-brand"
+                  : "border-transparent text-ink-muted hover:text-ink"
+              }`}
+            >
+              <Package size={14} /> Bulk Send
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setActiveTab("templates")}
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 py-2 text-[13px] ${
+              activeTab === "templates"
+                ? "border-brand font-semibold text-brand"
+                : "border-transparent text-ink-muted hover:text-ink"
+            }`}
           >
-            📦 Bulk Send
-          </Button>
-        )}
-        <Button
-          variant={activeTab === "templates" ? "primary" : "secondary"}
-          size="sm"
-          onClick={() => setActiveTab("templates")}
-        >
-          🗂 Templates ({templates.length})
-        </Button>
-        <Button
-          variant={activeTab === "mailbox" ? "primary" : "secondary"}
-          size="sm"
-          onClick={openMailboxTab}
-        >
-          📬 Mailbox
-        </Button>
-        <Button
-          variant={activeTab === "sent" ? "primary" : "secondary"}
-          size="sm"
-          onClick={() => setActiveTab("sent")}
-        >
-          📨 Sent History ({logs.length})
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={handleCheckReplies}
-          disabled={checkingReplies}
-        >
-          {checkingReplies ? "Checking…" : "🔄 Check replies"}
-        </Button>
+            <FileText size={14} /> Templates ({templates.length})
+          </button>
+          <button
+            type="button"
+            onClick={openMailboxTab}
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 py-2 text-[13px] ${
+              activeTab === "mailbox"
+                ? "border-brand font-semibold text-brand"
+                : "border-transparent text-ink-muted hover:text-ink"
+            }`}
+          >
+            <Inbox size={14} /> Mailbox
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("sent")}
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 py-2 text-[13px] ${
+              activeTab === "sent"
+                ? "border-brand font-semibold text-brand"
+                : "border-transparent text-ink-muted hover:text-ink"
+            }`}
+          >
+            <History size={14} /> Sent History ({logs.length})
+          </button>
+        </div>
       </div>
 
-      {error && <div className="mb-3 bg-[#fdecec] border border-[#fdecec] text-[#970312] px-3 py-2 text-[12px] rounded">{error}</div>}
-      {notice && <div className="mb-3 bg-[#ebf7e6] border border-[#ebf7e6] text-[#2e844a] px-3 py-2 text-[12px] rounded">{notice}</div>}
+      <ErrorBanner message={error} />
+      <NoticeBanner message={notice} />
 
       {emailStatus?.freeMailWarning && (
-        <div className="mb-3 bg-[#fdf3e1] border border-[#fdf3e1] text-[#8a4b04] px-3 py-2 text-[12px] rounded">
-          ⚠️ {emailStatus.freeMailWarning}
+        <div className="mb-3 flex items-center gap-2 rounded-md border border-[#f5d79b] bg-[#fdf3e1] px-3 py-2 text-[12px] text-[#8a4b04]">
+          <AlertTriangle size={14} className="shrink-0" />
+          <span>{emailStatus.freeMailWarning}</span>
         </div>
       )}
 
-      <details className="mb-4 border border-line rounded bg-[#fafaf9] px-3 py-2 text-[12px]">
+      <details className="mb-3 rounded-md border border-line bg-[#fafaf9] px-3 py-2 text-[12px]">
         <summary className="cursor-pointer font-semibold text-ink">
-          📋 Sending setup checklist (owner action)
-          {emailStatus ? ` — today: ${emailStatus.sentToday}/${emailStatus.dailyCap} sent, ${emailStatus.remaining} remaining` : ""}
+          Sending setup checklist
+          {emailStatus ? ` — ${emailStatus.sentToday}/${emailStatus.dailyCap} sent today` : ""}
         </summary>
-        <ul className="text-ink-muted leading-[1.7] mb-0 ml-0 mt-2 list-disc list-inside">
-          <li>Send from an address on the company&apos;s own domain (confirm: coldprimecorporation.com for email vs coldprimecorp.com for the website).</li>
+        <ul className="mb-0 ml-0 mt-2 list-inside list-disc leading-[1.7] text-ink-muted">
+          <li>Send from an address on the company&apos;s own domain.</li>
           <li>Configure SPF, DKIM and DMARC records for that domain before sending volume.</li>
-          <li>Warm the address up gradually — the daily cap per user is enforced in code (default 30, set EMAIL_DAILY_CAP to change).</li>
-          <li>The company profile PDF (~44 MB) exceeds Gmail&apos;s 25 MB limit — compress it or share it as a link.</li>
+          <li>Warm the address up gradually — daily cap per user is enforced in code (EMAIL_DAILY_CAP).</li>
+          <li>Attachments over 25 MB exceed Gmail limits — share large profiles as links.</li>
         </ul>
       </details>
 
       <div className="page-scroll">
-        {activeTab === "bulk" && (
-          <div>
-            <div className="mb-3 border border-line rounded bg-[#fafaf9] p-3">
-              <div className="font-medium text-[12px] text-ink mb-1">
-                📦 Bulk Send — {finalTargets.length} of {companyTargets.length} companies selected
-              </div>
-              <div className="text-[11px] text-ink-muted">
-                {'{{companyName}}'} is replaced from the database for each recipient. Edit{' '}
-                <code className="text-ink">[Your Name]</code>,{' '}
-                <code className="text-ink">[Phone]</code>, and{' '}
-                <code className="text-ink">[Email]</code> in the fields below or directly in the body.
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 mb-3">
-              <div>
-                <label className="text-[11px] font-bold block mb-1 text-ink-muted">Your Name</label>
-                <input
-                  type="text"
-                  className={inputStyle}
-                  value={senderName}
-                  onChange={(e) => setSenderName(e.target.value)}
-                  placeholder="Juan Dela Cruz"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-bold block mb-1 text-ink-muted">Phone</label>
-                <input
-                  type="text"
-                  className={inputStyle}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+63 917 000 0000"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-bold block mb-1 text-ink-muted">Email</label>
-                <input
-                  type="email"
-                  className={inputStyle}
-                  value={senderEmail}
-                  onChange={(e) => setSenderEmail(e.target.value)}
-                  placeholder="you@coldprime.ph"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2 mb-3">
-              <div>
-                <label className="text-[11px] font-bold block mb-1 text-ink-muted">
-                  CC <span className="font-normal text-ink-muted text-[10px]">(optional — gets a copy of every send)</span>
-                </label>
-                <input
-                  type="email"
-                  className={inputStyle}
-                  value={cc}
-                  onChange={(e) => setCc(e.target.value)}
-                  placeholder="archived@coldprime.ph"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-bold block mb-1 text-ink-muted">CC Name</label>
-                <input
-                  type="text"
-                  className={inputStyle}
-                  value={ccName}
-                  onChange={(e) => setCcName(e.target.value)}
-                  placeholder="Coldprime Archive"
-                />
-              </div>
-            </div>
-            <div className="flex items-center gap-2 mb-3">
-              <Button
-                variant="secondary"
-                onClick={handleSaveProfile}
-                disabled={savingProfile}
-                size="sm"
-              >
-                {savingProfile ? "Saving…" : "💾 Save details"}
-              </Button>
-              <span className="text-[11px] text-ink-muted">
-                Saved once — prefilled automatically next time on any device.
-              </span>
-            </div>
-
-            <div className="mb-2">
-              <label className="text-[11px] font-bold block mb-1 text-ink-muted">Subject</label>
-              <input type="text" className={inputStyle} value={subject} onChange={(e) => setSubject(e.target.value)} />
-            </div>
-
-            <div className="mb-3">
-              <label className="text-[11px] font-bold block mb-1 text-ink-muted">Body</label>
-              <textarea
-                className={`${inputStyle} font-mono text-[12px] leading-relaxed`}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                rows={18}
-              />
-            </div>
-
-            <div className="border border-line mb-3 bg-white rounded">
-              <div className="px-2 py-2 border-b border-[#ecebea] flex justify-between items-center flex-wrap gap-1">
-                <div className="text-[12px] font-medium text-ink">
-                  Recipients — {finalTargets.length} will receive
-                  {limitNum > 0 && selectedIds.length > finalTargets.length ? ` (limited to ${limitNum})` : ""}
-                </div>
-                <div className="flex gap-1 items-center">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setSelectedIds(filteredCompanies.map((c) => c.id!))}
-                  >
-                    Select all shown
-                  </Button>
-                  <Button variant="secondary" size="sm" onClick={() => setSelectedIds([])}>
-                    Deselect all
-                  </Button>
-                  <label className="text-[11px] text-ink-muted flex items-center gap-1">
-                    Max sends:
-                    <input
-                      type="number"
-                      min={1}
-                      value={sendLimit}
-                      onChange={(e) => setSendLimit(e.target.value)}
-                      placeholder="∞" className="px-2 py-1 border border-line rounded text-[11px] w-[56px]"
-                    />
-                  </label>
-                </div>
-              </div>
-              <div className="px-2 py-2">
-                <input
-                  type="text"
-                  className={inputStyle}
-                  value={recipSearch}
-                  onChange={(e) => setRecipSearch(e.target.value)}
-                  placeholder="Search companies by name or email..."
-                />
-              </div>
-              <div className="overflow-auto max-h-[240px] pb-2 px-2 pt-0">
-                {filteredCompanies.length === 0 && (
-                  <div className="text-[12px] text-ink-muted px-0 py-1">
-                    No companies with email addresses found.
-                  </div>
-                )}
-                {filteredCompanies.map((c) => (
-                  <label
-                    key={c.id} className="border-b border-[#ecebea] px-1 py-1.5 flex items-center gap-1 cursor-pointer text-[12px]"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedSet.has(c.id!)}
-                      onChange={() => toggleSelect(c.id!)}
-                      disabled={sending}
-                    />
-                    <span className="font-medium text-ink min-w-[150px]">{c.name}</span>
-                    <span className="text-ink-muted">{c.email}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <label className="flex items-center gap-1 text-[12px] mb-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={skipAlreadySent}
-                onChange={(e) => setSkipAlreadySent(e.target.checked)}
-                disabled={sending}
-              />
-              Skip companies that already received an email with this subject
-            </label>
-
-            <div className="flex gap-1 items-center">
-              <Button
-                variant="primary"
-                onClick={requestBulkSend}
-                disabled={sending || finalTargets.length === 0}
-                size="sm"
-              >
-                {sending && progress
-                  ? `Sending ${progress.done}/${progress.total}…`
-                  : `Send to ${finalTargets.length} Companies`}
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() => { setShowSaveForm((v) => !v); setError(""); setNotice(""); }}
-                disabled={sending}
-                size="sm"
-              >
-                {showSaveForm ? "Close" : "Save as Template"}
-              </Button>
-            </div>
-
-            {showSaveForm && (
-              <div className="mt-2 border border-line rounded bg-white p-3">
-                <label className="text-[11px] font-bold block mb-1 text-ink-muted">
-                  Template name
-                </label>
-                <div className="flex gap-1">
-                  <input
-                    type="text"
-                    className={`${inputStyle} flex-1`}
-                    value={templateName}
-                    onChange={(e) => setTemplateName(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") handleSaveTemplate(); }}
-                    placeholder="Vendor Accreditation"
-                    autoFocus
-                  />
-                  <Button
-                    variant="primary"
-                    onClick={handleSaveTemplate}
-                    disabled={savingTemplate}
-                    size="sm"
-                  >
-                    {savingTemplate ? "Saving…" : "Save"}
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {result && (
-              <div className={`mt-2 text-[12px] p-2 rounded ${
-                result.failed > 0 ? "bg-[#fdf3e1] text-[#8a4b04]" : "bg-[#ebf7e6] text-[#2e844a]"
-              }`}>
-                Done — {result.sent} sent, {result.failed} failed, {result.skipped} skipped.
-              </div>
-            )}
-          </div>
+        {activeTab === "bulk" && bulkEnabled && (
+          <BulkSendTab
+            senderName={senderName}
+            setSenderName={setSenderName}
+            phone={phone}
+            setPhone={setPhone}
+            senderEmail={senderEmail}
+            setSenderEmail={setSenderEmail}
+            cc={cc}
+            setCc={setCc}
+            ccName={ccName}
+            setCcName={setCcName}
+            savingProfile={savingProfile}
+            onSaveProfile={handleSaveProfile}
+            subject={subject}
+            setSubject={setSubject}
+            body={body}
+            setBody={setBody}
+            companyTargets={companyTargets}
+            filteredCompanies={filteredCompanies}
+            finalTargets={finalTargets}
+            selectedSet={selectedSet}
+            toggleSelect={toggleSelect}
+            onSelectAllShown={() => setSelectedIds(filteredCompanies.map((c) => c.id!))}
+            onDeselectAll={() => setSelectedIds([])}
+            sendLimit={sendLimit}
+            setSendLimit={setSendLimit}
+            limitNum={limitNum}
+            recipSearch={recipSearch}
+            setRecipSearch={setRecipSearch}
+            skipAlreadySent={skipAlreadySent}
+            setSkipAlreadySent={setSkipAlreadySent}
+            sending={sending}
+            progress={progress}
+            onRequestBulkSend={requestBulkSend}
+            showSaveForm={showSaveForm}
+            onToggleSaveForm={() => {
+              setShowSaveForm((v) => !v);
+              setError("");
+              setNotice("");
+            }}
+            templateName={templateName}
+            setTemplateName={setTemplateName}
+            savingTemplate={savingTemplate}
+            onSaveTemplate={handleSaveTemplate}
+            result={result}
+          />
         )}
 
         {activeTab === "templates" && (
-          <div>
-            <div className="flex justify-between items-center mb-3">
-              <h2 className="text-[13px] font-semibold text-ink">Templates ({templates.length})</h2>
-              <Button variant="secondary" onClick={() => router.push("/emails/compose")} size="sm">
-                ✏️ Compose New Email
-              </Button>
-            </div>
-            {templates.length === 0 ? (
-              <p className="text-ink-muted text-[12px]">No templates yet. Save one from the Bulk Send tab.</p>
-            ) : (
-              templates.map((tpl) => (
-                <div key={tpl.id} className="border border-line bg-white overflow-hidden rounded mb-2">
-                  <div className="p-3">
-                    <div className="flex justify-between items-start gap-2">
-                      <div className="min-w-0">
-                        <div className="font-medium text-[13px] text-ink">{tpl.name}</div>
-                        <div className="text-[11px] text-ink-muted">{tpl.subject}</div>
-                        <span className={`text-[10px] px-1.5 py-0.5 mt-1 inline-block rounded ${
-                          tpl.category === "HVAC" ? "bg-[#eef4ff] text-[#014486]"
-                          : tpl.category === "IAQ" ? "bg-[#ebf7e6] text-[#2e844a]"
-                          : "bg-[#fdf3e1] text-[#8a4b04]"
-                        }`}>
-                          {tpl.category || "General"}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex gap-1 mt-2 flex-wrap">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setExpandedId(expandedId === tpl.id ? null : tpl.id)}
-                      >
-                        {expandedId === tpl.id ? "Hide body" : "Preview"}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => router.push(`/emails/compose?template=${encodeURIComponent(tpl.id)}`)}
-                      >
-                        Compose
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => loadIntoBulk(tpl)}
-                      >
-                        Use in Bulk Send
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => (editingId === tpl.id ? setEditingId(null) : startEdit(tpl))}
-                      >
-                        {editingId === tpl.id ? "Cancel edit" : "Edit"}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => requestDeleteTemplate(tpl)}
-                      >
-                        Delete
-                      </Button>
-                    </div>
-
-                    {expandedId === tpl.id && (
-                      <pre className="mt-2 bg-[#fafaf9] border border-line text-xs whitespace-pre-wrap overflow-auto leading-normal p-2 rounded font-mono max-h-[200px]">
-                        {tpl.body || "(empty)"}
-                      </pre>
-                    )}
-
-                    {editingId === tpl.id && (
-                      <div className="border-t border-[#ecebea] bg-[#eef4ff] p-2 mt-2">
-                        <div className="grid grid-cols-[1fr_1fr_120px] gap-1 mb-1">
-                          <div>
-                            <label className="text-[10px] font-bold block mb-0.5 text-ink-muted">Name</label>
-                            <input type="text" className={inputStyle} value={editName} onChange={(e) => setEditName(e.target.value)} />
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold block mb-0.5 text-ink-muted">Subject</label>
-                            <input type="text" className={inputStyle} value={editSubject} onChange={(e) => setEditSubject(e.target.value)} />
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-bold block mb-0.5 text-ink-muted">Category</label>
-                            <input type="text" className={inputStyle} value={editCategory} onChange={(e) => setEditCategory(e.target.value)} />
-                          </div>
-                        </div>
-                        <div className="mb-1">
-                          <label className="text-[10px] font-bold block mb-0.5 text-ink-muted">Body</label>
-                          <textarea
-                            className={`${inputStyle} font-mono text-[11px] leading-relaxed`}
-                            value={editBody}
-                            onChange={(e) => setEditBody(e.target.value)}
-                            rows={10}
-                          />
-                        </div>
-                        <div className="flex gap-1">
-                          <Button
-                            variant="primary"
-                            onClick={handleUpdateTemplate}
-                            disabled={savingEdit}
-                            size="sm"
-                          >
-                            {savingEdit ? "Saving…" : "Save changes"}
-                          </Button>
-                          <Button variant="secondary" size="sm" onClick={() => setEditingId(null)}>
-                            Cancel
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))
-            )}
-
-            <div className="mt-4">
-              <h2 className="text-[13px] font-semibold text-ink mb-2">Single Recipients</h2>
-              <div className="overflow-auto max-h-[320px]">
-                {recipients.map((r, i) => (
-                  <div
-                    key={i}
-                    onClick={() =>
-                      router.push(
-                        `/emails/compose?to=${encodeURIComponent(r.email)}&toName=${encodeURIComponent(r.name || "")}`
-                      )
-                    } className="border border-line cursor-pointer bg-white p-2 rounded text-[12px]"
-                  >
-                    <div className="font-medium text-ink">{r.name || r.email}</div>
-                    <div className="text-[11px] text-ink-muted">{r.email}</div>
-                    {r.industry && <div className="text-[10px] text-ink-muted">{r.industry}</div>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+          <TemplatesTab
+            templates={templates}
+            recipients={recipients}
+            expandedId={expandedId}
+            setExpandedId={setExpandedId}
+            editingId={editingId}
+            setEditingId={setEditingId}
+            editName={editName}
+            setEditName={setEditName}
+            editSubject={editSubject}
+            setEditSubject={setEditSubject}
+            editCategory={editCategory}
+            setEditCategory={setEditCategory}
+            editBody={editBody}
+            setEditBody={setEditBody}
+            savingEdit={savingEdit}
+            onStartEdit={startEdit}
+            onUpdateTemplate={handleUpdateTemplate}
+            onRequestDeleteTemplate={setTplDelete}
+            onLoadIntoBulk={loadIntoBulk}
+            bulkEnabled={bulkEnabled}
+            onCompose={(url) => router.push(url)}
+          />
         )}
 
         {activeTab === "mailbox" && (
-          <div>
-            <div className="flex justify-between items-center mb-3 flex-wrap gap-1">
-              <div className="flex gap-1 items-center">
-                <Button
-                  variant={mailboxFolder === "inbox" ? "primary" : "secondary"}
-                  size="sm"
-                  onClick={() => switchFolder("inbox")}
-                >
-                  📥 Inbox
-                </Button>
-                <Button
-                  variant={mailboxFolder === "sent" ? "primary" : "secondary"}
-                  size="sm"
-                  onClick={() => switchFolder("sent")}
-                >
-                  📤 Sent
-                </Button>
-                <select
-                  value={mailFilter}
-                  onChange={(e) => setMailFilter(e.target.value as "all" | "replies")}
-                  className="border border-line rounded bg-white text-[11px] px-2 py-1"
-                >
-                  <option value="all">All messages</option>
-                  <option value="replies">{mailboxFolder === "inbox" ? "Replies only" : "CRM sends only"}</option>
-                </select>
-              </div>
-              <div className="flex gap-1">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => fetchMailList(mailboxFolder)}
-                  disabled={mailListLoading}
-                >
-                  {mailListLoading ? "Loading…" : "🔄 Refresh"}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleCheckReplies}
-                  disabled={checkingReplies}
-                >
-                  {checkingReplies ? "Checking…" : "✅ Check replies (update statuses)"}
-                </Button>
-              </div>
-            </div>
-
-            <div className="text-[11px] text-ink-muted mb-2">
-              Last 30 days — click a message to read it. Green = reply to your outreach; blue badge in Sent = sent by the CRM.
-            </div>
-
-            {mailListLoading && !mailList && (
-              <div className="text-center text-ink-muted p-4">Loading mailbox…</div>
-            )}
-            {mailListError && (
-              <div className="mb-2 bg-[#fdecec] border border-[#fdecec] text-[#970312] p-2 rounded text-[12px]">
-                {mailListError}
-              </div>
-            )}
-            {mailList &&
-              (() => {
-                const shown = mailFilter === "replies" ? mailList.filter((m) => m.matched) : mailList;
-                if (shown.length === 0) {
-                  return <p className="text-ink-muted text-[12px]">No messages{mailFilter === "replies" ? " matched" : ""} in the last 30 days.</p>;
-                }
-                return (
-                  <div className="flex flex-col gap-1">
-                    {shown.map((m) => {
-                      const key = `${mailboxFolder}-${m.uid}`;
-                      const isOpen = openMail?.key === key;
-                      return (
-                        <div key={m.uid} className={`border border-line overflow-hidden rounded ${m.matched ? "bg-[#ebf7e6]" : "bg-white"}`}>
-                          <div
-                            onClick={() => toggleMail(m)} className="px-2 py-2 cursor-pointer flex justify-between gap-1 items-center text-[12px]"
-                          >
-                            <div className="min-w-0">
-                              <div className="font-medium text-ink whitespace-nowrap overflow-hidden text-ellipsis">{m.subject}</div>
-                              <div className="text-[11px] text-ink-muted">
-                                {mailboxFolder === "inbox" ? `From: ${m.from}` : `To: ${m.to}`}
-                                {m.date ? ` • ${new Date(m.date).toLocaleString()}` : ""}
-                              </div>
-                            </div>
-                            <div className="flex gap-1 shrink-0 items-center">
-                              {m.matched && (
-                                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                                  mailboxFolder === "inbox" ? "bg-[#ebf7e6] text-[#2e844a]" : "bg-[#eef4ff] text-[#014486]"
-                                }`}>
-                                  {mailboxFolder === "inbox" ? "↩ Reply" : "CRM send"}
-                                  {m.company ? ` • ${m.company.name}` : ""}
-                                </span>
-                              )}
-                              <span className="text-[10px] text-ink-muted">{isOpen ? "▾" : "▸"}</span>
-                            </div>
-                          </div>
-                          {isOpen && (
-                            <div className="border-t border-[#ecebea] p-2">
-                              {openMail?.loading ? (
-                                <div className="text-center text-ink-muted p-2">Loading message…</div>
-                              ) : openMail?.error ? (
-                                <div className="text-[#ba0517] text-[12px] p-1">{openMail.error}</div>
-                              ) : openMail?.data ? (
-                                <div>
-                                  <div className="text-[11px] text-ink-muted mb-1">
-                                    From: {openMail.data.from} • To: {openMail.data.to}
-                                    {openMail.data.cc ? ` • CC: ${openMail.data.cc}` : ""}
-                                  </div>
-                                  {openMail.data.html ? (
-                                    <iframe
-                                      srcDoc={openMail.data.html}
-                                      sandbox="" className="w-full border border-line bg-white h-[320px] rounded"
-                                    />
-                                  ) : (
-                                    <pre className="whitespace-pre-wrap text-[12px] bg-[#fafaf9] p-2 rounded font-mono">
-                                      {openMail.data.text || "(empty)"}
-                                    </pre>
-                                  )}
-                                </div>
-                              ) : null}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
-          </div>
+          <MailboxTab
+            mailboxFolder={mailboxFolder}
+            onSwitchFolder={switchFolder}
+            mailFilter={mailFilter}
+            setMailFilter={setMailFilter}
+            mailList={mailList}
+            mailListLoading={mailListLoading}
+            mailListError={mailListError}
+            openMail={openMail}
+            onToggleMail={toggleMail}
+            onRefresh={() => fetchMailList(mailboxFolder)}
+            onCheckReplies={handleCheckReplies}
+            checkingReplies={checkingReplies}
+          />
         )}
 
         {activeTab === "sent" && (
-          <div>
-            <div className="flex justify-between items-center mb-3 gap-1 flex-wrap">
-              <h2 className="text-[13px] font-semibold text-ink">
-                {showDeleted ? "Deleted Emails" : "Sent Emails"} ({logs.length})
-              </h2>
-              <Button
-                variant={showDeleted ? "primary" : "secondary"}
-                size="sm"
-                onClick={toggleShowDeleted}
-              >
-                {showDeleted ? "↩ Back to sent history" : "🗑 Deleted emails"}
-              </Button>
-            </div>
-            {logs.length === 0 ? (
-              <p className="text-ink-muted text-[12px]">
-                {showDeleted ? "No deleted emails." : "No emails sent yet. Compose one to get started."}
-              </p>
-            ) : (
-              <div className="flex flex-col gap-1">
-                {logs.map((log) => (
-                  <div key={log.id} className={`border border-line p-2 rounded ${log.status === "FAILED" ? "bg-[#fdecec]" : "bg-white"}`}>
-                    <div className="flex justify-between items-center text-[12px]">
-                      <div>
-                        <div className="font-medium text-ink">{log.subject}</div>
-                        <div className="text-[11px] text-ink-muted">
-                          To: {log.toName || log.toEmail} &bull; {new Date(log.sentAt).toLocaleString()}
-                        </div>
-                      </div>
-                      <div className="flex gap-1 items-center">
-                        <Badge
-                          color={log.status === "SENT" ? "green" : "red"}
-                        >
-                          {log.status}
-                        </Badge>
-                        {log.status === "SENT" && !showDeleted && (
-                          <Button variant="secondary" size="sm" onClick={() => viewSentLog(log)}>
-                            {viewLog?.key === log.id && viewLog.loading ? "Loading…" : viewLog?.key === log.id && viewLog.data ? "Hide" : "👁 View"}
-                          </Button>
-                        )}
-                        {!showDeleted && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleOptOut(log)}
-                            title={`Mark ${log.toEmail} as opted out`}
-                          >
-                            🚫 Opt out
-                          </Button>
-                        )}
-                        <Button variant="ghost" size="sm" onClick={() => setDelLog(log)}>
-                          {showDeleted ? "🔥 Purge" : "🗑 Delete"}
-                        </Button>
-                      </div>
-                    </div>
-                    {log.errorCode && (
-                      <div className="text-[#ba0517] text-[11px] mt-1">Error: {log.errorCode}</div>
-                    )}
-                    {viewLog?.key === log.id && (
-                      <div className="mt-1">
-                        {viewLog.loading ? (
-                          <div className="text-center text-ink-muted p-1">Loading message…</div>
-                        ) : viewLog.error ? (
-                          <div className="text-[#ba0517] text-[12px] p-1">{viewLog.error}</div>
-                        ) : viewLog.data ? (
-                          viewLog.data.html ? (
-                            <iframe
-                              srcDoc={viewLog.data.html}
-                              sandbox="" className="w-full border border-line bg-white h-[240px] rounded"
-                            />
-                          ) : (
-                            <pre className="whitespace-pre-wrap text-[12px] bg-[#fafaf9] p-1 rounded font-mono">
-                              {viewLog.data.text || "(empty)"}
-                            </pre>
-                          )
-                        ) : null}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <SentHistoryTab
+            logs={logs}
+            showDeleted={showDeleted}
+            onToggleShowDeleted={toggleShowDeleted}
+            viewLog={viewLog}
+            onViewSentLog={viewSentLog}
+            onOptOut={handleOptOut}
+            onDeleteLog={setDelLog}
+          />
         )}
       </div>
 
@@ -1222,5 +796,3 @@ export default function EmailsPage() {
     </div>
   );
 }
-
-const inputStyle = "w-full border border-line rounded bg-white px-2 py-1.5 text-[12px]";

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/branch";
+import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { profileUpdateSchema } from "@/lib/validations/user";
 
@@ -46,8 +47,20 @@ export async function PUT(request: Request) {
         phone: phone || null,
         signatureEmail: signatureEmail || null,
       },
-      select: { name: true, email: true, phone: true, signatureEmail: true },
+      select: { name: true, email: true, phone: true, signatureEmail: true, branchId: true, activeBranchId: true },
     });
+
+    const auditBranchId = user.activeBranchId || user.branchId;
+    if (auditBranchId) {
+      await logAudit({
+        userId: session.user.id as string,
+        branchId: auditBranchId,
+        action: "UPDATE",
+        entity: "profile",
+        entityId: session.user.id as string,
+        details: { name: user.name },
+      });
+    }
 
     return NextResponse.json({
       name: user.name,

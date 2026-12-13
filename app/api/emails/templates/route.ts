@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getBranchFilter, requireAuth, requireBranchId } from "@/lib/branch";
+import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { emailTemplateCreateSchema } from "@/lib/validations/email-template";
 
@@ -23,14 +24,15 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    let session;
+    try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
     let branchId: string;
     try {
       branchId = await requireBranchId();
     } catch (e: unknown) {
       const m = e instanceof Error ? e.message : "No branch assigned";
       return NextResponse.json(
-        { error: `${m} — use the Active Branch selector in the sidebar, then save again.` },
+        { error: `${m} — use the Active Branch selector in the top bar, then save again.` },
         { status: 400 }
       );
     }
@@ -46,6 +48,15 @@ export async function POST(request: Request) {
         body: bodyContent,
         category,
       },
+    });
+
+    await logAudit({
+      userId: session.user.id as string,
+      branchId,
+      action: "CREATE",
+      entity: "email_template",
+      entityId: template.id,
+      details: { name: template.name, category: template.category },
     });
 
     return NextResponse.json(template, { status: 201 });

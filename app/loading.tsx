@@ -1,7 +1,9 @@
+import { LoadingState } from "@/components/ui";
+
 export default function GlobalLoading() {
   return (
-    <div className="text-center text-slate-400 p-10">
-      Loading...
+    <div className="flex min-h-[50vh] items-center justify-center">
+      <LoadingState message="Loading..." />
     </div>
   );
 }

@@ -4,6 +4,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/branch";
+import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { reportNoteSchema } from "@/lib/validations/report";
 import { mondayOf, startOfDayPH, toISODate } from "@/lib/dates";
@@ -47,6 +48,15 @@ export async function PUT(request: Request) {
         ...data,
       },
       update: data,
+    });
+
+    await logAudit({
+      userId: session.user.id as string,
+      branchId,
+      action: "UPSERT",
+      entity: "weekly_report_note",
+      entityId: note.id,
+      details: { weekStart: toISODate(weekStartAt) },
     });
 
     return NextResponse.json({

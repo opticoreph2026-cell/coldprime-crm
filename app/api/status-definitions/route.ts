@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getBranchFilter, requireAuth, requireBranchId, requireRole } from "@/lib/branch";
+import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { statusDefinitionCreateSchema } from "@/lib/validations/status-definition";
 
@@ -28,7 +29,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    try { await requireRole(["HEAD_ADMIN", "BRANCH_ADMIN"]); } catch (e) {
+    let session;
+    try { session = await requireRole(["HEAD_ADMIN", "BRANCH_ADMIN"]); } catch (e) {
       const msg = e instanceof Error ? e.message : "";
       if (msg === "Forbidden") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -43,6 +45,15 @@ export async function POST(request: Request) {
       where: { branchId_name_type: { branchId, name, type } },
       update: { isActive: true },
       create: { branchId, name, type, isActive: true },
+    });
+
+    await logAudit({
+      userId: session.user.id as string,
+      branchId,
+      action: "CREATE",
+      entity: "status_definition",
+      entityId: status.id,
+      details: { name: status.name, type: status.type },
     });
 
     return NextResponse.json(status, { status: 201 });

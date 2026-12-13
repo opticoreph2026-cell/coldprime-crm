@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/lib/prisma/client/client";
 import { parseExcelFile, mergeImportData } from "@/lib/excel/import";
 import { requireAuth, requireBranchId } from "@/lib/branch";
+import { logAudit } from "@/lib/audit";
 import { parseOr400 } from "@/lib/validations";
 import { importActionSchema, fdString } from "@/lib/validations/import";
 
@@ -22,7 +23,8 @@ function sanitizeString(value: string): string {
 
 export async function POST(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    let session;
+    try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
     const branchId = await requireBranchId();
 
     const formData = await request.formData();
@@ -119,6 +121,14 @@ export async function POST(request: Request) {
           });
         }
       }
+
+      await logAudit({
+        userId: session.user.id as string,
+        branchId,
+        action: "IMPORT",
+        entity: "company",
+        details: { filename: file.name, imported, skipped, errors: errors.length, total: merged.length },
+      });
 
       return NextResponse.json({
         imported,
