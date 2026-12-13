@@ -49,8 +49,12 @@ function parseSchema(): Model[] {
 
 async function main() {
   const u = new URL(process.env.DATABASE_URL!);
+  const sslmode = u.searchParams.get("sslmode");
   u.searchParams.delete("sslmode");
-  const db = new Pool({ connectionString: u.toString(), ssl: { rejectUnauthorized: false } });
+  const db = new Pool({
+    connectionString: u.toString(),
+    ssl: sslmode === "disable" ? false : { rejectUnauthorized: false },
+  });
 
   const colsRes = await db.query(
     `SELECT table_name, column_name FROM information_schema.columns

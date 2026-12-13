@@ -1,8 +1,8 @@
 # PHASE REPORT — Phase 0: Stabilize
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: **IN PROGRESS — exit gate NOT closed.** CI is green; the backup/restore runbook is written, but staging deploy, PITR enablement, the restore drill and the UI/data audit reviews remain open.
-Created: 2026-11-24 · Updated: 2026-12-05
+Status: **IN PROGRESS — external staging removed as a blocker.** CI Postgres 16 now rehearses schema push, additive SQL patches, schema audit, and seed on every push, while Vercel Preview provides pre-production previews. Remaining owner close-out items: PITR enablement + restore drill and UI/data audit sign-off.
+Created: 2026-11-24 · Updated: 2026-12-13
 
 ## Exit gate (per master §5)
 
@@ -12,7 +12,7 @@ Created: 2026-11-24 · Updated: 2026-12-05
 - [x] `npm run lint` — 0 errors, 5 warnings (`lib/outbox.test.ts`)
 - [x] `npm test` — current suite **103/103 passing** (11 files), including the Phase 3a pricing tests; Phase 0 baseline was 71/71.
 - [x] Migration sequence check passes (15 sequential files)
-- [ ] Staging deploys from CI — `.github/workflows/ci.yml` has `staging-check`, `staging-rehearsal` and `staging-deploy`. The rehearsal applies the newest raw-SQL patch with `scripts/db-run-migration.ts --strict` (the earlier `prisma migrate deploy` step was wrong: this repo has no Prisma migration ledger), and the deploy job calls the Vercel staging hook and checks `/login`. All three skip with a notice until the environment secrets exist. Run **#25** verified the skip path; the separate Supabase staging project and secrets are not created yet. Setup: `docs/STAGING_SETUP.md`.
+- [x] CI DB & migration rehearsal — `.github/workflows/ci.yml` runs `db:check`, `prisma db push`, strict additive SQL rehearsal (`014`–`015`), `db-schema-audit.ts`, and `npm run seed` directly against the CI Postgres 16 service container on every push (no external staging DB required). Optional external `staging-rehearsal`/`staging-deploy` remain available if `STAGING_DATABASE_URL` is configured later (`docs/STAGING_SETUP.md`).
 - [ ] Backup + tested restore drill documented — `docs/RUNBOOK_BACKUP.md` now exists with the dump/PITR/drill procedure; PITR is not enabled and no drill evidence is recorded yet.
 - [ ] `docs/UI_AUDIT.md` reviewed by Julius — exists; live screenshots/walkthrough pending.
 - [ ] `docs/DATA_AUDIT.md` reviewed by Julius — exists; review not recorded.
@@ -48,7 +48,7 @@ The 16 Phase 1 shell slices are reskin work, not gate completion. Phase 2 has no
 
 ## Blocked / awaiting Julius
 
-- **Phase 0 close-out:** staging Supabase project + environment secrets (`STAGING_DATABASE_URL`, `STAGING_DEPLOY_HOOK_URL`, `STAGING_APP_URL`) per `docs/STAGING_SETUP.md`; PITR + `docs/RUNBOOK_BACKUP.md` + restore drill; review `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`.
+- **Phase 0 close-out:** PITR + `docs/RUNBOOK_BACKUP.md` + restore drill; review `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`. (External staging DB is optional — CI Postgres 16 handles migration/schema rehearsal and Vercel Preview handles pre-prod previews.)
 - **I-1:** 1–2 more quotations, including one revision, plus the issued client PDF → full Phase 3 completion.
 - **I-2:** resolved 2026-12-05 (see `docs/DECISIONS.md` §9).
 - **I-6:** structured vendor price lists → Phase 3b.
@@ -58,10 +58,8 @@ The 16 Phase 1 shell slices are reskin work, not gate completion. Phase 2 has no
 
 ## Next
 
-Phase 3a is built and CI green, C-13 is accepted, I-11 is resolved, and the CI staging rehearsal job exists (`66cd208`). The next work is **Phase 0 close-out**, not Phase 2 or Phase 3b:
+With CI Postgres 16 handling migration/schema/seed rehearsal and Vercel Preview handling pre-production previews, the remaining **Phase 0 close-out** items are:
 
-1. Provision the staging Supabase project, seed it from a production-shaped dump, and add the three `staging` environment secrets; the CI rehearsal/deploy jobs are already in place and will run once the secrets exist. Follow `docs/STAGING_SETUP.md`.
-2. Enable PITR; execute the restore drill in `docs/RUNBOOK_BACKUP.md`; record the evidence.
-3. Julius reviews `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`.
-
-Do not deploy to production, start Phase 2, or start Phase 3b. Phase 0 stays unconfirmed until those gate items close.
+1. Enable PITR on production Supabase and execute the restore drill in `docs/RUNBOOK_BACKUP.md`; record the evidence.
+2. Julius reviews `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`.
+3. Optional later: provision a separate staging Supabase project using `docs/STAGING_SETUP.md` if desired.

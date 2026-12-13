@@ -5,14 +5,16 @@ import bcrypt from "bcryptjs";
 
 function parseDatabaseUrl(url: string) {
   const u = new URL(url);
+  const sslmode = u.searchParams.get("sslmode");
   return {
     host: u.hostname,
     port: parseInt(u.port) || 5432,
     database: u.pathname.replace(/^\//, ""),
     user: decodeURIComponent(u.username),
     password: decodeURIComponent(u.password),
-    // Supabase pooler chain has a self-signed root — encrypt without CA verify
-    ssl: { rejectUnauthorized: false },
+    // Supabase pooler chain has a self-signed root — encrypt without CA verify;
+    // local/CI Postgres with ?sslmode=disable uses plain TCP.
+    ssl: sslmode === "disable" ? false : { rejectUnauthorized: false },
   };
 }
 
