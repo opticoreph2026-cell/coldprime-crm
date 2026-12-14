@@ -1,20 +1,20 @@
 # UI AUDIT — Coldprime CRM (Phase 0)
 
 Purpose: confirm or correct spec `COLDPRIME_FEATURE_SPEC.md` §1 rows against the live UI.
-Method: code inspection of the deployed app (commit `935e95f`). Live screenshots pending —
+Method: code inspection refreshed 2026-12-15 at commit `431ad03`; the original snapshot was `935e95f`. Live screenshots pending —
 Julius to walk each screen and mark ✅ (matches spec) / ❌ (needs change) / ⬜ (not yet built).
 
 Legend: **Keep** = ship as-is · **Change** = rework to shell pattern · **Remove** = delete ·
 **Add** = new in Phase 1 shell.
 
-## Shell (not yet built — Phase 1a)
+## Shell (code complete 2026-12-15 — awaiting Julius verdict)
 
 | Spec §1 element | Current state | Verdict | Notes |
 |---|---|---|---|
-| Global header (search `/`, quick create `+`, notifications, branch switcher) | No global header; flat sidebar (`components/layout/sidebar.tsx`) | **Change** | Sidebar lists routes directly; no app launcher, no search, no notifications |
-| App launcher (waffle) | Absent | **Add** | 6 sections: Sales, Design, Purchasing, Operations, Projects, Admin/Setup |
-| Per-app tab bar with `▾` | Absent | **Add** | |
-| Workspace console tabs persist across refresh | Absent | **Add** | |
+| Global header (search `/`, quick create `+`, notifications, branch switcher) | Built in `components/shell/app-shell.tsx`; header includes launcher, search trigger, quick create, notifications and branch menu | ⬜ verify | Search is navigation-only (command palette); notifications are recent-alert based; branch switch calls `/api/auth/switch-branch` |
+| App launcher (waffle) | Built in `components/shell/app-launcher.tsx` | ⬜ verify | 6 sections: Sales, Design, Purchasing, Operations, Projects, Admin/Setup |
+| Per-app tab bar with `▾` | `lib/apps.ts` defines app tabs; app shell renders the header launcher | ⬜ verify | Confirm the `▾` overflow behaviour on narrow viewports |
+| Workspace console tabs persist across refresh | Built in `components/shell/workspace-tabs.tsx` (`localStorage`, up to 8 tabs, pinned Home) | ⬜ verify | Close/reset controls included |
 
 ## Existing screens (code-derived, needs live verification)
 
@@ -22,11 +22,11 @@ Legend: **Keep** = ship as-is · **Change** = rework to shell pattern · **Remov
 |---|---|---|---|---|
 | Login | `/login` | Public, credential sign-in, rate-limited | Keep (auth re-read semantics) | ⬜ verify |
 | Dashboard | `/dashboard` | Stats cards + quick actions incl. "Create an email template" | Home "My Day" + builders | **Change** |
-| Companies list | `/companies` | Table view | List view (saved views, filters, column picker) | **Change** |
-| Company detail | `/companies/[id]` | 8 tabs incl. Emails | Record page: highlights + Path + Details/Related/Files/Activity | **Change** |
-| Contacts | (via companies) | — | Related list on company record | **Change** |
-| Leads | `/leads` | Table | Lead object + Convert | **Add** (Phase 2) |
-| Emails | `/emails` | Bulk Send / Templates / Sent History / Mailbox tabs | In-record composer; bulk send flag-gated off | **Change** |
+| Companies list | `/companies` | `<ListView>` with saved views, filters, column picker, CSV export | List view (saved views, filters, column picker) | ⬜ verify |
+| Company detail | `/companies/[id]` | Highlights + Path + ActivityFeed + detail tabs | Record page: highlights + Path + Details/Related/Files/Activity | ⬜ verify |
+| Contacts | `/contacts` | `<ListView>` | Related list on company record + standalone list | ⬜ verify |
+| Leads | `/leads` | `<ListView>` + Pipeline Kanban | Opportunity object + remaining Lead with Convert (Phase 2) | ⬜ verify |
+| Emails | `/emails` | Bulk Send / Templates / Sent History / Mailbox tabs | In-record composer; bulk send flag-gated off | **Change** (in-record composer still Phase 5) |
 | Email Templates | `/email-templates` | List + form | Setup → templates | **Change** |
 | Import | `/import-export` | Workbook preview + merge | Import page → Setup wizard | **Change** |
 | Users | `/users` | List | Setup → users + permission sets | **Change** |
@@ -40,7 +40,7 @@ Legend: **Keep** = ship as-is · **Change** = rework to shell pattern · **Remov
 
 **Keep:** auth re-read semantics, route pattern, zod `parseOr400`, AuditLog/ImportBatch, email guard + IMAP, weekly report engine, vendor/product data, configurable statuses, cost gating, test discipline.
 
-**Change:** flat sidebar → app shell; Lead row → Opportunity + real Lead; 8-tab company page → record page; tables → list views; standalone emails → in-record composer; dashboard → Home "My Day" + builders; Product → item master/price book; status-name checks → semantic stages; import page → Setup wizard; statuses/users → consolidated Setup.
+**Change:** flat sidebar → app shell (**done 2026-12-14**); Lead row → Opportunity + real Lead (Phase 2); 8-tab company page → record page (**done**); tables → list views (**done for Companies, Contacts, Leads, Projects, Vendors, Products**); standalone emails → in-record composer (Phase 5); dashboard → Home "My Day" + builders; Product → item master/price book; status-name checks → semantic stages (Phase 2 task 0); import page → Setup wizard; statuses/users → consolidated Setup.
 
 **Remove:** empty `src/`, inline style helpers, `xlsx` CDN tarball (done → exceljs), duplicate template path, bulk send behind admin flag (done → flag-gated off), `SEED_KEY` (never implemented), in-memory rate limiter → shared store (done → Postgres), free-typed pipeline value.
 
@@ -56,9 +56,11 @@ Legend: **Keep** = ship as-is · **Change** = rework to shell pattern · **Remov
 ## Verification checklist (Julius walkthrough)
 
 - [ ] Login page loads, rate limit returns 429 after 10 attempts
-- [ ] Sidebar lists all expected routes
-- [ ] Company detail has 8 tabs including Emails
-- [ ] Emails page has Bulk Send / Templates / Sent History / Mailbox
+- [ ] App launcher opens with the 6 expected sections and closes on Escape
+- [ ] Workspace tabs persist across a hard refresh and close/reset correctly
+- [ ] Company detail shows highlights + Path + ActivityFeed
+- [ ] Companies/Leads/Projects lists expose saved views, column picker, sorting and CSV export
+- [ ] Emails page has Bulk Send / Templates / Sent History / Mailbox, with bulk send gated off
 - [ ] Reports page exports XLSX + PDF
 - [ ] Dashboard shows stats + quick actions
 - [ ] No Salesforce logos/icons/trademarked names in UI (lucide-react only)
