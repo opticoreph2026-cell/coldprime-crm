@@ -1,8 +1,8 @@
 # PHASE REPORT — Phase 1a: Platform Core & Shell
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: **CLOSED (R1 Shell & Platform Core verified; WCAG AA / keyboard audit complete).**
-Created: 2026-12-14 · Closed: 2026-12-14
+Status: **NOT MET (2026-12-15 gate review).** Retained: shell chrome, `lib/access.ts` policy, `DocumentSequence`, soft-delete/optimistic concurrency, workspace tabs, WCAG AA light-theme work. Missing: permission sets and per-user capabilities; app/tab visibility computed from permission sets; executable access matrix on every sensitive route; `tests/access/`; Opportunity registry object and generated list/record pages. See `docs/DECISIONS.md` C-15/C-16.
+Created: 2026-12-14 · Updated: 2026-12-15
 
 ## Delivered
 

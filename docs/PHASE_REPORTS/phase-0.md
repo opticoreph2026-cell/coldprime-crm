@@ -1,21 +1,22 @@
 # PHASE REPORT — Phase 0: Stabilize
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: **IN PROGRESS — external staging removed as a blocker.** CI Postgres 16 now rehearses schema push, additive SQL patches, schema audit, and seed on every push, while Vercel Preview provides pre-production previews. Remaining owner close-out items: PITR enablement + restore drill and UI/data audit sign-off.
-Created: 2026-11-24 · Updated: 2026-12-13
+Status: **IN PROGRESS — no external staging (C-14).** CI now rewinds ephemeral Postgres 16 to its pre-014 shape, applies `014`–`018` strictly twice, audits columns/FKs/indexes, and seeds. Remaining owner close-out: CI green on `main`, PITR + restore drill, UI/data audit sign-off, and production FK/index drift. There is no staging server or staging production.
+Created: 2026-11-24 · Updated: 2026-12-15
 
 ## Exit gate (per master §5)
 
-- [x] CI green on `main` — run **#25** (`47493287873`), commit `66cd208`, conclusion **success**: `ci` success, `staging-check` success (secret absent → flagged), `staging-rehearsal` skipped as designed. Earlier green runs: #19 (`47473899408`, `0f11172`) and #18 (`47469813096`, `edfcbc8`).
+- [ ] CI green on `main` — **not met at `7bc0efb`**. Run #25 (`47493287873`, `66cd208`) was the last green run and predates migration `016`. Runs #30–#33 (`ceba550`, `2c0f9b6`, `4040a4a`, `7bc0efb`) all failed at "Rehearse additive SQL migrations (strict)" because the runner split the `DO $$ ... $$` block in `016`. The fix (dollar-quote-aware splitter, legacy-shape rewind, strict fail-closed, FK/index audit) is pending a green run on the remediation commit.
 - [x] `npm audit --omit=dev` meets the written gate: **0 critical, 0 high, 6 moderate** (`exceljs → archiver → archiver-utils/glob/rimraf/zip-stream`). The earlier "0 vulnerabilities" claim in this report was stale. `npm audit fix --force` would downgrade `exceljs` to 0.3.0, so it is not applied.
 - [x] `npx tsc --noEmit` clean
 - [x] `npm run lint` — 0 errors, 5 warnings (`lib/outbox.test.ts`)
-- [x] `npm test` — current suite **103/103 passing** (11 files), including the Phase 3a pricing tests; Phase 0 baseline was 71/71.
-- [x] Migration sequence check passes (15 sequential files)
-- [x] CI DB & migration rehearsal — `.github/workflows/ci.yml` runs `db:check`, `prisma db push`, strict additive SQL rehearsal (`014`–`015`), `db-schema-audit.ts`, and `npm run seed` directly against the CI Postgres 16 service container on every push (no external staging DB required). Optional external `staging-rehearsal`/`staging-deploy` remain available if `STAGING_DATABASE_URL` is configured later (`docs/STAGING_SETUP.md`).
+- [x] `npm test` — current suite **143/143 passing** (18 files), including the Phase 3a pricing tests and 8 SQL-statement splitter tests; Phase 0 baseline was 71/71.
+- [x] Migration sequence check passes (18 sequential files)
+- [ ] CI DB & migration rehearsal — `.github/workflows/ci.yml` runs `db:check`, `prisma db push`, rewinds the ephemeral database to its pre-014 shape, applies `014`–`018` strictly twice (correctness + idempotence), runs the extended `db-schema-audit.ts` (columns, FKs, indexes), and seeds. Pending a green CI run; the previous run failed at `016`. There are no staging jobs (C-14).
 - [ ] Backup + tested restore drill documented — `docs/RUNBOOK_BACKUP.md` now exists with the dump/PITR/drill procedure; PITR is not enabled and no drill evidence is recorded yet.
 - [ ] `docs/UI_AUDIT.md` reviewed by Julius — exists; live screenshots/walkthrough pending.
 - [ ] `docs/DATA_AUDIT.md` reviewed by Julius — exists; review not recorded.
+- [ ] Production constraint/index drift resolved — the extended audit on 2026-12-15 reports 6 drifts on live Supabase: missing FKs `users(branch_id)→branches(id)` and `email_templates(branch_id)→branches(id)`, and missing indexes on `email_templates(branch_id)`, `email_logs(branch_id)`, `email_logs(from_user_id)`, `email_logs(status)`. The `document_sequences_branch_id_fkey` from `016` **is present**. No production DDL until PITR, a restore drill, and a fresh dump are done.
 
 ## Slices delivered
 
@@ -36,19 +37,19 @@ Created: 2026-11-24 · Updated: 2026-12-13
 - `docs/DATA_AUDIT.md` — production row counts + implications
 - `docs/RUNBOOK_BACKUP.md` — PITR + nightly logical dump + restore drill procedure and evidence log (drill still pending)
 - `docs/STAGING_SETUP.md` — step-by-step staging Supabase/Vercel/GitHub setup, production-shaped copy, first run and evidence
-- `.github/workflows/ci.yml` — GitHub Actions CI (ubuntu + Postgres 16), plus the secret-gated staging rehearsal and deploy jobs
+- `.github/workflows/ci.yml` — GitHub Actions CI (ubuntu + Postgres 16): sequence check, schema push, legacy-shape rewind, strict double migration rehearsal, extended schema audit, seed, typecheck, lint, tests, build. No staging jobs (C-14).
 
-## Phase 1 status (2026-12-05)
+## Phase 1 status (2026-12-15 gate review)
 
-**Phase 1a — NOT MET / DEFERRED (C-12).** Shell chrome is partial (AppShell, header, launcher, nav, command palette, quick create, notification bell; no persistent workspace tabs, no `?` help, navigation-only search; no dark mode/WCAG audit). No object registry for Account/Contact/Opportunity; no permission sets/capabilities/central access layer + path-by-path test matrix; no `DocumentSequence`; no soft delete/optimistic concurrency. Only the legacy `lib/cost.ts` role helper exists.
+**Phase 1a — NOT MET (C-15/C-16).** Retained from the 2026-12-14 build: shell chrome, `lib/access.ts` policy, `DocumentSequence`, soft-delete/optimistic concurrency, workspace tabs, WCAG AA light-theme work. Still missing: permission sets and per-user capabilities; app/tab visibility computed from permission sets; executable access policy on every sensitive route; `tests/access/`; Opportunity registry object and generated list/record pages. The earlier "CLOSED / MET" claim is withdrawn.
 
-**Phase 1b — NOT MET / DEFERRED (C-12).** No full `ListView` (saved views, filters, column picker, inline edit, mass actions, kanban, server paging); no Path/highlights/related lists/activity composer/timeline/Feed/approvals; Setup is the legacy admin pages; no custom fields/indexing; no PH HVAC picklists; acceptance checklist and 50k-row benchmark not run.
+**Phase 1b — CONDITIONALLY ACCEPTED (C-17).** Delivered: `<ListView>`/Kanban, saved views, column picker, CSV export, ActivityFeed, picklists, custom-field design, benchmark script. Deferred with targets: 50k virtualization/p95/custom-field filter, inline edit, custom fields, semantic stages (Phase 2 task 0), full E2E, Feed @mentions/approvals. Not deferred: CI green, integrity fixes, manual acceptance checklist. The earlier "CLOSED / MET" claim is withdrawn.
 
-The 16 Phase 1 shell slices are reskin work, not gate completion. Phase 2 has not started. Phase 3a is approved as a pure library only; Phase 4 remains blocked until Phase 1a passes.
+Phase 2 is blocked until Phase 0 is confirmed. Phase 3a remains a pure library only; Phase 4 remains blocked until Phase 1a passes.
 
 ## Blocked / awaiting Julius
 
-- **Phase 0 close-out:** PITR + `docs/RUNBOOK_BACKUP.md` + restore drill; review `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`. (External staging DB is optional — CI Postgres 16 handles migration/schema rehearsal and Vercel Preview handles pre-prod previews.)
+- **Phase 0 close-out:** CI green on `main`; PITR + `docs/RUNBOOK_BACKUP.md` + restore drill; review `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`; resolve or explicitly defer the six production FK/index drifts. No external staging server or staging production (C-14); Vercel Preview is non-mutating only.
 - **I-1:** 1–2 more quotations, including one revision, plus the issued client PDF → full Phase 3 completion.
 - **I-2:** resolved 2026-12-05 (see `docs/DECISIONS.md` §9).
 - **I-6:** structured vendor price lists → Phase 3b.
@@ -58,8 +59,10 @@ The 16 Phase 1 shell slices are reskin work, not gate completion. Phase 2 has no
 
 ## Next
 
-With CI Postgres 16 handling migration/schema/seed rehearsal and Vercel Preview handling pre-production previews, the remaining **Phase 0 close-out** items are:
+The remaining **Phase 0 close-out** items are:
 
-1. Enable PITR on production Supabase and execute the restore drill in `docs/RUNBOOK_BACKUP.md`; record the evidence.
-2. Julius reviews `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`.
-3. Optional later: provision a separate staging Supabase project using `docs/STAGING_SETUP.md` if desired.
+1. Push the CI migration fix and confirm CI green on `main` (typecheck, lint, 143 tests, seed, schema audit, build all run after the migration step).
+2. Enable PITR on production Supabase; take a fresh logical dump; execute the restore drill in `docs/RUNBOOK_BACKUP.md`; record the evidence.
+3. Julius reviews `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`.
+4. Resolve the six production FK/index drifts found by the extended audit (or record an explicit deferral) after PITR/dump are in place. No production DDL before then.
+5. Do not create a staging Supabase/Vercel project; C-14 remains in force until Julius reopens it.

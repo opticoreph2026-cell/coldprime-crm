@@ -1,8 +1,8 @@
 # PHASE REPORT — Phase 1b: Full ListView, Record Experience & PH Picklists
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: **CLOSED (Slices 1–3 complete; ListView/Kanban rolled out, DB-backed SavedViews synced, Custom Fields spec & 50k-row benchmark recorded).**
-Created: 2026-12-14 · Closed: 2026-12-14
+Status: **CONDITIONALLY ACCEPTED (2026-12-15, C-17).** Delivered: ListView/Kanban, saved views, column picker, CSV export, ActivityFeed, picklists, custom-field design. Deferred with targets: 50k virtualization/p95/custom-field filter, inline edit, custom fields, semantic stages (Phase 2 task 0), full E2E, Feed @mentions/approvals. Not deferred: CI green, integrity fixes, manual acceptance checklist.
+Created: 2026-12-14 · Updated: 2026-12-15
 
 ## Delivered
 

@@ -51,24 +51,38 @@ jobs:
       - name: Prisma validate
         run: npx prisma validate
 
-      # Rehearse schema push, additive SQL patches, schema audit, and seed
-      # directly against the ephemeral CI Postgres 16 database — so CI verifies
-      # DB compatibility without requiring a separate external staging DB.
+      # Rehearse additive SQL patches, schema audit, and seed against the
+      # ephemeral CI Postgres 16 database. There is no external staging
+      # environment (C-14); CI is the pre-production database check.
       - name: Check migration sequence
         run: npm run db:check
 
       - name: Push schema to CI Postgres
         run: npx prisma db push
 
-      - name: Rehearse additive SQL migrations (strict)
-        run: |
-          npx tsx -r dotenv/config scripts/db-run-migration.ts 014_rate_limit.sql --strict
-          npx tsx -r dotenv/config scripts/db-run-migration.ts 015_event_outbox.sql --strict
-          npx tsx -r dotenv/config scripts/db-run-migration.ts 016_document_sequence.sql --strict
-          npx tsx -r dotenv/config scripts/db-run-migration.ts 017_soft_delete_concurrency.sql --strict
-          npx tsx -r dotenv/config scripts/db-run-migration.ts 018_saved_views.sql --strict
+      # `prisma db push` creates the final schema, which makes every additive
+      # patch a no-op. Rewind the ephemeral database to its pre-014 shape so the
+      # patches run against a legacy database, then apply them twice to prove
+      # both correctness and idempotence.
+      - name: Rewind CI Postgres to pre-014 legacy shape
+        run: npx tsx -r dotenv/config scripts/db-rewind-to-legacy.ts
 
-      - name: Audit schema vs CI Postgres
+      - name: Rehearse additive SQL migrations from legacy shape (strict, twice)
+        run: |
+          for pass in 1 2; do
+            echo "Migration pass $pass"
+            for file in prisma/migrations/*.sql; do
+              base="$(basename "$file")"
+              number="${base%%_*}"
+              if [ "$((10#$number))" -lt 14 ]; then
+                continue
+              fi
+              echo "Applying $base"
+              npx tsx -r dotenv/config scripts/db-run-migration.ts "$base" --strict
+            done
+          done
+
+      - name: Audit schema vs CI Postgres (columns, FKs, indexes)
         run: npx tsx -r dotenv/config scripts/db-schema-audit.ts
 
       - name: Verify seed script on CI Postgres
@@ -87,105 +101,3 @@ jobs:
 
       - name: Build
         run: npm run build
-
-  staging-check:
-    name: Staging configuration check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    # Environment secrets are only visible to jobs that declare the environment.
-    environment: staging
-    outputs:
-      configured: ${{ steps.check.outputs.configured }}
-      deploy_configured: ${{ steps.check.outputs.deploy_configured }}
-    steps:
-      - name: Check staging secrets
-        id: check
-        env:
-          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-          STAGING_DEPLOY_HOOK_URL: ${{ secrets.STAGING_DEPLOY_HOOK_URL }}
-        run: |
-          if [ -z "$STAGING_DATABASE_URL" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::STAGING_DATABASE_URL is not configured; staging rehearsal and deployment are skipped."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          fi
-          if [ -z "$STAGING_DEPLOY_HOOK_URL" ]; then
-            echo "deploy_configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::STAGING_DEPLOY_HOOK_URL is not configured; staging deployment is skipped."
-          else
-            echo "deploy_configured=true" >> "$GITHUB_OUTPUT"
-          fi
-
-  # Rehearses the newest forward-only SQL patch against the production-shaped
-  # staging database. This repo applies migrations with
-  # scripts/db-run-migration.ts; it does not keep a Prisma migration ledger.
-  # Skipped until the staging Supabase project exists and STAGING_DATABASE_URL
-  # is configured as a repository/environment secret. Never touches production.
-  staging-rehearsal:
-    name: Staging migration rehearsal
-    needs: [ci, staging-check]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.staging-check.outputs.configured == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: staging
-    env:
-      DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Prisma validate
-        run: npx prisma validate
-
-      - name: Check migration sequence
-        run: npm run db:check
-
-      # The staging copy is kept at the previous production migration. Apply the
-      # newest patch file only, and fail on the first statement error.
-      - name: Apply newest SQL patch
-        run: |
-          latest="$(find prisma/migrations -maxdepth 1 -name '*.sql' -print | sort | tail -n 1)"
-          echo "Applying $(basename "$latest")"
-          npx tsx -r dotenv/config scripts/db-run-migration.ts "$(basename "$latest")" --strict
-
-  # Triggers the staging Vercel project after the migration rehearsal. The
-  # staging project should deploy only through this hook, so a deploy always
-  # follows a green CI run and a successful rehearsal.
-  staging-deploy:
-    name: Staging deployment
-    needs: [staging-check, staging-rehearsal]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.staging-check.outputs.deploy_configured == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: staging
-    steps:
-      - name: Trigger Vercel staging deploy hook
-        env:
-          STAGING_DEPLOY_HOOK_URL: ${{ secrets.STAGING_DEPLOY_HOOK_URL }}
-        run: curl --fail --silent --show-error -X POST "$STAGING_DEPLOY_HOOK_URL"
-
-      - name: Wait for the staging app
-        env:
-          STAGING_APP_URL: ${{ secrets.STAGING_APP_URL }}
-        run: |
-          if [ -z "$STAGING_APP_URL" ]; then
-            echo "::notice::STAGING_APP_URL is not configured; skipping the post-deploy smoke check."
-            exit 0
-          fi
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent --show-error "$STAGING_APP_URL/login" > /dev/null; then
-              echo "Staging app responded on attempt $attempt."
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "Staging app did not respond within 5 minutes." >&2
-          exit 1

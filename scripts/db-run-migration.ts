@@ -2,11 +2,14 @@ import "dotenv/config";
 import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
+import { splitSqlStatements } from "../lib/sql-statements";
 
-// Usage: npx tsx -r dotenv/config scripts/db-run-migration.ts <sql-file-in-prisma/migrations> [--strict]
-// Strict mode: fail on the first error (for CI verification of new migrations).
-// Tolerant mode (default): apply every statement, report per-statement pass/fail,
-// exit non-zero only if the highest-numbered migration file fails.
+// Usage: npx tsx -r dotenv/config scripts/db-run-migration.ts <sql-file-in-prisma/migrations> [--strict|--tolerant]
+//
+// Strict mode (default): stop at the first failed statement and exit non-zero.
+// Tolerant mode (explicit --tolerant): run every statement, report failures,
+// then exit non-zero. Tolerant mode is for diagnostics only; it is never a
+// success path. There is no way to exit zero with a failed statement.
 function cfg() {
   const url = new URL(process.env.DATABASE_URL!);
   const sslmode = url.searchParams.get("sslmode");
@@ -17,43 +20,60 @@ function cfg() {
   };
 }
 
+function preview(statement: string): string {
+  return statement.replace(/\s+/g, " ").slice(0, 160);
+}
+
 async function main() {
-  const file = process.argv[2];
-  const strict = process.argv.includes("--strict");
-  if (!file) throw new Error("usage: db-run-migration.ts <file.sql> [--strict]");
+  const args = process.argv.slice(2);
+  const file = args.find((arg) => !arg.startsWith("--"));
+  const tolerant = args.includes("--tolerant");
+  const explicitStrict = args.includes("--strict");
+
+  if (!file) throw new Error("usage: db-run-migration.ts <file.sql> [--strict|--tolerant]");
+  if (tolerant && explicitStrict) throw new Error("choose either --strict or --tolerant, not both");
 
   const sql = fs.readFileSync(path.join(__dirname, "..", "prisma", "migrations", file), "utf8");
-  const c = new pg.Client(cfg());
-  await c.connect();
-  const failures: { stmt: string; error: string }[] = [];
-  let success = 0;
+  const statements = splitSqlStatements(sql);
+  if (statements.length === 0) throw new Error(`no statements found in ${file}`);
+
+  const client = new pg.Client(cfg());
+  await client.connect();
+
+  let applied = 0;
+  let failed = 0;
+  let aborted = false;
 
   try {
-    // one statement at a time (ALTER TYPE ADD VALUE must not share a transaction with usage)
-    for (const stmt of sql.split(/;\s*(?:\r?\n|$)/).map((s) => s.trim()).filter(Boolean)) {
+    for (const [index, statement] of statements.entries()) {
       try {
-        await c.query(stmt);
-        success++;
+        await client.query(statement);
+        applied++;
       } catch (error: unknown) {
+        failed++;
         const message = error instanceof Error ? error.message : String(error);
-        // In tolerant mode, log and continue; in strict mode, fail fast.
-        failures.push({ stmt: stmt.slice(0, 120), error: message });
-        if (strict) throw error;
+        console.error(`FAILED statement ${index + 1}/${statements.length}: ${preview(statement)}`);
+        console.error(`  ${message}`);
+        if (!tolerant) {
+          aborted = true;
+          break;
+        }
       }
     }
   } finally {
-    await c.end();
+    await client.end();
   }
 
-  const status = failures.length === 0 ? "OK" : `OK WITH ${failures.length} STATEMENT ERROR(S)`;
-  console.log(`${status}: ${file} (${success} statements applied${failures.length > 0 ? `, ${failures.length} failed` : ""})`);
-  for (const f of failures) {
-    console.log(`  FAILED: ${f.stmt}... -> ${f.error}`);
-  }
+  const mode = tolerant ? "TOLERANT" : "STRICT";
+  console.log(
+    `${failed === 0 ? "OK" : "FAILED"} (${mode}): ${file} ` +
+      `(${applied}/${statements.length} statements applied${failed > 0 ? `, ${failed} failed` : ""})`
+  );
 
-  if (strict && failures.length > 0) {
-    process.exit(1);
-  }
+  if (failed > 0 || aborted) process.exit(1);
 }
 
-main().catch((e) => { console.error("FAILED:", e); process.exit(1); });
+main().catch((error) => {
+  console.error("FAILED:", error);
+  process.exit(1);
+});
