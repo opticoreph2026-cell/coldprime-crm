@@ -1,22 +1,22 @@
 # PHASE REPORT — Phase 0: Stabilize
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: **IN PROGRESS — no external staging (C-14).** CI now rewinds ephemeral Postgres 16 to its pre-014 shape, applies `014`–`018` strictly twice, audits columns/FKs/indexes, and seeds. Remaining owner close-out: CI green on `main`, PITR + restore drill, UI/data audit sign-off, and production FK/index drift. There is no staging server or staging production.
+Status: **IN PROGRESS — no external staging (C-14).** CI run **#34** (`64783d0`) is green: legacy-shape rewind, strict double application of `014`–`018`, extended schema audit (columns/FKs/indexes), seed, typecheck, lint, tests and build all passed. Migration `019_repair_constraints.sql` is prepared to close the six production FK/index drifts; it is not applied to production yet. Remaining owner close-out: PITR + restore drill, UI/data audit sign-off, and applying `019` after the dump. There is no staging server or staging production.
 Created: 2026-11-24 · Updated: 2026-12-15
 
 ## Exit gate (per master §5)
 
-- [ ] CI green on `main` — **not met at `7bc0efb`**. Run #25 (`47493287873`, `66cd208`) was the last green run and predates migration `016`. Runs #30–#33 (`ceba550`, `2c0f9b6`, `4040a4a`, `7bc0efb`) all failed at "Rehearse additive SQL migrations (strict)" because the runner split the `DO $$ ... $$` block in `016`. The fix (dollar-quote-aware splitter, legacy-shape rewind, strict fail-closed, FK/index audit) is pending a green run on the remediation commit.
+- [x] CI green on `main` — run **#34** (`49350824810`, commit `64783d0`) conclusion **success**. This is the first green run since `016`: the dollar-quote-aware splitter, legacy-shape rewind, strict double rehearsal, extended FK/index audit, seed, typecheck, lint, tests and build all passed. Runs #30–#33 failed at `016` for the record.
 - [x] `npm audit --omit=dev` meets the written gate: **0 critical, 0 high, 6 moderate** (`exceljs → archiver → archiver-utils/glob/rimraf/zip-stream`). The earlier "0 vulnerabilities" claim in this report was stale. `npm audit fix --force` would downgrade `exceljs` to 0.3.0, so it is not applied.
 - [x] `npx tsc --noEmit` clean
 - [x] `npm run lint` — 0 errors, 5 warnings (`lib/outbox.test.ts`)
 - [x] `npm test` — current suite **143/143 passing** (18 files), including the Phase 3a pricing tests and 8 SQL-statement splitter tests; Phase 0 baseline was 71/71.
-- [x] Migration sequence check passes (18 sequential files)
-- [ ] CI DB & migration rehearsal — `.github/workflows/ci.yml` runs `db:check`, `prisma db push`, rewinds the ephemeral database to its pre-014 shape, applies `014`–`018` strictly twice (correctness + idempotence), runs the extended `db-schema-audit.ts` (columns, FKs, indexes), and seeds. Pending a green CI run; the previous run failed at `016`. There are no staging jobs (C-14).
+- [x] Migration sequence check passes (18 files at run #34; 19 files with `019_repair_constraints.sql` prepared)
+- [x] CI DB & migration rehearsal — `.github/workflows/ci.yml` runs `db:check`, `prisma db push`, rewinds the ephemeral database to its pre-014 shape, applies every patch from `014` onward strictly twice (correctness + idempotence), runs the extended `db-schema-audit.ts` (columns, FKs, indexes), and seeds. Green on run #34 for `014`–`018`; `019` is covered by the next run. There are no staging jobs (C-14).
 - [ ] Backup + tested restore drill documented — `docs/RUNBOOK_BACKUP.md` now exists with the dump/PITR/drill procedure; PITR is not enabled and no drill evidence is recorded yet.
 - [ ] `docs/UI_AUDIT.md` reviewed by Julius — exists; live screenshots/walkthrough pending.
 - [ ] `docs/DATA_AUDIT.md` reviewed by Julius — exists; review not recorded.
-- [ ] Production constraint/index drift resolved — the extended audit on 2026-12-15 reports 6 drifts on live Supabase: missing FKs `users(branch_id)→branches(id)` and `email_templates(branch_id)→branches(id)`, and missing indexes on `email_templates(branch_id)`, `email_logs(branch_id)`, `email_logs(from_user_id)`, `email_logs(status)`. The `document_sequences_branch_id_fkey` from `016` **is present**. No production DDL until PITR, a restore drill, and a fresh dump are done.
+- [ ] Production constraint/index drift resolved — the extended audit on 2026-12-15 found 6 drifts on live Supabase: missing FKs `users(branch_id)→branches(id)` and `email_templates(branch_id)→branches(id)`, and missing indexes on `email_templates(branch_id)`, `email_logs(branch_id)`, `email_logs(from_user_id)`, `email_logs(status)`. `019_repair_constraints.sql` is prepared and idempotent; pre-checks found **0 orphan rows** for all four FK paths. The `document_sequences_branch_id_fkey` from `016` **is present**. `019` is not applied to production; no production DDL until PITR, a restore drill, and a fresh dump are done.
 
 ## Slices delivered
 
@@ -61,8 +61,8 @@ Phase 2 is blocked until Phase 0 is confirmed. Phase 3a remains a pure library o
 
 The remaining **Phase 0 close-out** items are:
 
-1. Push the CI migration fix and confirm CI green on `main` (typecheck, lint, 143 tests, seed, schema audit, build all run after the migration step).
+1. Confirm CI green on `main` including `019_repair_constraints.sql` (run after the `019` commit; typecheck, lint, 143 tests, seed, schema audit, build).
 2. Enable PITR on production Supabase; take a fresh logical dump; execute the restore drill in `docs/RUNBOOK_BACKUP.md`; record the evidence.
 3. Julius reviews `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`.
-4. Resolve the six production FK/index drifts found by the extended audit (or record an explicit deferral) after PITR/dump are in place. No production DDL before then.
+4. Apply `019_repair_constraints.sql` to production only after PITR, the restore drill, and the fresh dump are evidenced; then rerun the extended audit and record 0 drift. No production DDL before then.
 5. Do not create a staging Supabase/Vercel project; C-14 remains in force until Julius reopens it.

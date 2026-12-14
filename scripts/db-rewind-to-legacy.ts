@@ -19,11 +19,19 @@ const LEGACY_COLUMNS: Record<string, string[]> = {
   leads: ["version", "deleted_at"],
   projects: ["version", "deleted_at"],
 };
+const LEGACY_CONSTRAINTS: Record<string, string[]> = {
+  users: ["users_branch_id_fkey"],
+  email_templates: ["email_templates_branch_id_fkey"],
+};
 const LEGACY_INDEXES = [
   "companies_branch_id_deleted_at_idx",
   "contacts_branch_id_deleted_at_idx",
   "leads_branch_id_deleted_at_idx",
   "projects_branch_id_deleted_at_idx",
+  "email_templates_branch_id_idx",
+  "email_logs_branch_id_idx",
+  "email_logs_from_user_id_idx",
+  "email_logs_status_idx",
 ];
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
@@ -61,6 +69,12 @@ async function main() {
   try {
     for (const table of LEGACY_TABLES) {
       await client.query(`DROP TABLE IF EXISTS "${table}" CASCADE`);
+    }
+
+    for (const [table, constraints] of Object.entries(LEGACY_CONSTRAINTS)) {
+      for (const constraint of constraints) {
+        await client.query(`ALTER TABLE "${table}" DROP CONSTRAINT IF EXISTS "${constraint}"`);
+      }
     }
 
     for (const index of LEGACY_INDEXES) {
@@ -107,9 +121,20 @@ async function main() {
       );
     }
 
+    const constraints = await client.query(
+      `SELECT conname FROM pg_constraint WHERE conname = ANY($1::text[])`,
+      [Object.values(LEGACY_CONSTRAINTS).flat()]
+    );
+    if (constraints.rowCount && constraints.rowCount > 0) {
+      throw new Error(
+        `legacy rewind failed; constraints still present: ${constraints.rows.map((r) => r.conname).join(", ")}`
+      );
+    }
+
     console.log(
       `Legacy rewind OK: dropped ${LEGACY_TABLES.length} tables, ` +
         `${Object.values(LEGACY_COLUMNS).flat().length} column definitions, ` +
+        `${Object.values(LEGACY_CONSTRAINTS).flat().length} constraints, ` +
         `${LEGACY_INDEXES.length} indexes`
     );
   } finally {

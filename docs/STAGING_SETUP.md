@@ -1,18 +1,12 @@
 # STAGING SETUP — Phase 0
 
-Status: **NOT PROVISIONED.** This guide closes the Phase 0 gate item "staging deploys from CI".
+> **DORMANT (2026-12-15, C-14).** External staging is bypassed: do not create a staging Supabase project, staging Vercel project, or staging deployment unless Julius explicitly reopens C-14. CI Postgres 16 and non-mutating Vercel Preview are the only pre-production checks. The `staging-check`, `staging-rehearsal`, and `staging-deploy` jobs were removed from `.github/workflows/ci.yml`; restore them before using this guide.
+
+Status: **DORMANT — not provisioned; superseded by C-14.**
 Owner: Julius (Supabase/Vercel/GitHub access) · Operator: OpenCode/ops on instruction.
-Created: 2026-12-07 · Phase: 0
+Created: 2026-12-07 · Updated: 2026-12-15 · Phase: 0
 
-The CI side is already in place in `.github/workflows/ci.yml`:
-
-| Job | What it does | Runs when |
-|---|---|---|
-| `staging-check` | Checks for `STAGING_DATABASE_URL` and `STAGING_DEPLOY_HOOK_URL` | Push to `main` |
-| `staging-rehearsal` | Applies the newest raw-SQL patch with `--strict`, then runs `npm run db:check` | Database secret exists |
-| `staging-deploy` | Calls the Vercel deploy hook, then waits for `STAGING_APP_URL/login` | Deploy hook secret exists |
-
-The jobs skip with a notice until the secrets exist. They never touch production.
+The staging jobs that this guide originally described were removed from `.github/workflows/ci.yml` on 2026-12-15 (C-14). If C-14 is reopened, restore the jobs first; the rest of this guide describes the separate staging Supabase project and Vercel project.
 
 ## 1. Create the staging Supabase project
 

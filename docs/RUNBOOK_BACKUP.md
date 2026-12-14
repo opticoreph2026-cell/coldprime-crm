@@ -2,7 +2,7 @@
 
 Status: **PROCEDURE WRITTEN — PITR enablement and restore drill still pending.**
 Owner: Julius (production Supabase plan, storage, credentials) · Operator: OpenCode/ops on instruction.
-Created: 2026-12-05 · Last updated: 2026-12-05
+Created: 2026-12-05 · Last updated: 2026-12-15
 Phase: 0 exit-gate evidence. This runbook does not itself close the gate; the drill evidence table must be completed.
 
 ## 1. Purpose and scope
@@ -48,7 +48,7 @@ Each nightly run produces:
 
 - `coldprime-YYYY-MM-DD.dump` — `pg_dump` custom format;
 - `coldprime-YYYY-MM-DD.dump.sha256` — checksum;
-- `coldprime-YYYY-MM-DD.manifest.json` — database name, dump start/end UTC, `pg_dump` version, schema/migration count, row counts for the key tables, operator/job id, checksum.
+- `coldprime-YYYY-MM-DD.manifest.json` — database name, dump start/end UTC, `pg_dump` version, schema table count, row counts for the key tables, operator/job id, checksum.
 
 Retain 30 daily copies. Do not prune until the newest copy has passed its checksum and size check.
 
@@ -119,14 +119,14 @@ The manifest must include at least:
   "startedAtUtc": "2026-12-05T18:00:00Z",
   "finishedAtUtc": "2026-12-05T18:04:12Z",
   "pgDumpVersion": "pg_dump (PostgreSQL) 16.x",
-  "migrationCount": "from SELECT count(*) FROM \"_prisma_migrations\"",
+  "schemaTableCount": "from information_schema.tables",
   "rowCounts": {},
   "operator": "job-or-person",
   "sha256": "from the .sha256 file"
 }
 ```
 
-Populate `migrationCount` from `SELECT count(*) FROM "_prisma_migrations";` and row counts from the tables listed in §6.2.
+Populate `schemaTableCount` with `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public';` (this repo applies raw SQL patches and has no Prisma migration ledger) and row counts from the tables listed in §6.2.
 
 ### 5.3 Encrypt and upload
 
@@ -176,12 +176,12 @@ If the dump is encrypted, decrypt to a temporary file first, restore, then delet
 Run read-only checks and compare with the manifest:
 
 ```sql
-SELECT count(*) FROM "_prisma_migrations";
-SELECT count(*) FROM "User";
-SELECT count(*) FROM "Company";
-SELECT count(*) FROM "Lead";
-SELECT count(*) FROM "Product";
-SELECT count(*) FROM "Vendor";
+SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public';
+SELECT count(*) FROM "users";
+SELECT count(*) FROM "companies";
+SELECT count(*) FROM "leads";
+SELECT count(*) FROM "products";
+SELECT count(*) FROM "vendors";
 ```
 
 Add quote/invoice/billing tables when those phases exist. For financial tables, compare a documented control total (for example, the count of issued quotes and the sum of stored centavo totals) against the manifest/source. Do not copy real figures into this repository; record only pass/fail and the date in §8.
