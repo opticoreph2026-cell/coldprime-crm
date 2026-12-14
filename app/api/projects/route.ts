@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     const limit = parseInt(searchParams.get("limit") || "50");
     const offset = (page - 1) * limit;
 
-    const where: Prisma.ProjectWhereInput = { ...branchFilter };
+    const where: Prisma.ProjectWhereInput = { ...branchFilter, deletedAt: null };
     if (search) {
       where.OR = [
         { projectName: { contains: search, mode: Prisma.QueryMode.insensitive } },
@@ -73,8 +73,8 @@ export async function POST(request: Request) {
     }
 
     // Verify company belongs to same branch
-    const company = await prisma.company.findUnique({
-      where: { id: companyId },
+    const company = await prisma.company.findFirst({
+      where: { id: companyId, deletedAt: null },
       select: { branchId: true, name: true },
     });
     if (!company || company.branchId !== branchId) {
@@ -83,8 +83,8 @@ export async function POST(request: Request) {
 
     // Verify contact belongs to same branch (if provided)
     if (contactId) {
-      const contact = await prisma.contact.findUnique({
-        where: { id: contactId },
+      const contact = await prisma.contact.findFirst({
+        where: { id: contactId, deletedAt: null },
         select: { branchId: true },
       });
       if (!contact || contact.branchId !== branchId) {

@@ -17,6 +17,8 @@ export const leadCreateSchema = z.object({
   nextFollowUp: optDate(),
 });
 
-export const leadUpdateSchema = leadCreateSchema.partial();
+export const leadUpdateSchema = leadCreateSchema.partial().extend({
+  version: z.number().int().positive().optional(),
+});
 
 export type LeadCreateInput = z.infer<typeof leadCreateSchema>;

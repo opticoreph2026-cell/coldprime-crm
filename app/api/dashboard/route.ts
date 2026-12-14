@@ -38,12 +38,12 @@ export async function GET() {
       totalEmailTemplates,
       recentActivities,
     ] = await Promise.all([
-      prisma.company.count({ where: branchFilter }),
-      prisma.contact.count({ where: branchFilter }),
-      prisma.lead.count({ where: branchFilter }),
-      prisma.project.count({ where: branchFilter }),
-      prisma.lead.count({ where: { ...branchFilter, status: { notIn: ["Won", "Lost"] } } }),
-      prisma.project.count({ where: { ...branchFilter, status: { notIn: ["Completed", "Cancelled"] } } }),
+      prisma.company.count({ where: { ...branchFilter, deletedAt: null } }),
+      prisma.contact.count({ where: { ...branchFilter, deletedAt: null } }),
+      prisma.lead.count({ where: { ...branchFilter, deletedAt: null } }),
+      prisma.project.count({ where: { ...branchFilter, deletedAt: null } }),
+      prisma.lead.count({ where: { ...branchFilter, deletedAt: null, status: { notIn: ["Won", "Lost"] } } }),
+      prisma.project.count({ where: { ...branchFilter, deletedAt: null, status: { notIn: ["Completed", "Cancelled"] } } }),
       prisma.activity.count({
         where: {
           ...branchFilter,
@@ -69,25 +69,25 @@ export async function GET() {
         where: { ...branchFilter, date: { gte: weekStart, lt: nextWeekStart } },
       }),
       prisma.lead.count({
-        where: { ...branchFilter, dateAdded: { gte: startOfMonth } },
+        where: { ...branchFilter, deletedAt: null, dateAdded: { gte: startOfMonth } },
       }),
       prisma.lead.count({
-        where: { ...branchFilter, dateAdded: { gte: weekStart, lt: nextWeekStart } },
+        where: { ...branchFilter, deletedAt: null, dateAdded: { gte: weekStart, lt: nextWeekStart } },
       }),
       prisma.project.groupBy({
         by: ["status"],
-        where: branchFilter,
+        where: { ...branchFilter, deletedAt: null },
         _count: true,
         orderBy: { _count: { status: "desc" } },
       }),
       prisma.lead.groupBy({
         by: ["status"],
-        where: { ...branchFilter, status: { notIn: ["Won", "Lost"] } },
+        where: { ...branchFilter, deletedAt: null, status: { notIn: ["Won", "Lost"] } },
         _count: true,
         _sum: { estimatedValue: true },
       }),
       prisma.company.count({
-        where: { ...branchFilter, accreditationStatus: { in: ["DOCUMENTS_SUBMITTED", "UNDER_REVIEW"] } },
+        where: { ...branchFilter, deletedAt: null, accreditationStatus: { in: ["DOCUMENTS_SUBMITTED", "UNDER_REVIEW"] } },
       }),
       prisma.activity.count({ where: branchFilter }),
       prisma.vendor.count({ where: branchFilter }),

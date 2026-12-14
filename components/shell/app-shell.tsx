@@ -22,6 +22,7 @@ import {
 import { AppLauncher } from "./app-launcher";
 import { CommandPalette } from "./command-palette";
 import { ProfileModal } from "./profile-modal";
+import { WorkspaceTabs } from "./workspace-tabs";
 import {
   QUICK_CREATE,
   appsForRole,
@@ -533,6 +534,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
       </nav>
+
+      <WorkspaceTabs />
 
       <main id="main-content" className="min-h-0 flex-1 overflow-hidden">
         {children}

@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useRef } from "react";
+import Link from "next/link";
+import { FileSpreadsheet, FileText, PhoneCall, TrendingUp } from "lucide-react";
 import type { ImportPreview } from "@/lib/types";
-import { PageHeader, Button } from "@/components/ui";
+import { Button, Card, ErrorBanner, PageHeader } from "@/components/ui";
 
 export default function ImportExportPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -65,10 +67,10 @@ export default function ImportExportPage() {
   };
 
   return (
-    <div className="page page-center">
+    <div className="page page-center page-scroll">
       <PageHeader title="Import / Export" subtitle="Bring your data into Coldprime, or take it out again." />
 
-      {error && <div className="mb-3 bg-[#fdecec] border border-[#fdecec] text-[#970312] px-3 py-2 text-[12px] rounded">{error}</div>}
+      <ErrorBanner message={error} />
 
       {/* IMPORT SECTION */}
       <div className="mb-5 bg-white border border-line rounded p-4">
@@ -143,18 +145,26 @@ export default function ImportExportPage() {
       </div>
 
       {/* EXPORT SECTION */}
-      <div className="bg-white border border-line rounded p-4">
-        <h2 className="text-[13px] font-semibold text-ink mb-2">Export to Excel</h2>
-        <p className="text-[12px] text-ink-muted mb-3">
+      <Card padding={16}>
+        <h2 className="mb-2 text-[13px] font-semibold text-ink">Export to Excel</h2>
+        <p className="mb-3 text-[12px] text-ink-muted">
           Generate professionally formatted Excel files from CRM data.
         </p>
         <div className="flex flex-wrap gap-2">
-          <a href="/api/export?type=customers" className="inline-flex items-center gap-1 px-2 py-1.5 text-[12px] text-brand border border-brand-light rounded hover:bg-brand-light no-underline">📊 Export Customer Database</a>
-          <a href="/api/export?type=projects" className="inline-flex items-center gap-1 px-2 py-1.5 text-[12px] text-brand border border-brand-light rounded hover:bg-brand-light no-underline">📋 Export Project Report</a>
-          <a href="/api/export?type=activities" className="inline-flex items-center gap-1 px-2 py-1.5 text-[12px] text-brand border border-brand-light rounded hover:bg-brand-light no-underline">📞 Export Activity Report</a>
-          <a href="/reports" className="inline-flex items-center gap-1 px-2 py-1.5 text-[12px] text-brand border border-brand-light rounded hover:bg-brand-light no-underline">📈 Weekly Accomplishment Report</a>
+          <a href="/api/export?type=customers" className="btn btn-secondary btn-sm">
+            <FileSpreadsheet size={13} /> Export Customer Database
+          </a>
+          <a href="/api/export?type=projects" className="btn btn-secondary btn-sm">
+            <FileText size={13} /> Export Project Report
+          </a>
+          <a href="/api/export?type=activities" className="btn btn-secondary btn-sm">
+            <PhoneCall size={13} /> Export Activity Report
+          </a>
+          <Link href="/reports" className="btn btn-secondary btn-sm">
+            <TrendingUp size={13} /> Weekly Accomplishment Report
+          </Link>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

@@ -54,6 +54,7 @@ export default function LeadsPage() {
   const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingVersion, setEditingVersion] = useState<number | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
@@ -141,6 +142,7 @@ export default function LeadsPage() {
         companyId: form.companyId || null,
         estimatedValue: form.estimatedValue || null,
         nextFollowUp: form.nextFollowUp || null,
+        ...(editingId && editingVersion !== undefined ? { version: editingVersion } : {}),
       };
       const res = await fetch(url, {
         method,
@@ -149,13 +151,19 @@ export default function LeadsPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const firstField = data.fields ? Object.values(data.fields)[0] : null;
-        setFormError(String(firstField || data.error || "Failed to save lead"));
+        if (res.status === 409 && data.code === "CONFLICT") {
+          setFormError(data.error || "This lead was modified by another user. Refreshing list...");
+          fetchLeads();
+        } else {
+          const firstField = data.fields ? Object.values(data.fields)[0] : null;
+          setFormError(String(firstField || data.error || "Failed to save lead"));
+        }
         return;
       }
       toast.success(editingId ? "Lead updated" : "Lead created");
       setShowForm(false);
       setEditingId(null);
+      setEditingVersion(undefined);
       setForm(emptyForm);
       fetchLeads();
     } finally {
@@ -177,14 +185,19 @@ export default function LeadsPage() {
       notes: l.notes || "",
     });
     setEditingId(l.id);
+    setEditingVersion(l.version);
     setShowForm(true);
   };
 
   const handleStatusChange = async (id: string, status: string) => {
+    const current = leads.find((l) => l.id === id);
     const res = await fetch(`/api/leads/${id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(current?.version !== undefined ? { version: current.version } : {}),
+      }),
     });
     if (res.ok) {
       toast.success(`Status updated to ${status}`);
@@ -192,6 +205,7 @@ export default function LeadsPage() {
     } else {
       const data = await res.json().catch(() => ({}));
       toast.error(data.error || "Failed to update status");
+      if (res.status === 409) fetchLeads();
     }
   };
 

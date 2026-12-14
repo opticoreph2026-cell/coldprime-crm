@@ -134,6 +134,7 @@ export const APPS: AppDefinition[] = [
     tabs: [
       { id: "users", label: "Users", href: "/users" },
       { id: "statuses", label: "Statuses", href: "/admin/statuses" },
+      { id: "sequences", label: "Numbering", href: "/admin/sequences" },
       { id: "templates", label: "Email Templates", href: "/email-templates" },
       { id: "import-export", label: "Import & Export", href: "/import-export" },
     ],

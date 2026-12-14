@@ -48,6 +48,7 @@ export default function ProjectsPage() {
   const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingVersion, setEditingVersion] = useState<number | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
@@ -124,6 +125,7 @@ export default function ProjectsPage() {
       const method = editingId ? "PUT" : "POST";
       const body = {
         ...(editingId ? {} : { companyId: form.companyId }),
+        ...(editingId && editingVersion !== undefined ? { version: editingVersion } : {}),
         projectName: form.projectName,
         projectLocation: form.projectLocation,
         projectType: form.projectType,
@@ -142,13 +144,19 @@ export default function ProjectsPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const firstField = data.fields ? Object.values(data.fields)[0] : null;
-        setFormError(String(firstField || data.error || "Failed to save project"));
+        if (res.status === 409 && data.code === "CONFLICT") {
+          setFormError(data.error || "This project was modified by another user. Refreshing list...");
+          fetchProjects();
+        } else {
+          const firstField = data.fields ? Object.values(data.fields)[0] : null;
+          setFormError(String(firstField || data.error || "Failed to save project"));
+        }
         return;
       }
       toast.success(editingId ? "Project updated" : "Project created");
       setShowForm(false);
       setEditingId(null);
+      setEditingVersion(undefined);
       setForm(emptyForm);
       fetchProjects();
     } finally {
@@ -172,14 +180,19 @@ export default function ProjectsPage() {
       remarks: p.remarks || "",
     });
     setEditingId(p.id);
+    setEditingVersion(p.version);
     setShowForm(true);
   };
 
   const handleStatusChange = async (id: string, status: string) => {
+    const current = projects.find((p) => p.id === id);
     const res = await fetch(`/api/projects/${id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(current?.version !== undefined ? { version: current.version } : {}),
+      }),
     });
     if (res.ok) {
       toast.success(`Project status updated to ${status}`);
@@ -187,6 +200,7 @@ export default function ProjectsPage() {
     } else {
       const data = await res.json().catch(() => ({}));
       toast.error(data.error || "Failed to update status");
+      if (res.status === 409) fetchProjects();
     }
   };
 

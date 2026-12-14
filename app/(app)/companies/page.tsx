@@ -78,6 +78,7 @@ export default function CompaniesPage() {
   const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingVersion, setEditingVersion] = useState<number | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [apiError, setApiError] = useState("");
@@ -186,15 +187,20 @@ export default function CompaniesPage() {
     const url = editingId ? `/api/companies/${editingId}` : "/api/companies";
     const method = editingId ? "PUT" : "POST";
     try {
-      const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      const payload = editingId && editingVersion !== undefined ? { ...form, version: editingVersion } : form;
+      const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const data = await res.json();
       if (res.ok) {
         toast.success(editingId ? "Company updated" : "Company created");
         setShowForm(false);
         setEditingId(null);
+        setEditingVersion(undefined);
         setForm(emptyForm);
         setMobiles([""]);
         setLandlines([""]);
+        fetchCompanies();
+      } else if (res.status === 409 && data.code === "CONFLICT") {
+        setFormError(data.error || "This record was updated by another user. Close and reopen to see the latest version.");
         fetchCompanies();
       } else if (res.status === 409 && data.duplicate) {
         setFormError(`Possible duplicate: "${data.duplicate.name}" (email: ${data.duplicate.email || "none"}, phone: ${data.duplicate.mobile1 || "none"})`);
@@ -222,6 +228,7 @@ export default function CompaniesPage() {
     setMobiles(mobs.length > 0 ? mobs : [""]);
     setLandlines(lins.length > 0 ? lins : [""]);
     setEditingId(c.id);
+    setEditingVersion(c.version);
     setShowForm(true);
   };
 

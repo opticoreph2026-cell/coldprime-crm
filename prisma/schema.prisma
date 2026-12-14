@@ -67,6 +67,7 @@ model Branch {
   products          Product[]
   documents         Document[]
   weeklyReportNotes WeeklyReportNote[]
+  documentSequences DocumentSequence[]
 
   @@map("branches")
 }
@@ -120,6 +121,8 @@ model Company {
   lastRepliedAt            DateTime?           @map("last_replied_at")
   notes                    String?
   source                   String?
+  version                  Int                 @default(1)
+  deletedAt                DateTime?           @map("deleted_at")
   createdAt                DateTime            @default(now()) @map("created_at")
   updatedAt                DateTime            @updatedAt @map("updated_at")
   contacts                 Contact[]
@@ -129,6 +132,7 @@ model Company {
   documents                Document[]
 
   @@index([branchId])
+  @@index([branchId, deletedAt])
   @@index([branchId, type])
   @@index([branchId, name])
   @@index([branchId, status])
@@ -153,6 +157,8 @@ model Contact {
   emailOptOutAt     DateTime?  @map("email_opt_out_at")
   status            String     @default("Active")
   notes             String?
+  version           Int        @default(1)
+  deletedAt         DateTime?  @map("deleted_at")
   createdAt         DateTime   @default(now()) @map("created_at")
   updatedAt         DateTime   @updatedAt @map("updated_at")
   projects          Project[]
@@ -160,6 +166,7 @@ model Contact {
   leads             Lead[]
 
   @@index([branchId])
+  @@index([branchId, deletedAt])
   @@index([companyId])
   @@index([email])
   @@index([mobile])
@@ -184,12 +191,15 @@ model Lead {
   nextFollowUp    DateTime?
   assignedTo      String?
   notes           String?
+  version         Int        @default(1)
+  deletedAt       DateTime?  @map("deleted_at")
   dateAdded       DateTime   @default(now()) @map("date_added")
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
   documents       Document[]
 
   @@index([branchId])
+  @@index([branchId, deletedAt])
   @@index([branchId, status])
   @@index([branchId, type])
   @@index([companyId])
@@ -219,12 +229,15 @@ model Project {
   testingStatus       String?
   commissioningStatus String?
   remarks             String?
+  version             Int        @default(1)
+  deletedAt           DateTime?  @map("deleted_at")
   createdAt           DateTime   @default(now()) @map("created_at")
   updatedAt           DateTime   @updatedAt @map("updated_at")
   activities          Activity[]
   documents           Document[]
 
   @@index([branchId])
+  @@index([branchId, deletedAt])
   @@index([branchId, status])
   @@index([companyId])
   @@map("projects")
@@ -528,4 +541,21 @@ model EventOutbox {
   @@index([status, createdAt])
   @@index([branchId])
   @@map("EventOutbox")
+}
+
+/// Transactional document-number sequence (e.g. quote:CEC -> CEC0758).
+/// Null branch_id denotes a shared cross-branch series.
+model DocumentSequence {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  branchId    String?  @map("branch_id")
+  branch      Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  prefix      String
+  lastNumber  Int      @default(0) @map("last_number")
+  padWidth    Int      @default(4) @map("pad_width")
+  description String?
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([branchId])
+  @@map("document_sequences")
 }

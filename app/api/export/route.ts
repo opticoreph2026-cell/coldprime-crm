@@ -22,10 +22,10 @@ export async function GET(request: Request) {
     switch (type) {
       case "customers": {
         const companies = await prisma.company.findMany({
-          where: branchFilter,
+          where: { ...branchFilter, deletedAt: null },
           include: {
-            contacts: { take: 1, orderBy: { firstName: "asc" } },
-            projects: { select: { id: true } },
+            contacts: { where: { deletedAt: null }, take: 1, orderBy: { firstName: "asc" } },
+            projects: { where: { deletedAt: null }, select: { id: true } },
           },
           orderBy: { name: "asc" },
         });
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
 
       case "projects": {
         const projects = await prisma.project.findMany({
-          where: branchFilter,
+          where: { ...branchFilter, deletedAt: null },
           include: { company: { select: { name: true } } },
           orderBy: { createdAt: "desc" },
         });

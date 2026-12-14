@@ -8,12 +8,18 @@ import { documentCreateSchema } from "@/lib/validations/document";
 
 // Verify an optional parent reference exists in the caller's branch
 async function verifyParent(branchId: string, field: "companyId" | "leadId" | "projectId" | "vendorId", id: string) {
+  if (field === "vendorId") {
+    const rec = await prisma.vendor.findUnique({
+      where: { id },
+      select: { branchId: true },
+    });
+    return rec && rec.branchId === branchId;
+  }
   const model = field === "companyId" ? prisma.company
     : field === "leadId" ? prisma.lead
-    : field === "projectId" ? prisma.project
-    : prisma.vendor;
-  const rec = await (model as { findUnique: (args: object) => Promise<{ branchId: string } | null> }).findUnique({
-    where: { id },
+    : prisma.project;
+  const rec = await (model as { findFirst: (args: object) => Promise<{ branchId: string } | null> }).findFirst({
+    where: { id, deletedAt: null },
     select: { branchId: true },
   });
   return rec && rec.branchId === branchId;

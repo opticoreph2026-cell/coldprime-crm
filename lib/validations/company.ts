@@ -24,6 +24,7 @@ export const companyCreateSchema = z.object({
 export const companyUpdateSchema = companyCreateSchema.partial().extend({
   accreditationSubmittedAt: z.union([z.string().max(40), z.null()]).optional(),
   accreditationDecisionAt: z.union([z.string().max(40), z.null()]).optional(),
+  version: z.number().int().positive().optional(),
 });
 
 export type CompanyCreateInput = z.infer<typeof companyCreateSchema>;

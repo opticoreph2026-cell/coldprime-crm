@@ -34,6 +34,7 @@ export async function GET(request: Request) {
       prisma.company.findMany({
         where: {
           ...branchFilter,
+          deletedAt: null,
           OR: [ci("name"), ci("email"), ci("industry")],
         },
         select: { id: true, name: true, industry: true, status: true },
@@ -43,6 +44,7 @@ export async function GET(request: Request) {
       prisma.contact.findMany({
         where: {
           ...branchFilter,
+          deletedAt: null,
           OR: [ci("firstName"), ci("lastName"), ci("email"), ci("position")],
         },
         select: {
@@ -58,6 +60,7 @@ export async function GET(request: Request) {
       prisma.lead.findMany({
         where: {
           ...branchFilter,
+          deletedAt: null,
           OR: [
             ci("source"),
             ci("industry"),
@@ -77,6 +80,7 @@ export async function GET(request: Request) {
       prisma.project.findMany({
         where: {
           ...branchFilter,
+          deletedAt: null,
           OR: [
             ci("projectName"),
             ci("projectLocation"),

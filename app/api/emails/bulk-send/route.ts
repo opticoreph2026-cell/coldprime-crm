@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     }
 
     const companies = await prisma.company.findMany({
-      where: { id: { in: companyIds }, ...branchFilter, email: { not: null } },
+      where: { id: { in: companyIds }, ...branchFilter, deletedAt: null, email: { not: null } },
       select: { id: true, name: true, email: true, branchId: true, outreachStatus: true },
     });
 

@@ -16,8 +16,10 @@ declare module "lucide-react" {
   export const Activity: IconComponent;
   export const AlertCircle: IconComponent;
   export const AlertTriangle: IconComponent;
+  export const ArrowDown: IconComponent;
   export const ArrowLeft: IconComponent;
   export const ArrowRight: IconComponent;
+  export const ArrowUp: IconComponent;
   export const Ban: IconComponent;
   export const Bell: IconComponent;
   export const Briefcase: IconComponent;
@@ -33,10 +35,12 @@ declare module "lucide-react" {
   export const ClipboardList: IconComponent;
   export const Clock: IconComponent;
   export const CornerDownLeft: IconComponent;
+  export const Download: IconComponent;
   export const ExternalLink: IconComponent;
   export const Eye: IconComponent;
   export const EyeOff: IconComponent;
   export const FileCheck2: IconComponent;
+  export const FileSpreadsheet: IconComponent;
   export const FileText: IconComponent;
   export const Flame: IconComponent;
   export const FolderKanban: IconComponent;
@@ -55,6 +59,7 @@ declare module "lucide-react" {
   export const Pencil: IconComponent;
   export const PencilRuler: IconComponent;
   export const Phone: IconComponent;
+  export const PhoneCall: IconComponent;
   export const Pin: IconComponent;
   export const Plus: IconComponent;
   export const RefreshCw: IconComponent;

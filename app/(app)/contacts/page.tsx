@@ -41,6 +41,7 @@ export default function ContactsPage() {
   const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingVersion, setEditingVersion] = useState<number | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
@@ -100,20 +101,27 @@ export default function ContactsPage() {
     try {
       const url = editingId ? `/api/contacts/${editingId}` : "/api/contacts";
       const method = editingId ? "PUT" : "POST";
+      const payload = editingId && editingVersion !== undefined ? { ...form, version: editingVersion } : form;
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const firstField = data.fields ? Object.values(data.fields)[0] : null;
-        setFormError(String(firstField || data.error || "Failed to save contact"));
+        if (res.status === 409 && data.code === "CONFLICT") {
+          setFormError(data.error || "This contact was modified by another user. Refreshing list...");
+          fetchContacts();
+        } else {
+          const firstField = data.fields ? Object.values(data.fields)[0] : null;
+          setFormError(String(firstField || data.error || "Failed to save contact"));
+        }
         return;
       }
       toast.success(editingId ? "Contact updated" : "Contact created");
       setShowForm(false);
       setEditingId(null);
+      setEditingVersion(undefined);
       setForm(emptyForm);
       fetchContacts();
     } finally {
@@ -134,6 +142,7 @@ export default function ContactsPage() {
       notes: c.notes || "",
     });
     setEditingId(c.id);
+    setEditingVersion(c.version);
     setShowForm(true);
   };
 

@@ -2,13 +2,18 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useSession } from "next-auth/react";
+import { ArrowDown, ArrowUp, Pencil, Plus } from "lucide-react";
 import {
-  PageHeader,
-  EmptyState,
-  Modal,
-  ConfirmDialog,
   Badge,
   Button,
+  ConfirmDialog,
+  EmptyState,
+  ErrorBanner,
+  FormField,
+  LoadingState,
+  Modal,
+  NoticeBanner,
+  PageHeader,
 } from "@/components/ui";
 
 type StatusRow = { id: string; name: string; type: string; isActive: boolean; sortOrder: number };
@@ -164,9 +169,7 @@ export default function StatusesAdminPage() {
     return (
       <div className="page">
         <PageHeader title="Statuses" subtitle="Pipeline statuses & dropdown values" />
-        <div className="bg-[#fdecec] border border-[#fdecec] text-[#970312] p-4 rounded-lg">
-          Only administrators can manage statuses. Please ask a branch or head admin.
-        </div>
+        <ErrorBanner message="Only administrators can manage statuses. Please ask a branch or head admin." />
       </div>
     );
   }
@@ -181,13 +184,13 @@ export default function StatusesAdminPage() {
         subtitle="Manage pipeline statuses and dropdown values"
         actions={
           <Button variant="primary" onClick={() => { setAddName(""); setShowAdd(true); }}>
-            + Add {meta.singular}
+            <Plus size={14} /> Add {meta.singular}
           </Button>
         }
       />
 
-      {error && <div className="bg-[#fdecec] border border-[#fdecec] text-[#970312] px-3 py-2 text-[12px] mb-3 rounded">{error}</div>}
-      {notice && <div className="bg-[#ebf7e6] border border-[#ebf7e6] text-[#1d6b34] px-3 py-2 text-[12px] mb-3 rounded">{notice}</div>}
+      <ErrorBanner message={error} />
+      <NoticeBanner message={notice} />
 
       <div className="mb-3 flex flex-wrap gap-2">
         {TYPES.map((t) => (
@@ -207,27 +210,33 @@ export default function StatusesAdminPage() {
 
       <div className="page-scroll">
         {loading ? (
-          <p className="text-ink-muted">Loading statuses…</p>
+          <LoadingState message="Loading statuses…" />
         ) : rows.length === 0 ? (
-          <EmptyState message={`No ${meta.label.toLowerCase()} yet — use + Add ${meta.singular} to create the first one.`} />
+          <EmptyState message={`No ${meta.label.toLowerCase()} yet — add the first ${meta.singular}.`} />
         ) : (
-          <div className="bg-white border border-line overflow-hidden rounded">
+          <div className="overflow-hidden rounded-md border border-line bg-white">
             {rows.map((row, i) => (
               <div
-                key={row.id} className={`border-b border-[#ecebea] px-3 py-2 flex items-center gap-2 ${!row.isActive ? "opacity-75" : ""}`}
+                key={row.id} className={`flex items-center gap-2 border-b border-[#ecebea] px-3 py-2 last:border-b-0 ${!row.isActive ? "opacity-75" : ""}`}
               >
-                <span className="text-[11px] font-bold text-[#5c5c5c] text-right w-6">{i + 1}</span>
+                <span className="w-6 text-right text-[11px] font-bold text-ink-muted">{i + 1}</span>
                 <span
-                  className={`flex-1 font-medium text-[12px] ${row.isActive ? "text-ink" : "text-[#5c5c5c] line-through"}`}
+                  className={`flex-1 text-[12px] font-medium ${row.isActive ? "text-ink" : "text-ink-muted line-through"}`}
                 >
                   {row.name}
                 </span>
                 <Badge color={row.isActive ? "green" : "gray"}>{row.isActive ? "Active" : "Inactive"}</Badge>
-                <Button variant="ghost" size="sm" disabled={i === 0} onClick={() => move(i, -1)}>↑</Button>
-                <Button variant="ghost" size="sm" disabled={i === rows.length - 1} onClick={() => move(i, 1)}>↓</Button>
-                <Button variant="ghost" size="sm" onClick={() => { setEditing(row); setEditName(row.name); setError(""); }}>Rename</Button>
+                <Button variant="ghost" size="sm" disabled={i === 0} onClick={() => move(i, -1)} title="Move up">
+                  <ArrowUp size={13} />
+                </Button>
+                <Button variant="ghost" size="sm" disabled={i === rows.length - 1} onClick={() => move(i, 1)} title="Move down">
+                  <ArrowDown size={13} />
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => { setEditing(row); setEditName(row.name); setError(""); }}>
+                  <Pencil size={12} /> Rename
+                </Button>
                 {row.isActive ? (
-                  <Button variant="ghost" size="sm" onClick={() => setDeactivating(row)}>Deactivate</Button>
+                  <Button variant="ghost" size="sm" className="text-danger" onClick={() => setDeactivating(row)}>Deactivate</Button>
                 ) : (
                   <Button variant="ghost" size="sm" onClick={() => handleSetActive(row, true)}>Restore</Button>
                 )}
@@ -239,25 +248,27 @@ export default function StatusesAdminPage() {
 
       <Modal open={showAdd} title={`Add ${meta.singular}`} onClose={() => setShowAdd(false)}>
         <form onSubmit={handleAdd}>
-          <label className="text-[11px] font-bold block mb-1 text-ink-muted">Name *</label>
-          <input autoFocus required value={addName} onChange={(e) => setAddName(e.target.value)} placeholder="e.g. Qualified" className="w-full border border-line rounded bg-white" />
-          <div className="mt-3 flex gap-2 justify-end">
+          <FormField label="Name" required>
+            <input autoFocus required value={addName} onChange={(e) => setAddName(e.target.value)} placeholder="e.g. Qualified" className="w-full" />
+          </FormField>
+          <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setShowAdd(false)} disabled={busy}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={busy}>{busy ? "Adding…" : "Add"}</Button>
+            <Button type="submit" variant="primary" busy={busy}>Add</Button>
           </div>
         </form>
       </Modal>
 
       <Modal open={editing !== null} title={`Rename ${meta.singular}`} onClose={() => setEditing(null)}>
         <form onSubmit={handleRename}>
-          <label className="text-[11px] font-bold block mb-1 text-ink-muted">Name *</label>
-          <input autoFocus required value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full border border-line rounded bg-white" />
-          <p className="text-[11px] text-ink-muted mt-2">
+          <FormField label="Name" required>
+            <input autoFocus required value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full" />
+          </FormField>
+          <p className="mt-2 text-[11px] text-ink-muted">
             Existing records using this value will be updated to the new name.
           </p>
-          <div className="mt-3 flex gap-2 justify-end">
+          <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEditing(null)} disabled={busy}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={busy}>{busy ? "Saving…" : "Rename"}</Button>
+            <Button type="submit" variant="primary" busy={busy}>Rename</Button>
           </div>
         </form>
       </Modal>

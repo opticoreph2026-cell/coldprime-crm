@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     const limit = parseInt(searchParams.get("limit") || "50");
     const offset = (page - 1) * limit;
 
-    const where: Prisma.ContactWhereInput = { ...branchFilter };
+    const where: Prisma.ContactWhereInput = { ...branchFilter, deletedAt: null };
 
     if (search) {
       where.OR = [
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
     }
 
     const company = await prisma.company.findFirst({
-      where: { id: companyId, branchId },
+      where: { id: companyId, branchId, deletedAt: null },
       select: { id: true, name: true },
     });
     if (!company) {

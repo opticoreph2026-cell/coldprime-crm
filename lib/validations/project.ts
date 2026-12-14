@@ -17,6 +17,7 @@ export const projectCreateSchema = z.object({
   testingStatus: optString(80),
   commissioningStatus: optString(80),
   remarks: optString(2000),
+  version: z.number().int().positive().optional(),
 });
 
 export const projectUpdateSchema = z.object({
@@ -34,6 +35,7 @@ export const projectUpdateSchema = z.object({
   testingStatus: optString(80),
   commissioningStatus: optString(80),
   remarks: optString(2000),
+  version: z.number().int().positive().optional(),
 });
 
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;

@@ -264,6 +264,19 @@ async function main() {
   }
   console.log(`Email templates seeded: ${approvedTemplates.length} per branch`);
 
+  await prisma.documentSequence.upsert({
+    where: { key: "quote:CEC" },
+    update: {},
+    create: {
+      id: "seq_quote_cec",
+      key: "quote:CEC",
+      prefix: "CEC",
+      lastNumber: 757,
+      padWidth: 4,
+      description: "Shared Coldprime quotation number series (CEC0758+)",
+    },
+  });
+
   console.log(`Seeded companies and contacts for both branches`);
   console.log("Seeding complete!");
 }

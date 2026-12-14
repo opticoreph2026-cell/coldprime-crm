@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     const companyId = searchParams.get("companyId") || "";
     const search = searchParams.get("search") || "";
 
-    const where: Record<string, unknown> = { ...branchFilter };
+    const where: Record<string, unknown> = { ...branchFilter, deletedAt: null };
     if (companyId) where.companyId = companyId;
     if (search) {
       where.OR = [
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     });
 
     const companies = await prisma.company.findMany({
-      where: { ...branchFilter, email: { not: null } },
+      where: { ...branchFilter, deletedAt: null, email: { not: null } },
       select: { id: true, name: true, email: true, industry: true },
     });
 

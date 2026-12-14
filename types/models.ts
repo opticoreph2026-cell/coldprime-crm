@@ -57,6 +57,7 @@ export interface Company {
   lastRepliedAt: string | null;
   notes: string | null;
   source: string | null;
+  version?: number;
   createdAt: string;
   contacts: CompanyContactRef[];
   projects: CompanyProjectRef[];
@@ -87,6 +88,7 @@ export interface Lead {
   lastContactDate: string | null;
   nextFollowUp: string | null;
   notes: string | null;
+  version?: number;
   dateAdded: string;
   company: EntityRef | null;
   contact: { id: string; firstName: string; lastName: string | null } | null;
@@ -104,6 +106,7 @@ export interface Project {
   testingStatus: string | null;
   commissioningStatus: string | null;
   remarks: string | null;
+  version?: number;
   company: EntityRef;
 }
 
@@ -117,6 +120,7 @@ export interface Contact {
   landline: string | null;
   notes: string | null;
   status: string;
+  version?: number;
   emailOptOut?: boolean;
   emailOptOutAt?: string | null;
   company: EntityRef;

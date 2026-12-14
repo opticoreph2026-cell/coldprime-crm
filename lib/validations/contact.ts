@@ -14,6 +14,8 @@ export const contactCreateSchema = z.object({
   notes: optString(5000),
 });
 
-export const contactUpdateSchema = contactCreateSchema.partial().omit({ companyId: true });
+export const contactUpdateSchema = contactCreateSchema.partial().omit({ companyId: true }).extend({
+  version: z.number().int().positive().optional(),
+});
 
 export type ContactCreateInput = z.infer<typeof contactCreateSchema>;

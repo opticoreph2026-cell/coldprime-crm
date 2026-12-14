@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     const limit = parseInt(searchParams.get("limit") || "50");
     const offset = (page - 1) * limit;
 
-    const where: Prisma.CompanyWhereInput = { ...branchFilter };
+    const where: Prisma.CompanyWhereInput = { ...branchFilter, deletedAt: null };
 
     if (search) {
       where.OR = [
@@ -53,9 +53,9 @@ export async function GET(request: Request) {
       prisma.company.findMany({
         where,
         include: {
-          contacts: { select: { id: true } },
-          projects: { select: { id: true, status: true } },
-          _count: { select: { activities: true, leads: true } },
+          contacts: { where: { deletedAt: null }, select: { id: true } },
+          projects: { where: { deletedAt: null }, select: { id: true, status: true } },
+          _count: { select: { activities: true, leads: { where: { deletedAt: null } } } },
         },
         orderBy: { name: "asc" },
         skip: offset,
@@ -109,6 +109,7 @@ export async function POST(request: Request) {
 
     const existing = await prisma.company.findFirst({
       where: {
+        deletedAt: null,
         OR: [
           { name: { equals: name.trim(), mode: Prisma.QueryMode.insensitive } },
           ...(email ? [{ email: { equals: email.trim(), mode: Prisma.QueryMode.insensitive } }] : []),

@@ -112,14 +112,22 @@ export default function CompanyDetailPage() {
       const res = await fetch(`/api/companies/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accreditationStatus: status }),
+        body: JSON.stringify({
+          accreditationStatus: status,
+          ...(company?.version !== undefined ? { version: company.version } : {}),
+        }),
       });
       if (res.ok) {
         setCompany(await res.json());
         toast.success(`Accreditation updated to ${ACCREDITATION_LABELS[status] || status}`);
       } else {
         const d = await res.json().catch(() => ({}));
-        toast.error(d.error || "Failed to update accreditation");
+        if (res.status === 409) {
+          toast.error(d.error || "Company was modified by another user. Reloading latest data.");
+          await load();
+        } else {
+          toast.error(d.error || "Failed to update accreditation");
+        }
       }
     } finally {
       setSaving(false);
