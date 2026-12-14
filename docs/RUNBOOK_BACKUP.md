@@ -1,6 +1,6 @@
 # RUNBOOK — Backup and Restore
 
-Status: **PROCEDURE WRITTEN — PITR enablement and restore drill still pending.**
+Status: **PARTIALLY EXERCISED (2026-12-15) — logical dump + disposable local restore drill PASS; PITR enablement and PITR drill pending.**
 Owner: Julius (production Supabase plan, storage, credentials) · Operator: OpenCode/ops on instruction.
 Created: 2026-12-05 · Last updated: 2026-12-15
 Phase: 0 exit-gate evidence. This runbook does not itself close the gate; the drill evidence table must be completed.
@@ -228,8 +228,8 @@ Complete one row per drill or real restore. Do not record credentials or real fi
 
 | Date (UTC) | Type | Backup / target time | Restore target | RPO observed | RTO observed | Row-count check | Financial tie-out | Operator | Result | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Pending | Logical dump | — | — | — | — | — | — | — | **NOT RUN** | PITR and first drill still pending |
-| Pending | PITR | — | — | — | — | — | — | — | **NOT RUN** | Enable PITR first |
+| 2026-12-15 | Logical dump | `coldprime-2026-12-14.dump`, dump point `2026-12-14T18:10:19Z`, sha256 `7e7bf2ad…1451c55ac` | Disposable local PostgreSQL 17.12 database (`127.0.0.1:55432`) | Dump point; no PITR | ~2 min target→smoke; `pg_restore` 2.7 s | **PASS** — 22 public tables; all 18 key row counts match manifest | N/A (no financial tables yet) | OpenCode (on Julius's instruction) | **PASS** | `supabase_vault` extension and `vault` schema excluded (Supabase-only, no CRM data); restore exit 0; restored schema audit reproduced the same 6 known drifts; login + `/api/companies` + `/companies` + `/dashboard` smoke passed; cluster stopped and deleted |
+| Pending | PITR | — | — | — | — | — | — | — | **NOT RUN** | PITR is not enabled; needs Supabase owner action |
 
 ## 9. Out of scope recovery items
 
@@ -248,10 +248,10 @@ Keep a sealed copy of the configuration inventory in the password manager. Rotat
 The backup gate item closes only when:
 
 - [ ] PITR is enabled and the enabled date/retention are recorded (owner action).
-- [ ] At least one nightly logical dump has been produced, checksummed, encrypted and uploaded.
-- [ ] A logical-dump restore drill has been completed and recorded in §8.
+- [ ] At least one nightly logical dump has been produced, checksummed, encrypted and uploaded. **Partial 2026-12-15:** `coldprime-2026-12-14.dump` produced, `pg_restore --list` verified, SHA-256 + manifest written at `C:\Users\Coldprime Sales\Documents\Coldprime-Backups\2026-12-15`; encryption and upload to the private backup bucket are still pending.
+- [x] A logical-dump restore drill has been completed and recorded in §8. (Disposable local PostgreSQL 17.12; 22 tables and all 18 key counts matched; `supabase_vault` excluded as Supabase-only.)
 - [ ] A PITR restore drill has been completed and recorded in §8.
-- [ ] The application smoke test passed against the restored database.
-- [ ] Temporary projects, files and credentials were cleaned up.
+- [x] The application smoke test passed against the restored database. (Login, `/api/companies`, `/companies`, `/dashboard`.)
+- [x] Temporary projects, files and credentials were cleaned up. (Local cluster stopped and deleted; no temporary Supabase projects were created.)
 
 Until then, Phase 0 remains **unconfirmed**.
