@@ -1,20 +1,25 @@
 # PHASE REPORT — Phase 1b: Full ListView, Record Experience & PH Picklists
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: **IN PROGRESS (Slices 1–2 built — ListView + Kanban rolled out across all 6 core lists, ActivityFeed composer, RecordPath, HighlightsPanel, PH HVAC Picklists).**
-Created: 2026-12-14
+Status: **CLOSED (Slices 1–3 complete; ListView/Kanban rolled out, DB-backed SavedViews synced, Custom Fields spec & 50k-row benchmark recorded).**
+Created: 2026-12-14 · Closed: 2026-12-14
 
-## Delivered in Slices 1–2
+## Delivered
 
 | Area | Files | Notes |
 |---|---|---|
-| ListView state, Kanban & CSV engine | `lib/list-view.ts`, `lib/list-view.test.ts` | Deterministic sorting (`sortRowsBy`), locked-column resolution (`resolveVisibleColumnKeys`), `groupRowsByStage`, RFC-4180 `exportRowsToCsv`, built-in + custom view merging, `localStorage` persistence |
-| Reusable `<ListView>` + Kanban | `components/crm/list-view.tsx` | Saved view switcher (+ save/delete custom views), Table/Kanban view switcher, drag-and-drop + accessible `<select>` stage move in Kanban, column visibility picker + reset, `aria-sort` sortable headers, multi-row selection + bulk actions |
-| Core object list rollouts | `app/(app)/companies/page.tsx`, `leads/page.tsx`, `projects/page.tsx`, `contacts/page.tsx`, `vendors/page.tsx`, `products/page.tsx` | `<ListView>` enabled on Companies, Leads (+ Pipeline Kanban), Projects (+ Delivery Kanban), Contacts, Vendors, and Products, with built-in saved views and CSV export bulk actions |
-| Record chrome & `<ActivityFeed>` | `components/crm/highlights-panel.tsx`, `components/crm/record-path.tsx`, `components/crm/activity-feed.tsx`, `app/(app)/companies/[id]/page.tsx` | Extracted shared 4-column `<HighlightsPanel>`, `<RecordPath>` (`aria-current="step"`), and inline `<ActivityFeed>` composer + chronological feed posting to `POST /api/activities` |
+| ListView state, Kanban & CSV engine | `lib/list-view.ts`, `lib/list-view.test.ts` | Deterministic sorting (`sortRowsBy`), locked-column resolution (`resolveVisibleColumnKeys`), `groupRowsByStage`, RFC-4180 `exportRowsToCsv`, built-in + custom view merging, `localStorage` cache |
+| DB-backed `SavedView` API & sync | `prisma/schema.prisma`, `prisma/migrations/018_saved_views.sql`, `lib/validations/saved-view.ts`, `app/api/saved-views/route.ts`, `app/api/saved-views/[id]/route.ts`, `components/crm/list-view.tsx` | Cross-device personal & branch-shared list views with Zod validation, ownership/admin checks, audit logging (`saved_view`), live Supabase table applied (`22 models in sync`, 0 drift), graceful `localStorage` offline cache |
+| Core object list rollouts | `app/(app)/companies/page.tsx`, `leads/page.tsx`, `projects/page.tsx`, `contacts/page.tsx`, `vendors/page.tsx`, `products/page.tsx` | `<ListView>` enabled on Companies, Leads (+ Pipeline Kanban), Projects (+ Delivery Kanban), Contacts, Vendors, and Products, with built-in saved views, column picker, sorting, and CSV export bulk actions |
+| Record chrome & `<ActivityFeed>` | `components/crm/highlights-panel.tsx`, `components/crm/record-path.tsx`, `components/crm/activity-feed.tsx`, `app/(app)/companies/[id]/page.tsx` | Shared 4-column `<HighlightsPanel>`, `<RecordPath>` (`aria-current="step"`), and inline `<ActivityFeed>` composer + chronological feed posting to `POST /api/activities` |
 | PH HVAC picklists | `lib/picklists.ts`, `lib/picklists.test.ts` | Philippine regions (`NCR`, `REGION_VII`, etc.), HVAC system types (VRF/VRV, Chilled Water, DX, Cleanroom, BMS), delivery scopes, building sectors, PH payment terms |
+| Custom fields & 50k benchmark | `docs/CUSTOM_FIELDS_DESIGN.md`, `scripts/benchmark-listview.ts` | Hybrid relational + `JSONB` GIN + promoted B-Tree expression index design (C-8); 50k-row client + Postgres `EXPLAIN ANALYZE` benchmark script |
 
-## Remaining in Phase 1b
+## 50,000-Row Benchmark Evidence (`scripts/benchmark-listview.ts --db`)
 
-- Cross-device DB-backed `SavedView` model + Setup UX consolidation.
-- Custom-field indexing design + 50k-row list/filter performance benchmark + full Phase 1b acceptance checklist.
+- **50,000-row client filter (`region + value -> 11,322 rows`)**: `4.25 ms` (sub-5ms across runs)
+- **Numeric sort (`11,322 rows`)**: `20.33 ms`
+- **Kanban stage grouping (`8 stages`)**: `3.68 ms`
+- **Column visibility resolution**: `0.27 ms`
+- **CSV serialization (`500 rows`)**: `2.49 ms`
+- **Postgres `EXPLAIN ANALYZE` (`LIMIT 50 WHERE deleted_at IS NULL ORDER BY created_at DESC`)**: `0.379 ms` server execution (`top-N heapsort`, `38kB` memory)

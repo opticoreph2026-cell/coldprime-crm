@@ -68,6 +68,7 @@ model Branch {
   documents         Document[]
   weeklyReportNotes WeeklyReportNote[]
   documentSequences DocumentSequence[]
+  savedViews        SavedView[]
 
   @@map("branches")
 }
@@ -91,6 +92,7 @@ model User {
   emailLogs         EmailLog[]
   activities        Activity[]         @relation("ActivityPerformedBy")
   weeklyReportNotes WeeklyReportNote[]
+  savedViews        SavedView[]
 
   @@index([branchId])
   @@map("users")
@@ -558,4 +560,27 @@ model DocumentSequence {
 
   @@index([branchId])
   @@map("document_sequences")
+}
+
+/// Saved ListView filters, visible columns, sorting, and viewMode per user/branch.
+model SavedView {
+  id             String   @id @default(cuid())
+  userId         String   @map("user_id")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branchId       String?  @map("branch_id")
+  branch         Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  listKey        String   @map("list_key")
+  name           String
+  filters        Json     @default("{}")
+  sortBy         String?  @map("sort_by")
+  sortDir        String?  @map("sort_dir")
+  visibleColumns String[] @default([]) @map("visible_columns")
+  viewMode       String   @default("table") @map("view_mode")
+  isShared       Boolean  @default(false) @map("is_shared")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([listKey, userId])
+  @@index([branchId, listKey])
+  @@map("saved_views")
 }

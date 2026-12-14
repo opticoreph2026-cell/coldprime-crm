@@ -66,6 +66,7 @@ jobs:
           npx tsx -r dotenv/config scripts/db-run-migration.ts 015_event_outbox.sql --strict
           npx tsx -r dotenv/config scripts/db-run-migration.ts 016_document_sequence.sql --strict
           npx tsx -r dotenv/config scripts/db-run-migration.ts 017_soft_delete_concurrency.sql --strict
+          npx tsx -r dotenv/config scripts/db-run-migration.ts 018_saved_views.sql --strict
 
       - name: Audit schema vs CI Postgres
         run: npx tsx -r dotenv/config scripts/db-schema-audit.ts

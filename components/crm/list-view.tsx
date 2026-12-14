@@ -105,6 +105,38 @@ export function ListView<T>({
       setVisibleKeys(defaultVisible);
     }
     setCustomViews(readCustomViews(listKey));
+
+    let active = true;
+    fetch(`/api/saved-views?listKey=${encodeURIComponent(listKey)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (!active || !res || !Array.isArray(res.data)) return;
+        const remoteViews: SavedListView[] = res.data.map((v: {
+          id: string;
+          name: string;
+          filters?: Record<string, string>;
+          sortBy?: string | null;
+          sortDir?: SortDirection | null;
+          visibleColumns?: string[];
+          viewMode?: ListViewMode;
+        }) => ({
+          id: v.id,
+          name: v.name,
+          isBuiltIn: false,
+          filters: v.filters || {},
+          sortBy: v.sortBy ?? null,
+          sortDir: v.sortDir === "desc" ? "desc" : "asc",
+          visibleColumns: Array.isArray(v.visibleColumns) ? v.visibleColumns : undefined,
+          viewMode: v.viewMode === "kanban" ? "kanban" : "table",
+        }));
+        setCustomViews(remoteViews);
+        writeCustomViews(listKey, remoteViews);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, [listKey, allKeys, lockedKeys, defaultVisible]);
 
   useEffect(() => {
@@ -181,12 +213,13 @@ export function ListView<T>({
     onApplyView?.(view);
   };
 
-  const handleSaveCustomView = (e: React.FormEvent) => {
+  const handleSaveCustomView = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = newViewName.trim();
     if (!cleanName) return;
+    const tempId = `custom_${Date.now()}`;
     const newView: SavedListView = {
-      id: `custom_${Date.now()}`,
+      id: tempId,
       name: cleanName,
       isBuiltIn: false,
       filters: { ...activeFilters },
@@ -198,17 +231,47 @@ export function ListView<T>({
     const next = [...customViews, newView];
     setCustomViews(next);
     writeCustomViews(listKey, next);
-    setActiveViewId(newView.id);
+    setActiveViewId(tempId);
     setNewViewName("");
     setShowSaveViewModal(false);
+
+    try {
+      const res = await fetch("/api/saved-views", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          listKey,
+          name: cleanName,
+          filters: activeFilters,
+          sortBy,
+          sortDir,
+          visibleColumns: visibleKeys,
+          viewMode,
+        }),
+      });
+      if (res.ok) {
+        const created = await res.json();
+        setCustomViews((prev) => {
+          const synced = prev.map((v) => (v.id === tempId ? { ...v, id: created.id } : v));
+          writeCustomViews(listKey, synced);
+          return synced;
+        });
+        setActiveViewId((curr) => (curr === tempId ? created.id : curr));
+      }
+    } catch {
+      // Keep local view cached if offline.
+    }
   };
 
-  const deleteCustomView = (id: string) => {
+  const deleteCustomView = async (id: string) => {
     const next = customViews.filter((v) => v.id !== id);
     setCustomViews(next);
     writeCustomViews(listKey, next);
     if (activeViewId === id && builtInViews[0]) {
       applyView(builtInViews[0]);
+    }
+    if (!id.startsWith("custom_")) {
+      fetch(`/api/saved-views/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
     }
   };
 
