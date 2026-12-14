@@ -3,10 +3,12 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Check, Mail, ExternalLink, Trash2 } from "lucide-react";
+import { ArrowLeft, Mail, ExternalLink, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { DOCUMENT_CATEGORIES, COMPANY_TYPE_LABELS } from "@/lib/enums";
 import type { Company, Document, EmailLog } from "@/lib/types";
+import { HighlightsPanel } from "@/components/crm/highlights-panel";
+import { RecordPath } from "@/components/crm/record-path";
 import {
   Badge,
   Button,
@@ -193,9 +195,6 @@ export default function CompanyDetailPage() {
   if (!company) return null;
 
   const isRejected = company.accreditationStatus === "REJECTED";
-  const currentStep = isRejected
-    ? -1
-    : ACCREDITATION_STEPS.indexOf(company.accreditationStatus ?? "NOT_STARTED");
 
   return (
     <div className="page page-center">
@@ -245,79 +244,30 @@ export default function CompanyDetailPage() {
           </div>
         </div>
 
-        {/* Highlights panel */}
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-md border border-line bg-white px-3 py-2.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Client type</p>
-            <p className="mt-0.5 text-[13px] font-medium text-ink">{TYPE_LABELS[company.type] || company.type}</p>
-          </div>
-          <div className="rounded-md border border-line bg-white px-3 py-2.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Industry</p>
-            <p className="mt-0.5 text-[13px] font-medium text-ink">{company.industry}</p>
-          </div>
-          <div className="rounded-md border border-line bg-white px-3 py-2.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Status</p>
-            <p className={`mt-0.5 text-[13px] font-medium ${company.status === "Active" ? "text-success" : "text-ink-muted"}`}>
-              {company.status}
-            </p>
-          </div>
-          <div className="rounded-md border border-line bg-white px-3 py-2.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Email</p>
-            <p className="mt-0.5 truncate text-[13px] font-medium text-ink">{company.email || "—"}</p>
-          </div>
-        </div>
+        <HighlightsPanel
+          items={[
+            { label: "Client type", value: TYPE_LABELS[company.type] || company.type },
+            { label: "Industry", value: company.industry },
+            {
+              label: "Status",
+              value: company.status,
+              valueClassName: company.status === "Active" ? "text-success" : "text-ink-muted",
+            },
+            { label: "Email", value: company.email || "—" },
+          ]}
+        />
       </div>
 
-      {/* Accreditation path */}
       {company.accreditationStatus !== "NOT_STARTED" && (
-        <div className="mb-4 rounded-md border border-line bg-white px-4 py-3">
-          <div className="mb-2.5 flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-              Accreditation Path
-            </span>
-            {isRejected && <Badge color="red">Rejected</Badge>}
-          </div>
-          <div className="grid grid-cols-4 gap-2">
-            {ACCREDITATION_STEPS.map((stage, idx) => {
-              const reached = !isRejected && idx <= currentStep;
-              const isCurrent = !isRejected && idx === currentStep;
-              return (
-                <div key={stage} className="flex flex-col items-center gap-1.5">
-                  <div className="flex w-full items-center">
-                    <div
-                      className={`h-1.5 flex-1 rounded-l ${
-                        idx === 0 ? "bg-transparent" : reached ? "bg-brand" : "bg-[#ecebea]"
-                      }`}
-                    />
-                    <div
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold ${
-                        reached
-                          ? "border-brand bg-brand text-white"
-                          : isRejected && idx === 0
-                            ? "border-danger bg-danger text-white"
-                            : "border-line bg-white text-ink-muted"
-                      } ${isCurrent ? "ring-2 ring-brand/25" : ""}`}
-                    >
-                      {reached && idx < currentStep ? <Check size={12} /> : idx + 1}
-                    </div>
-                    <div
-                      className={`h-1.5 flex-1 rounded-r ${
-                        idx === ACCREDITATION_STEPS.length - 1
-                          ? "bg-transparent"
-                          : !isRejected && idx < currentStep
-                            ? "bg-brand"
-                            : "bg-[#ecebea]"
-                      }`}
-                    />
-                  </div>
-                  <p className={`text-center text-[11px] ${reached ? "font-semibold text-ink" : "text-ink-muted"}`}>
-                    {ACCREDITATION_LABELS[stage]}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <RecordPath
+          title="Accreditation Path"
+          stages={ACCREDITATION_STEPS.map((stage) => ({
+            key: stage,
+            label: ACCREDITATION_LABELS[stage] || stage,
+          }))}
+          currentStageKey={company.accreditationStatus ?? "NOT_STARTED"}
+          terminalBadge={isRejected ? { label: "Rejected", color: "red" } : null}
+        />
       )}
 
       {/* Tabs */}

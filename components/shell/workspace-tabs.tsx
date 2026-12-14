@@ -112,34 +112,41 @@ export function WorkspaceTabs() {
   if (!hydrated) return null;
 
   return (
-    <div
+    <nav
       aria-label="Open workspace tabs"
       className="no-scrollbar flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-[#fafaf9] px-2"
     >
       {tabs.map((tab) => {
         const active = pathname === tab.path;
         return (
-          <Link
+          <div
             key={tab.path}
-            href={tab.path}
-            className={`group inline-flex h-6 max-w-[180px] shrink-0 items-center gap-1.5 rounded border px-2 text-[11px] no-underline transition-colors ${
+            className={`group inline-flex h-6 max-w-[190px] shrink-0 items-center gap-1 rounded border text-[11px] transition-colors ${
               active
                 ? "border-line bg-white font-semibold text-brand shadow-[0_1px_1px_rgba(0,0,0,0.04)]"
                 : "border-transparent text-ink-muted hover:border-line hover:bg-white/70 hover:text-ink"
             }`}
           >
-            <span className="truncate">{tab.label}</span>
+            <Link
+              href={tab.path}
+              aria-current={active ? "page" : undefined}
+              className={`min-w-0 truncate py-0.5 pl-2 no-underline ${tab.pinned ? "pr-2" : "pr-0.5"} ${
+                active ? "text-brand" : "text-inherit"
+              }`}
+            >
+              {tab.label}
+            </Link>
             {!tab.pinned && (
               <button
                 type="button"
                 aria-label={`Close ${tab.label} tab`}
                 onClick={(e) => closeTab(e, tab.path)}
-                className="rounded p-0.5 text-ink-muted opacity-70 hover:bg-shell hover:text-ink hover:opacity-100"
+                className="mr-1 rounded p-0.5 text-ink-muted opacity-75 hover:bg-shell hover:text-ink hover:opacity-100"
               >
                 <X size={11} />
               </button>
             )}
-          </Link>
+          </div>
         );
       })}
       {tabs.length > 2 && (
@@ -152,6 +159,6 @@ export function WorkspaceTabs() {
           Clear tabs
         </button>
       )}
-    </div>
+    </nav>
   );
 }

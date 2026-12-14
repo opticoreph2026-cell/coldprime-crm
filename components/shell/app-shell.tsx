@@ -195,7 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className="flex items-center gap-2 rounded px-1.5 py-1 no-underline hover:bg-shell"
         >
           <span className="text-[15px] font-bold tracking-tight text-ink">COLDPRIME</span>
-          <span className="hidden rounded bg-brand-light px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-brand sm:inline">
+          <span className="hidden rounded bg-brand-light px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-brand-dark sm:inline">
             CRM
           </span>
         </Link>
@@ -517,7 +517,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         key={`${app.id}-${tab.id}`}
                         href={tab.href}
                         onClick={() => setMenu(null)}
-                        className={`shell-menu-item pl-7 ${active ? "bg-brand-light font-semibold text-brand" : ""}`}
+                        className={`shell-menu-item pl-7 ${active ? "bg-brand-light font-semibold text-brand-dark" : ""}`}
                       >
                         {tab.label}
                         {tab.planned && (
@@ -537,7 +537,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <WorkspaceTabs />
 
-      <main id="main-content" className="min-h-0 flex-1 overflow-hidden">
+      <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-hidden focus:outline-none">
         {children}
       </main>
 

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useRef } from "react";
 import { AlertCircle, CheckCircle2, Loader2, Search, X } from "lucide-react";
+import { useDialogFocus } from "@/lib/dialog-focus";
 
 export function Modal({ open, title, onClose, children, footer, width = 560 }: {
   open: boolean;
@@ -11,17 +12,8 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
   footer?: React.ReactNode;
   width?: number;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [open, onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(open, onClose, dialogRef);
 
   if (!open) return null;
 
@@ -31,10 +23,12 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
       className="fixed inset-0 z-50 flex items-start justify-center bg-ink/45 px-4 pb-4 pt-[6vh] backdrop-blur-[1px]"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[86vh] w-full overflow-y-auto rounded-lg border border-line bg-white shadow-[0_24px_48px_rgba(0,0,0,0.22)]"
+        className="max-h-[86vh] w-full overflow-y-auto rounded-lg border border-line bg-white shadow-[0_24px_48px_rgba(0,0,0,0.22)] focus:outline-none"
         style={{ maxWidth: width }}
       >
         <div className="sticky top-0 z-10 flex items-center justify-between rounded-t-lg border-b border-line bg-white px-5 py-3.5">
@@ -151,7 +145,7 @@ export function EmptyState({ message, action }: { message: string; action?: Reac
 
 export function LoadingState({ message = "Loading..." }: { message?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 p-10 text-[13px] text-ink-muted">
+    <div role="status" aria-live="polite" className="flex items-center justify-center gap-2 p-10 text-[13px] text-ink-muted">
       <Loader2 size={16} className="animate-spin text-brand" />
       <span>{message}</span>
     </div>

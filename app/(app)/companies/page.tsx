@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { COMPANY_TYPES, COMPANY_TYPE_LABELS } from "@/lib/enums";
 import type { Company } from "@/lib/types";
+import type { SavedListView } from "@/lib/list-view";
+import { ListView } from "@/components/crm/list-view";
 import {
   Badge,
   Button,
   ConfirmDialog,
-  EmptyRow,
   EmptyState,
   ErrorBanner,
   FormField,
@@ -19,7 +20,6 @@ import {
   PageHeader,
   Pagination,
   SearchInput,
-  Table,
 } from "@/components/ui";
 
 const emptyForm = {
@@ -44,6 +44,30 @@ const ACCREDITATION_BADGE: Record<string, string> = {
   ACCREDITED: "green",
   REJECTED: "red",
 };
+
+const COMPANY_BUILT_IN_VIEWS: SavedListView[] = [
+  { id: "all", name: "All Companies", filters: {} },
+  { id: "accredited", name: "Accredited", filters: { accrFilter: "ACCREDITED" } },
+  { id: "replied", name: "Outreach Replied", filters: { outreachFilter: "REPLIED" } },
+  { id: "not_emailed", name: "Not Emailed", filters: { outreachFilter: "NONE" } },
+];
+
+function csvEscape(val: unknown): string {
+  const s = val === null || val === undefined ? "" : String(val);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function phoneLabel(c: Company): string {
+  const phones = [c.mobile1, c.mobile2, c.mobile3].filter(Boolean);
+  if (phones.length === 0) return "—";
+  return phones[0] + (phones.length > 1 ? ` +${phones.length - 1}` : "");
+}
+
+function landlineLabel(c: Company): string {
+  const lines = [c.landline1, c.landline2, c.landline3].filter(Boolean);
+  if (lines.length === 0) return "—";
+  return lines[0] + (lines.length > 1 ? ` +${lines.length - 1}` : "");
+}
 
 const industries = [
   "General Contractor",
@@ -267,19 +291,49 @@ export default function CompaniesPage() {
     }
   };
 
-  const phoneLabel = (c: Company) => {
-    const phones = [c.mobile1, c.mobile2, c.mobile3].filter(Boolean);
-    if (phones.length === 0) return "—";
-    return phones[0] + (phones.length > 1 ? ` +${phones.length - 1}` : "");
-  };
-
-  const landlineLabel = (c: Company) => {
-    const lines = [c.landline1, c.landline2, c.landline3].filter(Boolean);
-    if (lines.length === 0) return "—";
-    return lines[0] + (lines.length > 1 ? ` +${lines.length - 1}` : "");
-  };
-
   const hasFilters = Boolean(search || debouncedSearch || statusFilter || typeFilter || accrFilter || outreachFilter);
+
+  const companyBulkActions = useMemo(
+    () => [
+      {
+        id: "export-csv",
+        label: "Export Selected CSV",
+        variant: "secondary" as const,
+        onClick: (selected: Company[]) => {
+          const headers = ["Name", "Type", "Industry", "Email", "Mobile", "Landline", "Status", "Accreditation", "Outreach", "Contacts", "Projects"];
+          const lines = [
+            headers.join(","),
+            ...selected.map((c) =>
+              [
+                c.name,
+                TYPE_LABELS[c.type] || c.type,
+                c.industry,
+                c.email || "",
+                phoneLabel(c),
+                landlineLabel(c),
+                c.status,
+                c.accreditationStatus || "NOT_STARTED",
+                c.outreachStatus || "NONE",
+                c.contacts.length,
+                c.projects.length,
+              ]
+                .map(csvEscape)
+                .join(",")
+            ),
+          ];
+          const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `companies-selected-${new Date().toISOString().slice(0, 10)}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+          toast.success(`Exported ${selected.length} selected companies`);
+        },
+      },
+    ],
+    []
+  );
 
   return (
     <div className="page">
@@ -446,62 +500,118 @@ export default function CompaniesPage() {
       <div className="page-scroll">
         {apiError ? (
           <EmptyState message="Unable to load companies. Check that an active branch is selected and try again." />
-        ) : !loading && companies.length === 0 && !hasFilters ? (
-          <EmptyState
-            message="No companies yet — add your first potential client."
-            action={
+        ) : (
+          <ListView<Company>
+            listKey="companies"
+            rows={companies}
+            getRowId={(c) => c.id}
+            loading={loading}
+            hasActiveFilters={Boolean(hasFilters)}
+            emptyMessage="No companies yet — add your first potential client."
+            emptyFilteredMessage="No companies match the active filters"
+            emptyAction={
               <Button variant="primary" size="sm" onClick={() => setShowForm(true)}>
                 <Plus size={14} /> Add Company
               </Button>
             }
-          />
-        ) : (
-          <Table
+            builtInViews={COMPANY_BUILT_IN_VIEWS}
+            activeFilters={{
+              search,
+              typeFilter,
+              accrFilter,
+              statusFilter,
+              outreachFilter,
+            }}
+            onApplyView={(view) => {
+              const f = view.filters || {};
+              setSearch(f.search || "");
+              setTypeFilter(f.typeFilter || "");
+              setAccrFilter(f.accrFilter || "");
+              setStatusFilter(f.statusFilter || "");
+              setOutreachFilter(f.outreachFilter || "");
+              setPage(1);
+            }}
+            bulkActions={companyBulkActions}
             columns={[
-              "Company",
-              "Type",
-              "Industry",
-              "Email",
-              "Mobile",
-              "Landline",
-              "Status",
-              "Accreditation",
-              "Outreach",
-              "Contacts",
-              "Projects",
-              "Actions",
-            ]}
-          >
-            {companies.map((c) => (
-              <tr key={c.id} className="text-[12px]">
-                <td className="font-medium">
+              {
+                key: "name",
+                label: "Company",
+                locked: true,
+                sortable: true,
+                sortValue: (c) => c.name,
+                cellClassName: "font-medium",
+                render: (c) => (
                   <Link href={`/companies/${c.id}`} className="text-brand hover:underline">
                     {c.name}
                   </Link>
-                </td>
-                <td>
-                  <Badge color="gray">{TYPE_LABELS[c.type] || c.type}</Badge>
-                </td>
-                <td>{c.industry}</td>
-                <td>{c.email || "—"}</td>
-                <td className="whitespace-nowrap">{phoneLabel(c)}</td>
-                <td className="whitespace-nowrap">{landlineLabel(c)}</td>
-                <td>
+                ),
+              },
+              {
+                key: "type",
+                label: "Type",
+                sortable: true,
+                sortValue: (c) => TYPE_LABELS[c.type] || c.type,
+                render: (c) => <Badge color="gray">{TYPE_LABELS[c.type] || c.type}</Badge>,
+              },
+              {
+                key: "industry",
+                label: "Industry",
+                sortable: true,
+                sortValue: (c) => c.industry,
+                render: (c) => c.industry,
+              },
+              {
+                key: "email",
+                label: "Email",
+                sortable: true,
+                sortValue: (c) => c.email || "",
+                render: (c) => c.email || "—",
+              },
+              {
+                key: "mobile",
+                label: "Mobile",
+                cellClassName: "whitespace-nowrap",
+                render: (c) => phoneLabel(c),
+              },
+              {
+                key: "landline",
+                label: "Landline",
+                defaultHidden: false,
+                cellClassName: "whitespace-nowrap",
+                render: (c) => landlineLabel(c),
+              },
+              {
+                key: "status",
+                label: "Status",
+                sortable: true,
+                sortValue: (c) => c.status,
+                render: (c) => (
                   <Badge color={c.status === "Active" ? "green" : c.status === "Inactive" ? "gray" : "blue"}>
                     {c.status}
                   </Badge>
-                </td>
-                <td>
-                  {c.accreditationStatus && c.accreditationStatus !== "NOT_STARTED" ? (
+                ),
+              },
+              {
+                key: "accreditation",
+                label: "Accreditation",
+                sortable: true,
+                sortValue: (c) => c.accreditationStatus || "NOT_STARTED",
+                render: (c) =>
+                  c.accreditationStatus && c.accreditationStatus !== "NOT_STARTED" ? (
                     <Badge color={ACCREDITATION_BADGE[c.accreditationStatus] || "gray"}>
                       {ACCREDITATION_LABELS[c.accreditationStatus] || c.accreditationStatus}
                     </Badge>
                   ) : (
                     <span className="text-ink-muted">—</span>
-                  )}
-                </td>
-                <td>
-                  {c.outreachStatus ? (
+                  ),
+              },
+              {
+                key: "outreach",
+                label: "Outreach",
+                sortable: true,
+                sortValue: (c) => c.outreachStatus || "",
+                render: (c) =>
+                  c.outreachStatus ? (
                     <Badge
                       color={c.outreachStatus === "REPLIED" ? "green" : "blue"}
                       title={
@@ -516,29 +626,45 @@ export default function CompaniesPage() {
                     </Badge>
                   ) : (
                     <span className="text-ink-muted">—</span>
-                  )}
-                </td>
-                <td>{c.contacts.length}</td>
-                <td>{c.projects.length}</td>
-                <td className="whitespace-nowrap">
-                  <Button variant="ghost" size="sm" onClick={() => handleEdit(c)}>
-                    <Pencil size={12} /> Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-danger"
-                    onClick={() => setDeleteTarget({ id: c.id, name: c.name })}
-                  >
-                    <Trash2 size={12} /> Delete
-                  </Button>
-                </td>
-              </tr>
-            ))}
-            {companies.length === 0 && (
-              <EmptyRow colSpan={12} message={loading ? "Loading…" : "No companies match the active filters"} />
-            )}
-          </Table>
+                  ),
+              },
+              {
+                key: "contacts",
+                label: "Contacts",
+                sortable: true,
+                sortValue: (c) => c.contacts.length,
+                render: (c) => c.contacts.length,
+              },
+              {
+                key: "projects",
+                label: "Projects",
+                sortable: true,
+                sortValue: (c) => c.projects.length,
+                render: (c) => c.projects.length,
+              },
+              {
+                key: "actions",
+                label: "Actions",
+                locked: true,
+                cellClassName: "whitespace-nowrap",
+                render: (c) => (
+                  <>
+                    <Button variant="ghost" size="sm" onClick={() => handleEdit(c)}>
+                      <Pencil size={12} /> Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-danger"
+                      onClick={() => setDeleteTarget({ id: c.id, name: c.name })}
+                    >
+                      <Trash2 size={12} /> Delete
+                    </Button>
+                  </>
+                ),
+              },
+            ]}
+          />
         )}
       </div>
 

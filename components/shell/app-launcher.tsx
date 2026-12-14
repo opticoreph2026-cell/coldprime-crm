@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Clock, Search, X } from "lucide-react";
 import type { AppDefinition } from "@/lib/apps";
+import { useDialogFocus } from "@/lib/dialog-focus";
 
 const RECENTS_KEY = "cp_recent_apps";
 const MAX_RECENTS = 4;
@@ -20,6 +21,8 @@ export function AppLauncher({
   onSearch: () => void;
 }) {
   const [recentIds, setRecentIds] = useState<string[]>([]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(open, onClose, dialogRef);
 
   useEffect(() => {
     if (!open) return;
@@ -30,20 +33,6 @@ export function AppLauncher({
       setRecentIds([]);
     }
   }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = previous;
-    };
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -70,11 +59,13 @@ export function AppLauncher({
       role="presentation"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="App Launcher"
         onMouseDown={(e) => e.stopPropagation()}
-        className="absolute left-3 top-[54px] max-h-[calc(100vh-72px)] w-[min(700px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-line bg-white shadow-[0_24px_48px_rgba(0,0,0,0.24)]"
+        className="absolute left-3 top-[54px] max-h-[calc(100vh-72px)] w-[min(700px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-line bg-white shadow-[0_24px_48px_rgba(0,0,0,0.24)] focus:outline-none"
       >
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-3.5">
           <h2 className="text-[15px] font-semibold text-ink">App Launcher</h2>
