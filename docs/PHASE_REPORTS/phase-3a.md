@@ -73,7 +73,7 @@ Database models/migrations, item master, persisted price-book tables, importer U
 ## Gate status
 
 - Phase 3a is a pure library and is merged behind CI (run 47481866763 on `5c1a496`); **nothing deploys**.
-- Phase 0 remains **unconfirmed**: CI is green on run #34 (`64783d0`) and run #35 (`ae9396f`, with `019`) is the rehearsal for the prepared constraint repair; PITR, the restore drill, `019` application after a fresh dump, and the UI/data audit reviews are still open. No staging deploy is required (C-14).
+- Phase 0 remains **unconfirmed**: CI is green on run #37 (`74f4c9b`, includes `019`); PITR, the restore drill, `019` application after a fresh dump, and the UI/data audit reviews are still open. No staging deploy is required (C-14).
 - Phase 1a is **NOT MET** (permission sets, app visibility, executable access matrix, `tests/access/`, Opportunity registry/pages). Phase 1b is **CONDITIONALLY ACCEPTED** (C-17). Neither is waived.
 - Phase 2 does **not** start until Phase 0 is confirmed.
 - Phase 4 remains **blocked** until Phase 1a passes.

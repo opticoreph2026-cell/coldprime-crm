@@ -1,18 +1,18 @@
 # PHASE REPORT — Phase 0: Stabilize
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: **IN PROGRESS — no external staging (C-14).** CI run **#34** (`64783d0`) is green: legacy-shape rewind, strict double application of `014`–`018`, extended schema audit (columns/FKs/indexes), seed, typecheck, lint, tests and build all passed. Migration `019_repair_constraints.sql` is prepared to close the six production FK/index drifts; it is not applied to production yet. Remaining owner close-out: PITR + restore drill, UI/data audit sign-off, and applying `019` after the dump. There is no staging server or staging production.
+Status: **IN PROGRESS — no external staging (C-14).** CI run **#37** (`74f4c9b`) is green on `main`: legacy-shape rewind, strict double application of `014`–`019`, extended schema audit (columns/FKs/indexes), seed, typecheck, lint, 143 tests and build all passed. Migration `019_repair_constraints.sql` is rehearsed in CI and closes the six production FK/index drifts, but it is not applied to production yet. Remaining owner close-out: PITR + restore drill, UI/data audit sign-off, and applying `019` after the dump. There is no staging server or staging production.
 Created: 2026-11-24 · Updated: 2026-12-15
 
 ## Exit gate (per master §5)
 
-- [x] CI green on `main` — run **#34** (`49350824810`, commit `64783d0`) conclusion **success**. This is the first green run since `016`: the dollar-quote-aware splitter, legacy-shape rewind, strict double rehearsal, extended FK/index audit, seed, typecheck, lint, tests and build all passed. Runs #30–#33 failed at `016` for the record.
+- [x] CI green on `main` — run **#37** (`74f4c9b`, 2026-12-15) conclusion **success** on the latest code+docs push. Run #34 (`64783d0`) was the first green run since `016`; runs #30–#33 failed at `016`; run #35 was cancelled at Build when a newer docs push superseded it. Run #37 covers the dollar-quote-aware splitter, legacy-shape rewind (including the 6 drift constraints/indexes), strict double rehearsal of `014`–`019`, extended FK/index audit, seed, typecheck, lint, 143 tests and build.
 - [x] `npm audit --omit=dev` meets the written gate: **0 critical, 0 high, 6 moderate** (`exceljs → archiver → archiver-utils/glob/rimraf/zip-stream`). The earlier "0 vulnerabilities" claim in this report was stale. `npm audit fix --force` would downgrade `exceljs` to 0.3.0, so it is not applied.
 - [x] `npx tsc --noEmit` clean
 - [x] `npm run lint` — 0 errors, 5 warnings (`lib/outbox.test.ts`)
 - [x] `npm test` — current suite **143/143 passing** (18 files), including the Phase 3a pricing tests and 8 SQL-statement splitter tests; Phase 0 baseline was 71/71.
-- [x] Migration sequence check passes (18 files at run #34; 19 files with `019_repair_constraints.sql` prepared)
-- [x] CI DB & migration rehearsal — `.github/workflows/ci.yml` runs `db:check`, `prisma db push`, rewinds the ephemeral database to its pre-014 shape, applies every patch from `014` onward strictly twice (correctness + idempotence), runs the extended `db-schema-audit.ts` (columns, FKs, indexes), and seeds. Green on run #34 for `014`–`018`; `019` is covered by the next run. There are no staging jobs (C-14).
+- [x] Migration sequence check passes (19 sequential files, `001`–`019`)
+- [x] CI DB & migration rehearsal — `.github/workflows/ci.yml` runs `db:check`, `prisma db push`, rewinds the ephemeral database to its pre-014 shape, applies every patch from `014` onward strictly twice (correctness + idempotence), runs the extended `db-schema-audit.ts` (columns, FKs, indexes), and seeds. Green on run #37 for `014`–`019`, including the deliberately rewound `019` constraints/indexes. There are no staging jobs (C-14).
 - [ ] Backup + tested restore drill documented — `docs/RUNBOOK_BACKUP.md` now exists with the dump/PITR/drill procedure; PITR is not enabled and no drill evidence is recorded yet.
 - [ ] `docs/UI_AUDIT.md` reviewed by Julius — exists; live screenshots/walkthrough pending.
 - [ ] `docs/DATA_AUDIT.md` reviewed by Julius — exists; review not recorded.
@@ -61,7 +61,7 @@ Phase 2 is blocked until Phase 0 is confirmed. Phase 3a remains a pure library o
 
 The remaining **Phase 0 close-out** items are:
 
-1. Confirm CI green on `main` including `019_repair_constraints.sql` (run after the `019` commit; typecheck, lint, 143 tests, seed, schema audit, build).
+1. ~~Confirm CI green on `main` including `019_repair_constraints.sql`.~~ Done: run **#37** (`74f4c9b`) is green with `014`–`019` rehearsed.
 2. Enable PITR on production Supabase; take a fresh logical dump; execute the restore drill in `docs/RUNBOOK_BACKUP.md`; record the evidence.
 3. Julius reviews `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`.
 4. Apply `019_repair_constraints.sql` to production only after PITR, the restore drill, and the fresh dump are evidenced; then rerun the extended audit and record 0 drift. No production DDL before then.

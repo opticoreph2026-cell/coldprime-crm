@@ -19,4 +19,4 @@ Created: 2026-12-14 · Updated: 2026-12-15
 
 ## Verification Gate
 
-- `prisma validate`, `tsc --noEmit`, `eslint`, `vitest`, and `db:check` pass. The extended `db-schema-audit.ts` runs green in CI on an allocated Postgres 16 (run #34, 2026-12-15). Against **live production** it reports 6 known drifts (2 FKs, 4 indexes) pending `019_repair_constraints.sql`; that is why Phase 1a remains **NOT MET** rather than claiming live-schema sync.
+- `prisma validate`, `tsc --noEmit`, `eslint`, `vitest`, and `db:check` pass. The extended `db-schema-audit.ts` runs green in CI on an allocated Postgres 16 (run #37, `74f4c9b`, 2026-12-15, including `019`). Against **live production** it reports 6 known drifts (2 FKs, 4 indexes) pending applying `019_repair_constraints.sql`; that is why Phase 1a remains **NOT MET** rather than claiming live-schema sync.
