@@ -1,25 +1,31 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { LEAD_TYPES, LEAD_TYPE_STAGES } from "@/lib/enums";
 import type { Lead, CompanyOption } from "@/lib/types";
+import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
+import { ListView } from "@/components/crm/list-view";
 import {
   Badge,
   Button,
   ConfirmDialog,
-  EmptyRow,
-  EmptyState,
   ErrorBanner,
   FormField,
   Modal,
   PageHeader,
   Pagination,
   SearchInput,
-  Table,
 } from "@/components/ui";
+
+const LEAD_BUILT_IN_VIEWS: SavedListView[] = [
+  { id: "all", name: "All Leads", filters: {}, viewMode: "table" },
+  { id: "board", name: "Pipeline Board", filters: {}, viewMode: "kanban" },
+  { id: "project_bids", name: "Project Bids", filters: { typeFilter: "PROJECT_BID" } },
+  { id: "accreditation", name: "Accreditation", filters: { typeFilter: "ACCREDITATION" } },
+];
 
 const PRIORITIES = ["Low", "Medium", "High"];
 
@@ -223,6 +229,34 @@ export default function LeadsPage() {
 
   const hasFilters = Boolean(search || debouncedSearch || statusFilter || typeFilter);
 
+  const leadBulkActions = useMemo(
+    () => [
+      {
+        id: "export-csv",
+        label: "Export Selected CSV",
+        variant: "secondary" as const,
+        onClick: (selected: Lead[]) => {
+          exportRowsToCsv(
+            "leads-selected",
+            ["Date", "Company", "Type", "Value", "Source", "Status", "Priority", "Next Follow-Up"],
+            selected.map((l) => [
+              new Date(l.dateAdded).toLocaleDateString("en-PH"),
+              l.company?.name || "Walk-in",
+              TYPE_LABELS[l.type] || l.type,
+              l.estimatedValue ?? "",
+              l.source || "",
+              l.status,
+              l.priority,
+              l.nextFollowUp ? new Date(l.nextFollowUp).toLocaleDateString("en-PH") : "",
+            ])
+          );
+          toast.success(`Exported ${selected.length} selected leads`);
+        },
+      },
+    ],
+    []
+  );
+
   return (
     <div className="page">
       <PageHeader
@@ -316,51 +350,156 @@ export default function LeadsPage() {
       </div>
 
       <div className="page-scroll">
-        {!loading && leads.length === 0 && !hasFilters && !error ? (
-          <EmptyState
-            message="No leads yet — create your first lead."
-            action={
-              <Button variant="primary" size="sm" onClick={() => setShowForm(true)}>
-                <Plus size={14} /> New Lead
-              </Button>
-            }
-          />
-        ) : (
-          <Table columns={["Date", "Company", "Type", "Value", "Source", "Status", "Priority", "Next Follow-Up", "Actions"]}>
-            {leads.map((l) => (
-              <tr key={l.id} className="text-[12px]">
-                <td className="whitespace-nowrap text-ink-muted">{new Date(l.dateAdded).toLocaleDateString("en-PH")}</td>
-                <td className="font-medium text-ink">
-                  {l.company ? (
-                    <Link href={`/companies/${l.company.id}`} className="text-brand hover:underline">
-                      {l.company.name}
-                    </Link>
-                  ) : (
-                    "Walk-in"
-                  )}
-                </td>
-                <td><Badge color="blue">{TYPE_LABELS[l.type] || l.type}</Badge></td>
-                <td className="whitespace-nowrap text-ink">
-                  {l.estimatedValue ? `₱${Number(l.estimatedValue).toLocaleString()}` : "—"}
-                </td>
-                <td className="text-ink-muted">{l.source || "—"}</td>
-                <td>
-                  <select
-                    aria-label="Lead status"
-                    value={l.status}
-                    onChange={(e) => handleStatusChange(l.id, e.target.value)}
-                    className="min-h-0 px-1.5 py-0.5 text-[11px]"
-                  >
-                    {stagesFor(l.type, l.status).map((s) => <option key={s}>{s}</option>)}
-                  </select>
-                </td>
-                <td>
-                  <Badge color={l.priority === "High" ? "red" : l.priority === "Low" ? "gray" : "blue"}>{l.priority}</Badge>
-                </td>
-                <td className="whitespace-nowrap text-ink-muted">
-                  {l.nextFollowUp ? new Date(l.nextFollowUp).toLocaleDateString("en-PH") : "—"}
-                </td>
-                <td className="whitespace-nowrap">
+        <ListView<Lead>
+          listKey="leads"
+          rows={leads}
+          getRowId={(l) => l.id}
+          loading={loading}
+          hasActiveFilters={Boolean(hasFilters || error)}
+          emptyMessage="No leads yet — create your first lead."
+          emptyFilteredMessage="No leads found"
+          emptyAction={
+            <Button variant="primary" size="sm" onClick={() => setShowForm(true)}>
+              <Plus size={14} /> New Lead
+            </Button>
+          }
+          builtInViews={LEAD_BUILT_IN_VIEWS}
+          activeFilters={{ search, typeFilter, statusFilter }}
+          onApplyView={(view) => {
+            const f = view.filters || {};
+            setSearch(f.search || "");
+            setTypeFilter(f.typeFilter || "");
+            setStatusFilter(f.statusFilter || "");
+            setPage(1);
+          }}
+          bulkActions={leadBulkActions}
+          kanban={{
+            stages: (typeFilter ? stagesFor(typeFilter) : statuses.length > 0 ? statuses : stagesFor("PROJECT_BID")),
+            getStage: (l) => l.status,
+            onMoveStage: (l, nextStage) => handleStatusChange(l.id, nextStage),
+            renderCard: (l) => (
+              <div className="space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-semibold text-ink">
+                    {l.company ? (
+                      <Link href={`/companies/${l.company.id}`} className="text-brand hover:underline">
+                        {l.company.name}
+                      </Link>
+                    ) : (
+                      "Walk-in"
+                    )}
+                  </div>
+                  <Badge color={l.priority === "High" ? "red" : l.priority === "Low" ? "gray" : "blue"}>
+                    {l.priority}
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink-muted">
+                  <span>{TYPE_LABELS[l.type] || l.type}</span>
+                  <span className="font-medium text-ink">
+                    {l.estimatedValue ? `₱${Number(l.estimatedValue).toLocaleString()}` : "—"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[11px] text-ink-muted">
+                    {l.nextFollowUp ? `Follow-up ${new Date(l.nextFollowUp).toLocaleDateString("en-PH")}` : "No follow-up"}
+                  </span>
+                  <Button variant="ghost" size="sm" onClick={() => handleEdit(l)}>
+                    <Pencil size={11} /> Edit
+                  </Button>
+                </div>
+              </div>
+            ),
+          }}
+          columns={[
+            {
+              key: "dateAdded",
+              label: "Date",
+              sortable: true,
+              sortValue: (l) => new Date(l.dateAdded),
+              cellClassName: "whitespace-nowrap text-ink-muted",
+              render: (l) => new Date(l.dateAdded).toLocaleDateString("en-PH"),
+            },
+            {
+              key: "company",
+              label: "Company",
+              locked: true,
+              sortable: true,
+              sortValue: (l) => l.company?.name || "Walk-in",
+              cellClassName: "font-medium text-ink",
+              render: (l) =>
+                l.company ? (
+                  <Link href={`/companies/${l.company.id}`} className="text-brand hover:underline">
+                    {l.company.name}
+                  </Link>
+                ) : (
+                  "Walk-in"
+                ),
+            },
+            {
+              key: "type",
+              label: "Type",
+              sortable: true,
+              sortValue: (l) => TYPE_LABELS[l.type] || l.type,
+              render: (l) => <Badge color="blue">{TYPE_LABELS[l.type] || l.type}</Badge>,
+            },
+            {
+              key: "estimatedValue",
+              label: "Value",
+              sortable: true,
+              sortValue: (l) => (l.estimatedValue !== null && l.estimatedValue !== undefined ? Number(l.estimatedValue) : null),
+              cellClassName: "whitespace-nowrap text-ink",
+              render: (l) => (l.estimatedValue ? `₱${Number(l.estimatedValue).toLocaleString()}` : "—"),
+            },
+            {
+              key: "source",
+              label: "Source",
+              sortable: true,
+              sortValue: (l) => l.source || "",
+              cellClassName: "text-ink-muted",
+              render: (l) => l.source || "—",
+            },
+            {
+              key: "status",
+              label: "Status",
+              sortable: true,
+              sortValue: (l) => l.status,
+              render: (l) => (
+                <select
+                  aria-label="Lead status"
+                  value={l.status}
+                  onChange={(e) => handleStatusChange(l.id, e.target.value)}
+                  className="min-h-0 px-1.5 py-0.5 text-[11px]"
+                >
+                  {stagesFor(l.type, l.status).map((s) => <option key={s}>{s}</option>)}
+                </select>
+              ),
+            },
+            {
+              key: "priority",
+              label: "Priority",
+              sortable: true,
+              sortValue: (l) => l.priority,
+              render: (l) => (
+                <Badge color={l.priority === "High" ? "red" : l.priority === "Low" ? "gray" : "blue"}>
+                  {l.priority}
+                </Badge>
+              ),
+            },
+            {
+              key: "nextFollowUp",
+              label: "Next Follow-Up",
+              sortable: true,
+              sortValue: (l) => (l.nextFollowUp ? new Date(l.nextFollowUp) : null),
+              cellClassName: "whitespace-nowrap text-ink-muted",
+              render: (l) => (l.nextFollowUp ? new Date(l.nextFollowUp).toLocaleDateString("en-PH") : "—"),
+            },
+            {
+              key: "actions",
+              label: "Actions",
+              locked: true,
+              cellClassName: "whitespace-nowrap",
+              render: (l) => (
+                <>
                   <Button variant="ghost" size="sm" onClick={() => handleEdit(l)}>
                     <Pencil size={12} /> Edit
                   </Button>
@@ -372,12 +511,11 @@ export default function LeadsPage() {
                   >
                     <Trash2 size={12} /> Delete
                   </Button>
-                </td>
-              </tr>
-            ))}
-            {leads.length === 0 && <EmptyRow colSpan={9} message={loading ? "Loading…" : "No leads found"} />}
-          </Table>
-        )}
+                </>
+              ),
+            },
+          ]}
+        />
       </div>
 
       {total > 50 && <Pagination page={page} total={total} onPage={setPage} />}

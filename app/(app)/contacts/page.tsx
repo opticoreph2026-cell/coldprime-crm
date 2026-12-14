@@ -1,24 +1,27 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Contact, CompanyOption } from "@/lib/types";
+import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
+import { ListView } from "@/components/crm/list-view";
 import {
   Badge,
   Button,
   ConfirmDialog,
-  EmptyRow,
-  EmptyState,
   ErrorBanner,
   FormField,
   Modal,
   PageHeader,
   Pagination,
   SearchInput,
-  Table,
 } from "@/components/ui";
+
+const CONTACT_BUILT_IN_VIEWS: SavedListView[] = [
+  { id: "all", name: "All Contacts", filters: {} },
+];
 
 const emptyForm = {
   companyId: "",
@@ -179,6 +182,33 @@ export default function ContactsPage() {
     }
   };
 
+  const contactBulkActions = useMemo(
+    () => [
+      {
+        id: "export-csv",
+        label: "Export Selected CSV",
+        variant: "secondary" as const,
+        onClick: (selected: Contact[]) => {
+          exportRowsToCsv(
+            "contacts-selected",
+            ["Name", "Company", "Position", "Email", "Opted Out", "Mobile", "Landline"],
+            selected.map((c) => [
+              `${c.firstName} ${c.lastName || ""}`.trim(),
+              c.company.name,
+              c.position || "",
+              c.email || "",
+              c.emailOptOut ? "Yes" : "No",
+              c.mobile || "",
+              c.landline || "",
+            ])
+          );
+          toast.success(`Exported ${selected.length} selected contacts`);
+        },
+      },
+    ],
+    []
+  );
+
   return (
     <div className="page">
       <PageHeader
@@ -253,44 +283,93 @@ export default function ContactsPage() {
       </div>
 
       <div className="page-scroll">
-        {!loading && contacts.length === 0 && !search && !debouncedSearch && !error ? (
-          <EmptyState
-            message="No contacts yet — add your first contact."
-            action={
-              <Button variant="primary" size="sm" onClick={() => setShowForm(true)}>
-                <Plus size={14} /> Add Contact
-              </Button>
-            }
-          />
-        ) : (
-          <Table columns={["Name", "Company", "Position", "Email", "Mobile", "Landline", "Actions"]}>
-            {contacts.map((c) => (
-              <tr key={c.id} className="text-[12px]">
-                <td className="font-medium text-ink">
-                  {c.firstName} {c.lastName || ""}
-                </td>
-                <td>
-                  <Link href={`/companies/${c.company.id}`} className="text-brand hover:underline">
-                    {c.company.name}
-                  </Link>
-                </td>
-                <td className="text-ink-muted">{c.position || "—"}</td>
-                <td>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span>{c.email || "—"}</span>
-                    {c.emailOptOut && (
-                      <Badge
-                        color="red"
-                        title={`Opted out ${c.emailOptOutAt ? new Date(c.emailOptOutAt).toLocaleString() : ""}`}
-                      >
-                        OPTED OUT
-                      </Badge>
-                    )}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap text-ink-muted">{c.mobile || "—"}</td>
-                <td className="whitespace-nowrap text-ink-muted">{c.landline || "—"}</td>
-                <td className="whitespace-nowrap">
+        <ListView<Contact>
+          listKey="contacts"
+          rows={contacts}
+          getRowId={(c) => c.id}
+          loading={loading}
+          hasActiveFilters={Boolean(search || debouncedSearch || error)}
+          emptyMessage="No contacts yet — add your first contact."
+          emptyFilteredMessage="No contacts found"
+          emptyAction={
+            <Button variant="primary" size="sm" onClick={() => setShowForm(true)}>
+              <Plus size={14} /> Add Contact
+            </Button>
+          }
+          builtInViews={CONTACT_BUILT_IN_VIEWS}
+          activeFilters={{ search }}
+          onApplyView={(view) => {
+            setSearch(view.filters?.search || "");
+            setPage(1);
+          }}
+          bulkActions={contactBulkActions}
+          columns={[
+            {
+              key: "name",
+              label: "Name",
+              locked: true,
+              sortable: true,
+              sortValue: (c) => `${c.firstName} ${c.lastName || ""}`.trim(),
+              cellClassName: "font-medium text-ink",
+              render: (c) => `${c.firstName} ${c.lastName || ""}`,
+            },
+            {
+              key: "company",
+              label: "Company",
+              sortable: true,
+              sortValue: (c) => c.company.name,
+              render: (c) => (
+                <Link href={`/companies/${c.company.id}`} className="text-brand hover:underline">
+                  {c.company.name}
+                </Link>
+              ),
+            },
+            {
+              key: "position",
+              label: "Position",
+              sortable: true,
+              sortValue: (c) => c.position || "",
+              cellClassName: "text-ink-muted",
+              render: (c) => c.position || "—",
+            },
+            {
+              key: "email",
+              label: "Email",
+              sortable: true,
+              sortValue: (c) => c.email || "",
+              render: (c) => (
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{c.email || "—"}</span>
+                  {c.emailOptOut && (
+                    <Badge
+                      color="red"
+                      title={`Opted out ${c.emailOptOutAt ? new Date(c.emailOptOutAt).toLocaleString() : ""}`}
+                    >
+                      OPTED OUT
+                    </Badge>
+                  )}
+                </span>
+              ),
+            },
+            {
+              key: "mobile",
+              label: "Mobile",
+              cellClassName: "whitespace-nowrap text-ink-muted",
+              render: (c) => c.mobile || "—",
+            },
+            {
+              key: "landline",
+              label: "Landline",
+              cellClassName: "whitespace-nowrap text-ink-muted",
+              render: (c) => c.landline || "—",
+            },
+            {
+              key: "actions",
+              label: "Actions",
+              locked: true,
+              cellClassName: "whitespace-nowrap",
+              render: (c) => (
+                <>
                   <Button variant="ghost" size="sm" onClick={() => handleEdit(c)}>
                     <Pencil size={12} /> Edit
                   </Button>
@@ -311,12 +390,11 @@ export default function ContactsPage() {
                   >
                     <Trash2 size={12} /> Delete
                   </Button>
-                </td>
-              </tr>
-            ))}
-            {contacts.length === 0 && <EmptyRow colSpan={7} message={loading ? "Loading…" : "No contacts found"} />}
-          </Table>
-        )}
+                </>
+              ),
+            },
+          ]}
+        />
       </div>
 
       {total > 50 && <Pagination page={page} total={total} onPage={setPage} />}

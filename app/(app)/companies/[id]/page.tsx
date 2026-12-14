@@ -9,6 +9,7 @@ import { DOCUMENT_CATEGORIES, COMPANY_TYPE_LABELS } from "@/lib/enums";
 import type { Company, Document, EmailLog } from "@/lib/types";
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
 import { RecordPath } from "@/components/crm/record-path";
+import { ActivityFeed } from "@/components/crm/activity-feed";
 import {
   Badge,
   Button,
@@ -462,24 +463,11 @@ export default function CompanyDetailPage() {
         )}
 
         {activeTab === "activities" && (
-          company.activities.length === 0 ? (
-            <EmptyState message="No activities logged for this company yet." />
-          ) : (
-            <div className="rounded-md border border-line bg-white px-4">
-              {company.activities.map((a, idx) => (
-                <div key={a.id} className={`py-3 ${idx > 0 ? "border-t border-[#ecebea]" : ""}`}>
-                  <div className="flex items-center gap-2">
-                    <Badge color="blue">{a.type}</Badge>
-                    <span className="text-[12px] text-ink-muted">
-                      {new Date(a.date).toLocaleDateString("en-PH")}
-                      {a.performedBy ? ` · ${a.performedBy}` : ""}
-                    </span>
-                  </div>
-                  {a.description && <div className="mt-1 text-[13px] text-ink">{a.description}</div>}
-                </div>
-              ))}
-            </div>
-          )
+          <ActivityFeed
+            companyId={company.id}
+            activities={company.activities}
+            onCreated={load}
+          />
         )}
 
         {activeTab === "documents" && (

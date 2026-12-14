@@ -1,23 +1,30 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Project, CompanyOption } from "@/lib/types";
+import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
+import { ListView } from "@/components/crm/list-view";
 import {
+  Badge,
   Button,
   ConfirmDialog,
-  EmptyRow,
-  EmptyState,
   ErrorBanner,
   FormField,
   Modal,
   PageHeader,
   Pagination,
   SearchInput,
-  Table,
 } from "@/components/ui";
+
+const PROJECT_BUILT_IN_VIEWS: SavedListView[] = [
+  { id: "all", name: "All Projects", filters: {}, viewMode: "table" },
+  { id: "board", name: "Delivery Board", filters: {}, viewMode: "kanban" },
+  { id: "installation", name: "Installation", filters: { statusFilter: "Installation" } },
+  { id: "completed", name: "Completed", filters: { statusFilter: "Completed" } },
+];
 
 const STATUSES = ["Quotation", "Approved", "Installation", "Testing", "Commissioning", "Completed", "On Hold", "Cancelled"];
 const SUB_STATUSES = ["Not Started", "In Progress", "Completed", "Passed", "Failed", "Deficiencies"];
@@ -218,6 +225,33 @@ export default function ProjectsPage() {
 
   const hasFilters = Boolean(search || debouncedSearch || statusFilter);
 
+  const projectBulkActions = useMemo(
+    () => [
+      {
+        id: "export-csv",
+        label: "Export Selected CSV",
+        variant: "secondary" as const,
+        onClick: (selected: Project[]) => {
+          exportRowsToCsv(
+            "projects-selected",
+            ["Company", "Project", "Location", "Status", "Installation", "Testing", "Commissioning"],
+            selected.map((p) => [
+              p.company.name,
+              p.projectName,
+              p.projectLocation || "",
+              p.status,
+              p.installationStatus || "",
+              p.testingStatus || "",
+              p.commissioningStatus || "",
+            ])
+          );
+          toast.success(`Exported ${selected.length} selected projects`);
+        },
+      },
+    ],
+    []
+  );
+
   return (
     <div className="page">
       <PageHeader
@@ -322,40 +356,129 @@ export default function ProjectsPage() {
       </div>
 
       <div className="page-scroll">
-        {!loading && projects.length === 0 && !hasFilters && !error ? (
-          <EmptyState
-            message="No projects yet — create your first project."
-            action={
-              <Button variant="primary" size="sm" onClick={() => setShowForm(true)}>
-                <Plus size={14} /> New Project
-              </Button>
-            }
-          />
-        ) : (
-          <Table columns={["Company", "Project", "Location", "Status", "Installation", "Testing", "Commissioning", "Actions"]}>
-            {projects.map((p) => (
-              <tr key={p.id} className="text-[12px]">
-                <td className="font-medium text-ink">
+        <ListView<Project>
+          listKey="projects"
+          rows={projects}
+          getRowId={(p) => p.id}
+          loading={loading}
+          hasActiveFilters={Boolean(hasFilters || error)}
+          emptyMessage="No projects yet — create your first project."
+          emptyFilteredMessage="No projects found"
+          emptyAction={
+            <Button variant="primary" size="sm" onClick={() => setShowForm(true)}>
+              <Plus size={14} /> New Project
+            </Button>
+          }
+          builtInViews={PROJECT_BUILT_IN_VIEWS}
+          activeFilters={{ search, statusFilter }}
+          onApplyView={(view) => {
+            const f = view.filters || {};
+            setSearch(f.search || "");
+            setStatusFilter(f.statusFilter || "");
+            setPage(1);
+          }}
+          bulkActions={projectBulkActions}
+          kanban={{
+            stages: statuses,
+            getStage: (p) => p.status,
+            onMoveStage: (p, nextStage) => handleStatusChange(p.id, nextStage),
+            renderCard: (p) => (
+              <div className="space-y-1.5">
+                <div className="font-semibold text-ink">{p.projectName}</div>
+                <div className="text-[11px]">
                   <Link href={`/companies/${p.company.id}`} className="text-brand hover:underline">
                     {p.company.name}
                   </Link>
-                </td>
-                <td className="font-medium text-ink">{p.projectName}</td>
-                <td className="text-ink-muted">{p.projectLocation || "—"}</td>
-                <td>
-                  <select
-                    aria-label="Project status"
-                    value={p.status}
-                    onChange={(e) => handleStatusChange(p.id, e.target.value)}
-                    className="min-h-0 px-1.5 py-0.5 text-[11px]"
-                  >
-                    {statuses.map((s) => <option key={s}>{s}</option>)}
-                  </select>
-                </td>
-                <td className="text-ink-muted">{p.installationStatus || "—"}</td>
-                <td className="text-ink-muted">{p.testingStatus || "—"}</td>
-                <td className="text-ink-muted">{p.commissioningStatus || "—"}</td>
-                <td className="whitespace-nowrap">
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink-muted">
+                  <span>{p.projectLocation || "No location"}</span>
+                  {p.installationStatus && <Badge color="blue">{p.installationStatus}</Badge>}
+                </div>
+                <div className="flex justify-end pt-1">
+                  <Button variant="ghost" size="sm" onClick={() => handleEdit(p)}>
+                    <Pencil size={11} /> Edit
+                  </Button>
+                </div>
+              </div>
+            ),
+          }}
+          columns={[
+            {
+              key: "company",
+              label: "Company",
+              sortable: true,
+              sortValue: (p) => p.company.name,
+              cellClassName: "font-medium text-ink",
+              render: (p) => (
+                <Link href={`/companies/${p.company.id}`} className="text-brand hover:underline">
+                  {p.company.name}
+                </Link>
+              ),
+            },
+            {
+              key: "projectName",
+              label: "Project",
+              locked: true,
+              sortable: true,
+              sortValue: (p) => p.projectName,
+              cellClassName: "font-medium text-ink",
+              render: (p) => p.projectName,
+            },
+            {
+              key: "projectLocation",
+              label: "Location",
+              sortable: true,
+              sortValue: (p) => p.projectLocation || "",
+              cellClassName: "text-ink-muted",
+              render: (p) => p.projectLocation || "—",
+            },
+            {
+              key: "status",
+              label: "Status",
+              sortable: true,
+              sortValue: (p) => p.status,
+              render: (p) => (
+                <select
+                  aria-label="Project status"
+                  value={p.status}
+                  onChange={(e) => handleStatusChange(p.id, e.target.value)}
+                  className="min-h-0 px-1.5 py-0.5 text-[11px]"
+                >
+                  {statuses.map((s) => <option key={s}>{s}</option>)}
+                </select>
+              ),
+            },
+            {
+              key: "installationStatus",
+              label: "Installation",
+              sortable: true,
+              sortValue: (p) => p.installationStatus || "",
+              cellClassName: "text-ink-muted",
+              render: (p) => p.installationStatus || "—",
+            },
+            {
+              key: "testingStatus",
+              label: "Testing",
+              sortable: true,
+              sortValue: (p) => p.testingStatus || "",
+              cellClassName: "text-ink-muted",
+              render: (p) => p.testingStatus || "—",
+            },
+            {
+              key: "commissioningStatus",
+              label: "Commissioning",
+              sortable: true,
+              sortValue: (p) => p.commissioningStatus || "",
+              cellClassName: "text-ink-muted",
+              render: (p) => p.commissioningStatus || "—",
+            },
+            {
+              key: "actions",
+              label: "Actions",
+              locked: true,
+              cellClassName: "whitespace-nowrap",
+              render: (p) => (
+                <>
                   <Button variant="ghost" size="sm" onClick={() => handleEdit(p)}>
                     <Pencil size={12} /> Edit
                   </Button>
@@ -367,12 +490,11 @@ export default function ProjectsPage() {
                   >
                     <Trash2 size={12} /> Delete
                   </Button>
-                </td>
-              </tr>
-            ))}
-            {projects.length === 0 && <EmptyRow colSpan={8} message={loading ? "Loading…" : "No projects found"} />}
-          </Table>
-        )}
+                </>
+              ),
+            },
+          ]}
+        />
       </div>
 
       {total > 50 && <Pagination page={page} total={total} onPage={setPage} />}

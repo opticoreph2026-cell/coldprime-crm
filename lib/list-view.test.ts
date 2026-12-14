@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mergeSavedViews, resolveVisibleColumnKeys, sortRowsBy } from "./list-view";
+import {
+  buildCsvContent,
+  groupRowsByStage,
+  mergeSavedViews,
+  resolveVisibleColumnKeys,
+  sortRowsBy,
+} from "./list-view";
 
 describe("ListView helpers", () => {
   it("sorts strings numerically and pushes nullish values last", () => {
@@ -26,12 +32,38 @@ describe("ListView helpers", () => {
       [{ id: "all", name: "All" }],
       [
         { id: "all", name: "Spoofed" },
-        { id: "cebu_vrf", name: "Cebu VRF" },
+        { id: "cebu_vrf", name: "Cebu VRF", viewMode: "kanban" },
       ]
     );
     expect(merged).toEqual([
       { id: "all", name: "All", isBuiltIn: true },
-      { id: "cebu_vrf", name: "Cebu VRF", isBuiltIn: false },
+      { id: "cebu_vrf", name: "Cebu VRF", viewMode: "kanban", isBuiltIn: false },
     ]);
+  });
+
+  it("groups rows by stage and preserves extra unknown stages", () => {
+    const grouped = groupRowsByStage(
+      [
+        { id: "1", status: "New" },
+        { id: "2", status: "Won" },
+        { id: "3", status: "LegacyStage" },
+      ],
+      ["New", "Quotation Sent", "Won"],
+      (r) => r.status
+    );
+    expect(grouped.map((g) => [g.stage, g.items.length])).toEqual([
+      ["New", 1],
+      ["Quotation Sent", 0],
+      ["Won", 1],
+      ["LegacyStage", 1],
+    ]);
+  });
+
+  it("formats RFC-4180 CSV with quoted commas and escaped quotes", () => {
+    const csv = buildCsvContent(
+      ["Company", "Notes"],
+      [['Coldprime, Inc.', 'Line "A"']]
+    );
+    expect(csv).toBe('Company,Notes\n"Coldprime, Inc.","Line ""A"""');
   });
 });

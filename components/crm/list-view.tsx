@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Eye, Plus, RotateCcw, Save, X } from "lucide-react";
-import { Button, EmptyRow, EmptyState, FormField, Modal } from "@/components/ui";
+import { ArrowDown, ArrowUp, ClipboardList, Eye, FolderKanban, Plus, RotateCcw, Save, X } from "lucide-react";
+import { Badge, Button, EmptyRow, EmptyState, FormField, Modal } from "@/components/ui";
 import {
+  groupRowsByStage,
   mergeSavedViews,
   readColumnPreferences,
   readCustomViews,
@@ -11,6 +12,7 @@ import {
   sortRowsBy,
   writeColumnPreferences,
   writeCustomViews,
+  type ListViewMode,
   type SavedListView,
   type SortDirection,
 } from "@/lib/list-view";
@@ -33,6 +35,13 @@ export interface ListViewBulkAction<T> {
   onClick: (selectedRows: T[]) => void;
 }
 
+export interface ListViewKanbanConfig<T> {
+  stages: string[];
+  getStage: (row: T) => string;
+  renderCard: (row: T) => React.ReactNode;
+  onMoveStage?: (row: T, nextStage: string) => void | Promise<void>;
+}
+
 export function ListView<T>({
   listKey,
   rows,
@@ -42,6 +51,7 @@ export function ListView<T>({
   activeFilters = {},
   onApplyView,
   bulkActions = [],
+  kanban,
   loading = false,
   hasActiveFilters = false,
   emptyMessage = "No records yet.",
@@ -56,6 +66,7 @@ export function ListView<T>({
   activeFilters?: Record<string, string>;
   onApplyView?: (view: SavedListView) => void;
   bulkActions?: ListViewBulkAction<T>[];
+  kanban?: ListViewKanbanConfig<T>;
   loading?: boolean;
   hasActiveFilters?: boolean;
   emptyMessage?: string;
@@ -76,9 +87,12 @@ export function ListView<T>({
   const [visibleKeys, setVisibleKeys] = useState<string[]>(defaultVisible);
   const [customViews, setCustomViews] = useState<SavedListView[]>([]);
   const [activeViewId, setActiveViewId] = useState<string>(builtInViews[0]?.id ?? "");
+  const [viewMode, setViewMode] = useState<ListViewMode>("table");
   const [sortBy, setSortBy] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<SortDirection>("asc");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropStage, setDropStage] = useState<string | null>(null);
   const [showColumnMenu, setShowColumnMenu] = useState(false);
   const [showSaveViewModal, setShowSaveViewModal] = useState(false);
   const [newViewName, setNewViewName] = useState("");
@@ -93,7 +107,6 @@ export function ListView<T>({
     setCustomViews(readCustomViews(listKey));
   }, [listKey, allKeys, lockedKeys, defaultVisible]);
 
-  // Drop selections that are no longer on the visible page.
   useEffect(() => {
     const rowIds = new Set(rows.map(getRowId));
     setSelectedIds((prev) => {
@@ -122,6 +135,11 @@ export function ListView<T>({
     if (!col || !col.sortable) return rows;
     return sortRowsBy(rows, sortBy, sortDir, (row) => (col.sortValue ? col.sortValue(row) : ""));
   }, [rows, columns, sortBy, sortDir]);
+
+  const kanbanBuckets = useMemo(() => {
+    if (!kanban || viewMode !== "kanban") return [];
+    return groupRowsByStage(sortedRows, kanban.stages, kanban.getStage);
+  }, [kanban, viewMode, sortedRows]);
 
   const toggleSort = (key: string) => {
     if (sortBy === key) {
@@ -152,6 +170,9 @@ export function ListView<T>({
     setActiveViewId(view.id);
     if (view.sortBy !== undefined) setSortBy(view.sortBy);
     if (view.sortDir) setSortDir(view.sortDir);
+    if (view.viewMode && (view.viewMode === "table" || kanban)) {
+      setViewMode(view.viewMode);
+    }
     if (view.visibleColumns && view.visibleColumns.length > 0) {
       const nextCols = resolveVisibleColumnKeys(allKeys, lockedKeys, view.visibleColumns);
       setVisibleKeys(nextCols);
@@ -172,6 +193,7 @@ export function ListView<T>({
       sortBy,
       sortDir,
       visibleColumns: visibleKeys,
+      viewMode,
     };
     const next = [...customViews, newView];
     setCustomViews(next);
@@ -217,7 +239,7 @@ export function ListView<T>({
 
   return (
     <div className="flex flex-col gap-2.5">
-      {/* Saved views + Column picker bar */}
+      {/* Saved views + View mode / Column picker bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5" role="region" aria-label="Saved list views">
           {savedViews.map((view) => {
@@ -263,70 +285,99 @@ export function ListView<T>({
           </Button>
         </div>
 
-        <div className="relative">
-          <Button
-            variant="secondary"
-            size="sm"
-            aria-expanded={showColumnMenu}
-            aria-haspopup="dialog"
-            onClick={() => setShowColumnMenu((prev) => !prev)}
-          >
-            <Eye size={13} /> Columns ({visibleColumns.length}/{columns.length})
-          </Button>
-          {showColumnMenu && (
-            <>
-              <div
-                className="fixed inset-0 z-20"
-                aria-hidden="true"
-                onMouseDown={() => setShowColumnMenu(false)}
-              />
-              <div
-                role="dialog"
-                aria-label="Visible columns"
-                className="absolute right-0 top-[calc(100%+6px)] z-30 w-56 rounded-md border border-line bg-white p-2 shadow-[0_4px_16px_rgba(0,0,0,0.16)]"
+        <div className="flex items-center gap-1.5">
+          {kanban && (
+            <div className="inline-flex rounded border border-line bg-white p-0.5" role="group" aria-label="View mode">
+              <button
+                type="button"
+                aria-pressed={viewMode === "table"}
+                onClick={() => setViewMode("table")}
+                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
+                  viewMode === "table" ? "bg-brand-light text-brand-dark" : "text-ink-muted hover:text-ink"
+                }`}
               >
-                <div className="mb-1.5 flex items-center justify-between border-b border-line pb-1.5">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                    Visible Columns
-                  </span>
-                  <button
-                    type="button"
-                    onClick={resetColumns}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline"
+                <ClipboardList size={12} /> Table
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "kanban"}
+                onClick={() => setViewMode("kanban")}
+                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
+                  viewMode === "kanban" ? "bg-brand-light text-brand-dark" : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                <FolderKanban size={12} /> Kanban
+              </button>
+            </div>
+          )}
+
+          {viewMode === "table" && (
+            <div className="relative">
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-expanded={showColumnMenu}
+                aria-haspopup="dialog"
+                onClick={() => setShowColumnMenu((prev) => !prev)}
+              >
+                <Eye size={13} /> Columns ({visibleColumns.length}/{columns.length})
+              </Button>
+              {showColumnMenu && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    aria-hidden="true"
+                    onMouseDown={() => setShowColumnMenu(false)}
+                  />
+                  <div
+                    role="dialog"
+                    aria-label="Visible columns"
+                    className="absolute right-0 top-[calc(100%+6px)] z-30 w-56 rounded-md border border-line bg-white p-2 shadow-[0_4px_16px_rgba(0,0,0,0.16)]"
                   >
-                    <RotateCcw size={11} /> Reset
-                  </button>
-                </div>
-                <div className="max-h-64 space-y-1 overflow-y-auto">
-                  {columns.map((col) => {
-                    const checked = col.locked || visibleKeys.includes(col.key);
-                    return (
-                      <label
-                        key={col.key}
-                        className={`flex items-center gap-2 rounded px-1.5 py-1 text-[12px] ${
-                          col.locked ? "text-ink-muted" : "cursor-pointer text-ink hover:bg-shell"
-                        }`}
+                    <div className="mb-1.5 flex items-center justify-between border-b border-line pb-1.5">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                        Visible Columns
+                      </span>
+                      <button
+                        type="button"
+                        onClick={resetColumns}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline"
                       >
-                        <input
-                          type="checkbox"
-                          className="h-3.5 w-3.5 min-h-0"
-                          checked={checked}
-                          disabled={col.locked}
-                          onChange={() => toggleColumn(col.key)}
-                        />
-                        <span className="truncate">{col.label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
+                        <RotateCcw size={11} /> Reset
+                      </button>
+                    </div>
+                    <div className="max-h-64 space-y-1 overflow-y-auto">
+                      {columns.map((col) => {
+                        const checked = col.locked || visibleKeys.includes(col.key);
+                        return (
+                          <label
+                            key={col.key}
+                            className={`flex items-center gap-2 rounded px-1.5 py-1 text-[12px] ${
+                              col.locked ? "text-ink-muted" : "cursor-pointer text-ink hover:bg-shell"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              className="h-3.5 w-3.5 min-h-0"
+                              checked={checked}
+                              disabled={col.locked}
+                              onChange={() => toggleColumn(col.key)}
+                            />
+                            <span className="truncate">{col.label}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>
 
       {/* Mass-selection toolbar */}
-      {bulkActions.length > 0 && selectedRows.length > 0 && (
+      {viewMode === "table" && bulkActions.length > 0 && selectedRows.length > 0 && (
         <div
           role="region"
           aria-label="Selected rows actions"
@@ -357,9 +408,89 @@ export function ListView<T>({
         </div>
       )}
 
-      {/* Table body */}
+      {/* Body */}
       {!loading && sortedRows.length === 0 && !hasActiveFilters ? (
         <EmptyState message={emptyMessage} action={emptyAction} />
+      ) : viewMode === "kanban" && kanban ? (
+        <div className="flex gap-3 overflow-x-auto pb-2" role="region" aria-label="Kanban board">
+          {kanbanBuckets.map(({ stage, items }) => {
+            const isOver = dropStage === stage;
+            return (
+              <section
+                key={stage}
+                aria-label={`${stage} stage`}
+                onDragOver={(e) => {
+                  if (!kanban.onMoveStage) return;
+                  e.preventDefault();
+                  if (dropStage !== stage) setDropStage(stage);
+                }}
+                onDragLeave={() => {
+                  if (dropStage === stage) setDropStage(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDropStage(null);
+                  const movedId = draggingId;
+                  setDraggingId(null);
+                  if (!movedId || !kanban.onMoveStage) return;
+                  const targetRow = sortedRows.find((r) => getRowId(r) === movedId);
+                  if (targetRow && kanban.getStage(targetRow) !== stage) {
+                    kanban.onMoveStage(targetRow, stage);
+                  }
+                }}
+                className={`flex min-h-[260px] w-72 shrink-0 flex-col rounded-md border p-2.5 transition-colors ${
+                  isOver ? "border-brand bg-brand-light/40" : "border-line bg-[#fafaf9]"
+                }`}
+              >
+                <div className="mb-2 flex items-center justify-between border-b border-line pb-1.5">
+                  <span className="truncate text-[12px] font-semibold text-ink">{stage}</span>
+                  <Badge color="gray">{items.length}</Badge>
+                </div>
+                <div className="flex flex-1 flex-col gap-2">
+                  {items.map((row) => {
+                    const id = getRowId(row);
+                    return (
+                      <div
+                        key={id}
+                        draggable={Boolean(kanban.onMoveStage)}
+                        onDragStart={() => setDraggingId(id)}
+                        onDragEnd={() => {
+                          setDraggingId(null);
+                          setDropStage(null);
+                        }}
+                        className="rounded border border-line bg-white p-2.5 text-[12px] shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                      >
+                        {kanban.renderCard(row)}
+                        {kanban.onMoveStage && (
+                          <div className="mt-2 border-t border-[#ecebea] pt-2">
+                            <label className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                              <span>Stage</span>
+                              <select
+                                aria-label={`Move stage for ${id}`}
+                                value={kanban.getStage(row)}
+                                onChange={(e) => kanban.onMoveStage?.(row, e.target.value)}
+                                className="min-h-0 max-w-[160px] px-1.5 py-0.5 text-[11px]"
+                              >
+                                {kanban.stages.map((s) => (
+                                  <option key={s} value={s}>{s}</option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {items.length === 0 && (
+                    <div className="flex flex-1 items-center justify-center rounded border border-dashed border-line p-3 text-[11px] text-ink-muted">
+                      Empty stage
+                    </div>
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
       ) : (
         <table>
           <thead>
@@ -455,7 +586,7 @@ export function ListView<T>({
             />
           </FormField>
           <p className="mb-4 text-[12px] text-ink-muted">
-            Saves your current filters, sort order, and visible column layout in this browser.
+            Saves your current filters, view mode, sort order, and visible column layout in this browser.
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" type="button" onClick={() => setShowSaveViewModal(false)}>

@@ -1,9 +1,10 @@
 /**
- * Pure state, sorting, column-visibility, and saved-view persistence helpers
- * for Phase 1b ListView.
+ * Pure state, sorting, grouping, CSV export, column-visibility, and saved-view
+ * persistence helpers for Phase 1b ListView.
  */
 
 export type SortDirection = "asc" | "desc";
+export type ListViewMode = "table" | "kanban";
 
 export interface SavedListView {
   id: string;
@@ -13,6 +14,7 @@ export interface SavedListView {
   sortBy?: string | null;
   sortDir?: SortDirection;
   visibleColumns?: string[];
+  viewMode?: ListViewMode;
 }
 
 const STORAGE_PREFIX = "cp_list_views_v1:";
@@ -71,6 +73,54 @@ export function mergeSavedViews(
     ...builtIn.map((v) => ({ ...v, isBuiltIn: true })),
     ...custom.filter((v) => !builtInIds.has(v.id)).map((v) => ({ ...v, isBuiltIn: false })),
   ];
+}
+
+export function groupRowsByStage<T>(
+  rows: readonly T[],
+  stages: readonly string[],
+  getStage: (row: T) => string
+): { stage: string; items: T[] }[] {
+  const buckets = new Map<string, T[]>();
+  for (const stage of stages) {
+    buckets.set(stage, []);
+  }
+  for (const row of rows) {
+    const stage = getStage(row) || "Other";
+    const existing = buckets.get(stage);
+    if (existing) {
+      existing.push(row);
+    } else {
+      buckets.set(stage, [row]);
+    }
+  }
+  return Array.from(buckets.entries()).map(([stage, items]) => ({ stage, items }));
+}
+
+export function csvEscape(val: unknown): string {
+  const s = val === null || val === undefined ? "" : String(val);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function buildCsvContent(headers: readonly string[], rows: readonly (readonly unknown[])[]): string {
+  return [
+    headers.map(csvEscape).join(","),
+    ...rows.map((cells) => cells.map(csvEscape).join(",")),
+  ].join("\n");
+}
+
+export function exportRowsToCsv(
+  filenamePrefix: string,
+  headers: readonly string[],
+  rows: readonly (readonly unknown[])[]
+): void {
+  const csv = buildCsvContent(headers, rows);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${filenamePrefix}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export function readCustomViews(listKey: string): SavedListView[] {

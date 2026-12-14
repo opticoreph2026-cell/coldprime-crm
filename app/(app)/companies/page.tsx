@@ -6,7 +6,7 @@ import { Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { COMPANY_TYPES, COMPANY_TYPE_LABELS } from "@/lib/enums";
 import type { Company } from "@/lib/types";
-import type { SavedListView } from "@/lib/list-view";
+import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
 import { ListView } from "@/components/crm/list-view";
 import {
   Badge,
@@ -51,11 +51,6 @@ const COMPANY_BUILT_IN_VIEWS: SavedListView[] = [
   { id: "replied", name: "Outreach Replied", filters: { outreachFilter: "REPLIED" } },
   { id: "not_emailed", name: "Not Emailed", filters: { outreachFilter: "NONE" } },
 ];
-
-function csvEscape(val: unknown): string {
-  const s = val === null || val === undefined ? "" : String(val);
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
 
 function phoneLabel(c: Company): string {
   const phones = [c.mobile1, c.mobile2, c.mobile3].filter(Boolean);
@@ -301,33 +296,23 @@ export default function CompaniesPage() {
         variant: "secondary" as const,
         onClick: (selected: Company[]) => {
           const headers = ["Name", "Type", "Industry", "Email", "Mobile", "Landline", "Status", "Accreditation", "Outreach", "Contacts", "Projects"];
-          const lines = [
-            headers.join(","),
-            ...selected.map((c) =>
-              [
-                c.name,
-                TYPE_LABELS[c.type] || c.type,
-                c.industry,
-                c.email || "",
-                phoneLabel(c),
-                landlineLabel(c),
-                c.status,
-                c.accreditationStatus || "NOT_STARTED",
-                c.outreachStatus || "NONE",
-                c.contacts.length,
-                c.projects.length,
-              ]
-                .map(csvEscape)
-                .join(",")
-            ),
-          ];
-          const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = `companies-selected-${new Date().toISOString().slice(0, 10)}.csv`;
-          a.click();
-          URL.revokeObjectURL(url);
+          exportRowsToCsv(
+            "companies-selected",
+            headers,
+            selected.map((c) => [
+              c.name,
+              TYPE_LABELS[c.type] || c.type,
+              c.industry,
+              c.email || "",
+              phoneLabel(c),
+              landlineLabel(c),
+              c.status,
+              c.accreditationStatus || "NOT_STARTED",
+              c.outreachStatus || "NONE",
+              c.contacts.length,
+              c.projects.length,
+            ])
+          );
           toast.success(`Exported ${selected.length} selected companies`);
         },
       },

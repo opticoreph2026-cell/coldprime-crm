@@ -1,24 +1,30 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import type { Product } from "@/lib/types";
 import { priceValidity } from "@/lib/dates";
+import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
+import { ListView } from "@/components/crm/list-view";
 import {
   Badge,
   Button,
   ConfirmDialog,
-  EmptyRow,
-  EmptyState,
   ErrorBanner,
   FormField,
   Modal,
   PageHeader,
   Pagination,
   SearchInput,
-  Table,
 } from "@/components/ui";
+
+const PRODUCT_BUILT_IN_VIEWS: SavedListView[] = [
+  { id: "all", name: "All Products", filters: {} },
+  { id: "hvac", name: "HVAC Equipment", filters: { category: "HVAC Equipment" } },
+  { id: "iaq", name: "IAQ Equipment", filters: { category: "IAQ Equipment" } },
+  { id: "services", name: "Services", filters: { category: "Services" } },
+];
 
 const emptyForm = {
   name: "",
@@ -208,6 +214,36 @@ export default function ProductsPage() {
 
   const hasFilters = Boolean(search || debouncedSearch || category);
 
+  const productBulkActions = useMemo(
+    () => [
+      {
+        id: "export-csv",
+        label: "Export Selected CSV",
+        variant: "secondary" as const,
+        onClick: (selected: Product[]) => {
+          exportRowsToCsv(
+            "products-selected",
+            ["Name", "Category", "Brand", "Model", "Unit", "Sell Price", "Currency", "Lead Time Days", "Valid Until", "Status"],
+            selected.map((p) => [
+              p.name,
+              p.category || "",
+              p.brand || "",
+              p.model || "",
+              p.unit || "",
+              p.sellPrice ?? "",
+              p.currency,
+              p.leadTimeDays ?? "",
+              p.priceValidUntil ? new Date(p.priceValidUntil).toISOString().slice(0, 10) : "",
+              p.isActive ? "Active" : "Inactive",
+            ])
+          );
+          toast.success(`Exported ${selected.length} selected products`);
+        },
+      },
+    ],
+    []
+  );
+
   return (
     <div className="page">
       <PageHeader
@@ -241,34 +277,97 @@ export default function ProductsPage() {
       </div>
 
       <div className="page-scroll">
-        {!loading && products.length === 0 && !hasFilters && !error ? (
-          <EmptyState
-            message="No products yet — create the first item or import a price list."
-            action={
-              <Button variant="primary" size="sm" onClick={() => openForm()}>
-                <Plus size={14} /> Add Product
-              </Button>
-            }
-          />
-        ) : (
-          <Table columns={["Product", "Category", "Brand / Model", "Unit", "Sell Price", "Lead Time", "Valid Until", "Status", "Actions"]}>
-            {products.map((p) => (
-              <tr key={p.id} className="text-[12px]">
-                <td className="font-semibold text-ink">{p.name}</td>
-                <td className="text-ink-muted">{p.category || "—"}</td>
-                <td className="whitespace-nowrap text-ink-muted">
-                  {[p.brand, p.model].filter(Boolean).join(" / ") || "—"}
-                </td>
-                <td className="text-ink-muted">{p.unit || "—"}</td>
-                <td className="whitespace-nowrap font-medium text-ink">
-                  {p.sellPrice !== null && p.sellPrice !== undefined ? `${p.sellPrice} ${p.currency}` : "—"}
-                </td>
-                <td className="whitespace-nowrap text-ink-muted">
-                  {p.leadTimeDays !== null && p.leadTimeDays !== undefined ? `${p.leadTimeDays} days` : "—"}
-                </td>
-                <td><ValidityBadge value={p.priceValidUntil} /></td>
-                <td><Badge color={p.isActive ? "green" : "gray"}>{p.isActive ? "Active" : "Inactive"}</Badge></td>
-                <td className="whitespace-nowrap">
+        <ListView<Product>
+          listKey="products"
+          rows={products}
+          getRowId={(p) => p.id}
+          loading={loading}
+          hasActiveFilters={Boolean(hasFilters || error)}
+          emptyMessage="No products yet — create the first item or import a price list."
+          emptyFilteredMessage="No products found"
+          emptyAction={
+            <Button variant="primary" size="sm" onClick={() => openForm()}>
+              <Plus size={14} /> Add Product
+            </Button>
+          }
+          builtInViews={PRODUCT_BUILT_IN_VIEWS}
+          activeFilters={{ search, category }}
+          onApplyView={(view) => {
+            const f = view.filters || {};
+            setSearch(f.search || "");
+            setCategory(f.category || "");
+            setPage(1);
+          }}
+          bulkActions={productBulkActions}
+          columns={[
+            {
+              key: "name",
+              label: "Product",
+              locked: true,
+              sortable: true,
+              sortValue: (p) => p.name,
+              cellClassName: "font-semibold text-ink",
+              render: (p) => p.name,
+            },
+            {
+              key: "category",
+              label: "Category",
+              sortable: true,
+              sortValue: (p) => p.category || "",
+              cellClassName: "text-ink-muted",
+              render: (p) => p.category || "—",
+            },
+            {
+              key: "brandModel",
+              label: "Brand / Model",
+              sortable: true,
+              sortValue: (p) => [p.brand, p.model].filter(Boolean).join(" / "),
+              cellClassName: "whitespace-nowrap text-ink-muted",
+              render: (p) => [p.brand, p.model].filter(Boolean).join(" / ") || "—",
+            },
+            {
+              key: "unit",
+              label: "Unit",
+              cellClassName: "text-ink-muted",
+              render: (p) => p.unit || "—",
+            },
+            {
+              key: "sellPrice",
+              label: "Sell Price",
+              sortable: true,
+              sortValue: (p) => (p.sellPrice !== null && p.sellPrice !== undefined ? Number(p.sellPrice) : null),
+              cellClassName: "whitespace-nowrap font-medium text-ink",
+              render: (p) => (p.sellPrice !== null && p.sellPrice !== undefined ? `${p.sellPrice} ${p.currency}` : "—"),
+            },
+            {
+              key: "leadTimeDays",
+              label: "Lead Time",
+              sortable: true,
+              sortValue: (p) => p.leadTimeDays ?? null,
+              cellClassName: "whitespace-nowrap text-ink-muted",
+              render: (p) => (p.leadTimeDays !== null && p.leadTimeDays !== undefined ? `${p.leadTimeDays} days` : "—"),
+            },
+            {
+              key: "priceValidUntil",
+              label: "Valid Until",
+              sortable: true,
+              sortValue: (p) => (p.priceValidUntil ? new Date(p.priceValidUntil) : null),
+              render: (p) => <ValidityBadge value={p.priceValidUntil} />,
+            },
+            {
+              key: "isActive",
+              label: "Status",
+              sortable: true,
+              sortValue: (p) => (p.isActive ? "Active" : "Inactive"),
+              render: (p) => <Badge color={p.isActive ? "green" : "gray"}>{p.isActive ? "Active" : "Inactive"}</Badge>,
+            },
+            {
+              key: "actions",
+              label: "Actions",
+              locked: true,
+              cellClassName: "whitespace-nowrap",
+              render: (p) => (
+                <>
                   <Button variant="ghost" size="sm" onClick={() => openForm(p)}>
                     <Pencil size={12} /> Edit
                   </Button>
@@ -280,12 +379,11 @@ export default function ProductsPage() {
                   >
                     <Trash2 size={12} /> Delete
                   </Button>
-                </td>
-              </tr>
-            ))}
-            {products.length === 0 && <EmptyRow colSpan={9} message={loading ? "Loading…" : "No products found"} />}
-          </Table>
-        )}
+                </>
+              ),
+            },
+          ]}
+        />
       </div>
 
       {total > 50 && <Pagination page={page} total={total} onPage={setPage} />}

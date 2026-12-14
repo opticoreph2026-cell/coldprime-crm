@@ -1,10 +1,18 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Vendor } from "@/lib/types";
-import { PageHeader, ErrorBanner, EmptyState, Pagination, SearchInput, Modal, ConfirmDialog, Button } from "@/components/ui";
+import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
+import { ListView } from "@/components/crm/list-view";
+import { Badge, PageHeader, ErrorBanner, Pagination, SearchInput, Modal, ConfirmDialog, Button } from "@/components/ui";
+
+const VENDOR_BUILT_IN_VIEWS: SavedListView[] = [
+  { id: "all", name: "All Vendors", filters: {} },
+  { id: "hvac", name: "HVAC Suppliers", filters: { category: "HVAC" } },
+];
 
 export default function VendorsPage() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -86,6 +94,31 @@ export default function VendorsPage() {
       setError("Failed to delete");
     }
   };
+
+  const vendorBulkActions = useMemo(
+    () => [
+      {
+        id: "export-csv",
+        label: "Export Selected CSV",
+        variant: "secondary" as const,
+        onClick: (selected: Vendor[]) => {
+          exportRowsToCsv(
+            "vendors-selected",
+            ["Vendor", "Category", "Status", "Contacts", "Materials"],
+            selected.map((v) => [
+              v.name,
+              v.category || "",
+              v.status,
+              v.contacts.length,
+              v.materials.length,
+            ])
+          );
+          toast.success(`Exported ${selected.length} selected vendors`);
+        },
+      },
+    ],
+    []
+  );
 
   return (
     <div className="page">
@@ -197,30 +230,107 @@ export default function VendorsPage() {
               </div>
             );
           })()
-        ) : !loading && vendors.length === 0 && !search && !debouncedSearch && !category && !error ? (
-          <EmptyState message="No vendors yet — use + Add Vendor to create the first one." />
         ) : (
-          <div className="bg-white border border-line rounded">
-            {vendors.length === 0 ? (
-              <div className="text-center text-ink-muted p-4">{loading ? "Loading…" : "No vendors found"}</div>
-            ) : (
-              vendors.map((v) => (
-                <div key={v.id} className="border-b border-[#ecebea] px-3 py-2 flex justify-between items-center">
-                  <div>
-                    <div className="font-medium text-ink">{v.name}</div>
-                    <div className="text-[11px] text-ink-muted">
-                      {v.category} • {v.contacts.length} contacts • {v.materials.length} materials
-                    </div>
-                  </div>
-                  <div className="flex gap-1">
-                    <Link href={`/vendors/${v.id}`} className="px-2 py-1 text-[11px] text-brand hover:text-brand-dark no-underline border border-brand-light rounded">View</Link>
-                    <Button variant="ghost" size="sm" onClick={() => { setEditingId(v.id); setForm({ name: v.name, category: v.category || "", status: v.status }); setShowForm(true); }}>Edit</Button>
-                    <Button variant="ghost" size="sm" onClick={() => setDeleteTarget({ id: v.id, name: v.name })}>Delete</Button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
+          <ListView<Vendor>
+            listKey="vendors"
+            rows={vendors}
+            getRowId={(v) => v.id}
+            loading={loading}
+            hasActiveFilters={Boolean(search || debouncedSearch || category || error)}
+            emptyMessage="No vendors yet — add your first supplier."
+            emptyFilteredMessage="No vendors found"
+            emptyAction={
+              <Button variant="primary" size="sm" onClick={() => { setShowForm(true); setEditingId(null); setForm({ name: "", category: "", status: "Active" }); }}>
+                <Plus size={14} /> Add Vendor
+              </Button>
+            }
+            builtInViews={VENDOR_BUILT_IN_VIEWS}
+            activeFilters={{ search, category }}
+            onApplyView={(view) => {
+              const f = view.filters || {};
+              setSearch(f.search || "");
+              setCategory(f.category || "");
+              setPage(1);
+            }}
+            bulkActions={vendorBulkActions}
+            columns={[
+              {
+                key: "name",
+                label: "Vendor",
+                locked: true,
+                sortable: true,
+                sortValue: (v) => v.name,
+                cellClassName: "font-medium text-ink",
+                render: (v) => (
+                  <Link href={`/vendors/${v.id}`} className="text-brand hover:underline">
+                    {v.name}
+                  </Link>
+                ),
+              },
+              {
+                key: "category",
+                label: "Category",
+                sortable: true,
+                sortValue: (v) => v.category || "",
+                cellClassName: "text-ink-muted",
+                render: (v) => v.category || "—",
+              },
+              {
+                key: "status",
+                label: "Status",
+                sortable: true,
+                sortValue: (v) => v.status,
+                render: (v) => (
+                  <Badge color={v.status === "Active" ? "green" : v.status === "Pending" ? "yellow" : "gray"}>
+                    {v.status}
+                  </Badge>
+                ),
+              },
+              {
+                key: "contacts",
+                label: "Contacts",
+                sortable: true,
+                sortValue: (v) => v.contacts.length,
+                render: (v) => v.contacts.length,
+              },
+              {
+                key: "materials",
+                label: "Materials",
+                sortable: true,
+                sortValue: (v) => v.materials.length,
+                render: (v) => v.materials.length,
+              },
+              {
+                key: "actions",
+                label: "Actions",
+                locked: true,
+                cellClassName: "whitespace-nowrap",
+                render: (v) => (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setEditingId(v.id);
+                        setForm({ name: v.name, category: v.category || "", status: v.status });
+                        setShowForm(true);
+                      }}
+                    >
+                      <Pencil size={12} /> Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-danger"
+                      onClick={() => setDeleteTarget({ id: v.id, name: v.name })}
+                    >
+                      <Trash2 size={12} /> Delete
+                    </Button>
+                  </>
+                ),
+              },
+            ]}
+          />
         )}
       </div>
 
