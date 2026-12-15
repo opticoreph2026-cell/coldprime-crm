@@ -1,5 +1,6 @@
 import { auth } from "./auth";
 import { prisma } from "./prisma";
+import { effectiveBranchIdForUser } from "./branch-scope";
 
 export async function getBranchFilter(): Promise<{ branchId?: string }> {
   const session = await auth();
@@ -19,12 +20,16 @@ export async function getBranchFilter(): Promise<{ branchId?: string }> {
     return {};
   }
 
-  const branchId = user.activeBranchId || user.branchId;
+  const branchId = effectiveBranchIdForUser(user);
   if (!branchId) throw new Error("No branch assigned");
 
   return { branchId };
 }
 
+// Branch-scoped configuration (status dropdowns, etc.) always resolves to one
+// branch. For HEAD_ADMIN in All Branches mode that is the home branch — the
+// same branch new records are written to — never a merged set of rows from
+// every branch (which would duplicate values like Active/Inactive).
 export async function requireBranchId(): Promise<string> {
   const session = await auth();
   if (!session?.user) {
@@ -38,8 +43,7 @@ export async function requireBranchId(): Promise<string> {
 
   if (!user) throw new Error("Unauthorized");
 
-  // HEAD_ADMIN must select a branch
-  const branchId = user.activeBranchId || user.branchId;
+  const branchId = effectiveBranchIdForUser(user);
   if (!branchId) {
     throw new Error("No branch assigned — please select a branch first");
   }

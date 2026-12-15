@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "./prisma";
+import { sessionActiveBranchIdForUser } from "./branch-scope";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   session: { strategy: "jwt" },
@@ -75,7 +76,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       session.user.branchId = (user?.branchId ?? token.branchId) as string | null;
       session.user.branchName = (user?.branch?.name ?? token.branchName) as string | null;
       session.user.branchSlug = (user?.branch?.slug ?? token.branchSlug) as string | null;
-      session.user.activeBranchId = (user?.activeBranchId || token.activeBranchId) as string | null;
+      session.user.activeBranchId = sessionActiveBranchIdForUser(
+        user,
+        token.activeBranchId as string | null | undefined
+      );
       session.user.isActive = user?.isActive ?? false;
       return session;
     },

@@ -176,6 +176,7 @@ export default function StatusesAdminPage() {
 
   const activeCount = rows.filter((r) => r.isActive).length;
   const inactiveCount = rows.length - activeCount;
+  const isAllBranches = role === "HEAD_ADMIN" && !session?.user?.activeBranchId;
 
   return (
     <div className="page">
@@ -191,6 +192,13 @@ export default function StatusesAdminPage() {
 
       <ErrorBanner message={error} />
       <NoticeBanner message={notice} />
+
+      {isAllBranches && (
+        <p className="mb-3 rounded-md border border-line bg-[#f8f8f7] px-3 py-2 text-[12px] text-ink-muted">
+          Showing statuses for your home branch ({session?.user?.branchName ?? "home branch"}). Use the branch selector in
+          the header to switch to another office and manage its statuses.
+        </p>
+      )}
 
       <div className="mb-3 flex flex-wrap gap-2">
         {TYPES.map((t) => (

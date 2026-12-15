@@ -1,20 +1,30 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@/lib/prisma/client/client";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth, requireBranchId, requireRole } from "@/lib/branch";
+import { requireAuth, requireBranchId, requireRole } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { statusDefinitionCreateSchema } from "@/lib/validations/status-definition";
 
 export async function GET(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
-    const branchFilter = await getBranchFilter();
+    let branchId: string;
+    try {
+      await requireAuth();
+      branchId = await requireBranchId();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message.startsWith("No branch assigned")) {
+        return NextResponse.json({ error: message }, { status: 409 });
+      }
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
     const url = new URL(request.url);
     const type = url.searchParams.get("type") || undefined;
     const includeInactive = url.searchParams.get("all") === "1";
     const statuses = await prisma.statusDefinition.findMany({
-      where: { ...branchFilter, ...(includeInactive ? {} : { isActive: true }), ...(type && { type }) },
+      where: { branchId, ...(includeInactive ? {} : { isActive: true }), ...(type && { type }) },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     });
     return NextResponse.json(statuses);
@@ -41,11 +51,26 @@ export async function POST(request: Request) {
     if (!parsed.ok) return parsed.response;
     const { name, type } = parsed.data;
 
-    const status = await prisma.statusDefinition.upsert({
-      where: { branchId_name_type: { branchId, name, type } },
-      update: { isActive: true },
-      create: { branchId, name, type, isActive: true },
+    // Exact names reactivate the existing row (preserving id/sortOrder);
+    // case-only variants are duplicates and must not be created.
+    const existing = await prisma.statusDefinition.findFirst({
+      where: { branchId, type, name: { equals: name, mode: Prisma.QueryMode.insensitive } },
     });
+    if (existing && existing.name !== name) {
+      return NextResponse.json(
+        { error: `"${existing.name}" already exists in this group` },
+        { status: 409 }
+      );
+    }
+
+    const status = existing
+      ? await prisma.statusDefinition.update({
+          where: { id: existing.id },
+          data: { isActive: true },
+        })
+      : await prisma.statusDefinition.create({
+          data: { branchId, name, type, isActive: true },
+        });
 
     await logAudit({
       userId: session.user.id as string,

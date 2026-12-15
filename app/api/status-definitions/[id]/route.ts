@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@/lib/prisma/client/client";
 import { prisma } from "@/lib/prisma";
 import { requireRole, requireBranchId } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
@@ -45,11 +46,16 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     }
 
     if (name !== undefined && name !== existing.name) {
-      const clash = await prisma.statusDefinition.findUnique({
-        where: { branchId_name_type: { branchId, name, type: existing.type } },
+      const clash = await prisma.statusDefinition.findFirst({
+        where: {
+          branchId,
+          type: existing.type,
+          name: { equals: name, mode: Prisma.QueryMode.insensitive },
+          NOT: { id: existing.id },
+        },
       });
       if (clash) {
-        return NextResponse.json({ error: `"${name}" already exists in this group` }, { status: 409 });
+        return NextResponse.json({ error: `"${clash.name}" already exists in this group` }, { status: 409 });
       }
       const target = RENAME_TARGETS[existing.type];
       if (target) {
