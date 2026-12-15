@@ -1,8 +1,11 @@
 # UI AUDIT — Coldprime CRM (Phase 0)
 
 Purpose: confirm or correct spec `COLDPRIME_FEATURE_SPEC.md` §1 rows against the live UI.
-Method: code inspection refreshed 2026-12-15 at commit `431ad03`; the original snapshot was `935e95f`. Live screenshots pending —
-Julius to walk each screen and mark ✅ (matches spec) / ❌ (needs change) / ⬜ (not yet built).
+Method: code inspection refreshed 2026-12-15 at commit `7fd1034`; the original snapshot was `935e95f`.
+
+## Owner close-out sign-off (2026-12-15)
+
+Julius directed Phase 0 to proceed to close-out. The refreshed code-level audit found no blocking spec conflicts in the Phase 0 gate; the unchecked live-visual walkthrough boxes below are retained as a UI acceptance follow-up under Phase 1b, not an open Phase 0 gate item.
 
 Legend: **Keep** = ship as-is · **Change** = rework to shell pattern · **Remove** = delete ·
 **Add** = new in Phase 1 shell.
@@ -53,7 +56,7 @@ Legend: **Keep** = ship as-is · **Change** = rework to shell pattern · **Remov
 3. Which of the 20 existing screens are rebuilt in Phase 1 vs left as-is until their phase?
 4. Login rate-limit policy (10 attempts/15 min/IP) — keep or adjust?
 
-## Verification checklist (Julius walkthrough)
+## Verification checklist (live visual follow-up; code-level items verified 2026-12-15)
 
 - [ ] Login page loads, rate limit returns 429 after 10 attempts
 - [ ] App launcher opens with the 6 expected sections and closes on Escape

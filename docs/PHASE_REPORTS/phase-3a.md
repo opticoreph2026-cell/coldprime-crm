@@ -73,9 +73,9 @@ Database models/migrations, item master, persisted price-book tables, importer U
 ## Gate status
 
 - Phase 3a is a pure library and is merged behind CI (run 47481866763 on `5c1a496`); **nothing deploys**.
-- Phase 0 remains **unconfirmed**: CI is green on run #37 (`74f4c9b`, includes `019`); the C-19 backup pipeline evidence (first production `backup.yml` run), `019` application after that evidence, and the UI/data audit reviews are still open. No staging deploy is required (C-14).
+- Phase 0 is **closed / confirmed (2026-12-15)**: CI is green (latest #44, `7fd1034`, both jobs including `backup-smoke`; 153/153 tests); the C-19 backup pipeline is live with production run #2 (and post-migration run #3) green; passphrase escrow is complete; `019_repair_constraints.sql` is applied with live schema audit **0 drift**; and `UI_AUDIT.md`/`DATA_AUDIT.md` are signed off. No staging deploy is required (C-14).
 - Phase 1a is **NOT MET** (permission sets, app visibility, executable access matrix, `tests/access/`, Opportunity registry/pages). Phase 1b is **CONDITIONALLY ACCEPTED** (C-17). Neither is waived.
-- Phase 2 does **not** start until Phase 0 is confirmed.
+- Phase 2 remains blocked until Phase 1a remediation passes (Phase 0 is confirmed).
 - Phase 4 remains **blocked** until Phase 1a passes.
 - C-13 **accepted 2026-12-05**: private `legacy-unrounded` parity + synthetic CI goldens + documented production deviation. The private parity harness follows that approach.
 - I-11 **resolved 2026-12-05:** next document-control number is **CEC0758** (last issued CEC0757); the last number is configurable in Setup; one shared `CEC` series at launch. The engine already accepts the quote number as input; allocation is Phase 1a/3b.
