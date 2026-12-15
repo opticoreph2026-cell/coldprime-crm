@@ -1,6 +1,6 @@
 # RUNBOOK — Backup and Restore
 
-Status: **AUTOMATED (C-19) — encrypted 6-hourly logical dumps with automatic restore verification. Pipeline implemented and proven locally against production; the first GitHub Actions production run is pending owner secrets.**
+Status: **AUTOMATED (C-19) — encrypted 6-hourly logical dumps with automatic restore verification. Pipeline implemented and proven locally against production and in CI (`backup-smoke`, run #40); the first GitHub Actions production run is pending owner secrets.**
 Owner: Julius (backup secrets and passphrase) · Operator: OpenCode/ops on instruction.
 Created: 2026-12-05 · Last updated: 2026-12-15
 Phase: 0 exit-gate evidence. This runbook does not itself close the gate; §10 lists the remaining evidence.
@@ -208,7 +208,7 @@ The backup gate closes only when:
 
 - [x] The PITR decision is recorded — C-19: not enabled; owner accepted a 6-hour RPO and the loss of minute-level recovery.
 - [x] Encrypted automated dumps with automatic restore verification are implemented (`backup.yml`, `scripts/backup-db.ts`, `scripts/verify-backup.ts`, `lib/backup-crypto.ts` with tests) and proven locally against production data (§8).
-- [x] The backup pipeline is exercised in CI on every push (`backup-smoke` job in `ci.yml`).
+- [x] The backup pipeline is exercised in CI on every push (`backup-smoke` job in `ci.yml`; green on CI run #40, `2a8b3ee`, 85 s).
 - [ ] The first GitHub Actions production run is green and its encrypted artifact is retained. (Owner adds the two secrets, then triggers `backup.yml`.)
 - [x] A logical-dump restore drill has been completed and recorded in §8. (Manual dump; 22 tables; key counts matched.)
 - [x] The application smoke test passed against the restored database. (Login, `/api/companies`, `/companies`, `/dashboard`.)
