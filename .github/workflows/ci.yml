@@ -101,3 +101,83 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # Proves the C-19 backup pipeline on a GitHub runner without touching
+  # production: dump a freshly seeded PostgreSQL 17 service, restore it into a
+  # second disposable service, then decrypt and restore the artifact again.
+  backup-smoke:
+    name: Backup and restore-verification smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      source:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: coldprime_source
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      restore:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: coldprime_restore
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/coldprime_source?sslmode=disable
+      BACKUP_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/coldprime_source?sslmode=disable
+      RESTORE_DATABASE_URL: postgresql://postgres:postgres@localhost:5433/coldprime_restore?sslmode=disable
+      BACKUP_PASSPHRASE: ci-only-backup-passphrase-0123456789
+      BACKUP_OUTPUT_DIR: backup-out
+      PG_DUMP_BIN: /usr/lib/postgresql/17/bin/pg_dump
+      PG_RESTORE_BIN: /usr/lib/postgresql/17/bin/pg_restore
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install PostgreSQL 17 client tools
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+          "$PG_DUMP_BIN" --version
+          "$PG_RESTORE_BIN" --version
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Push schema to backup source
+        run: npx prisma db push
+
+      - name: Seed backup source
+        env:
+          SEED_ADMIN_PASSWORD: ci-only-seed-password-123
+        run: npm run seed
+
+      - name: Create encrypted backup and verify restore
+        run: npm run backup:db
+
+      - name: Verify the encrypted artifact restores cleanly
+        run: npm run backup:verify

@@ -1,0 +1,112 @@
+name: Backup
+
+# Free, PITR-free backup path (C-19): encrypted logical dump every 6 hours,
+# restored into an ephemeral PostgreSQL 17 service before the artifact is
+# uploaded. The workflow is skipped with a notice until the owner adds the
+# BACKUP_DATABASE_URL and BACKUP_PASSPHRASE repository secrets.
+
+on:
+  schedule:
+    # 00:00, 06:00, 12:00 and 18:00 UTC. RPO is 6 hours by design.
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-production
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Check backup secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - id: check
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -n "$BACKUP_DATABASE_URL" ] && [ -n "$BACKUP_PASSPHRASE" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::BACKUP_DATABASE_URL and BACKUP_PASSPHRASE are not configured; skipping this backup run."
+          fi
+
+  backup:
+    name: Encrypted dump and restore verification
+    needs: preflight
+    if: needs.preflight.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      restore:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: coldprime_restore
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      RESTORE_DATABASE_URL: postgresql://postgres:postgres@localhost:5433/coldprime_restore?sslmode=disable
+      BACKUP_OUTPUT_DIR: backup-out
+      PG_DUMP_BIN: /usr/lib/postgresql/17/bin/pg_dump
+      PG_RESTORE_BIN: /usr/lib/postgresql/17/bin/pg_restore
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # The production server is PostgreSQL 17.6. Client tools must be the
+      # same major version, and ubuntu-latest still ships 16 by default.
+      - name: Install PostgreSQL 17 client tools
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+          "$PG_DUMP_BIN" --version
+          "$PG_RESTORE_BIN" --version
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # Dumps the public schema and restores it into the disposable service
+      # before writing the manifest, so the recorded row counts are the
+      # backup's own counts, not a snapshot of live production.
+      - name: Create encrypted backup and verify restore
+        run: npm run backup:db
+
+      # Decrypts the uploaded artifact and restores it a second time, proving
+      # the encrypted bytes round-trip and match the manifest.
+      - name: Verify the encrypted artifact restores cleanly
+        run: npm run backup:verify
+
+      - name: Upload encrypted backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coldprime-backup-${{ github.run_number }}
+          path: backup-out/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

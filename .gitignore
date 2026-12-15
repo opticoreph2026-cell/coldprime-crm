@@ -13,6 +13,9 @@ out/
 # production
 build/
 
+# local backup output (never commit dumps)
+backup-out/
+
 # misc
 .DS_Store
 *.pem

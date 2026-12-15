@@ -12,7 +12,9 @@
     "seed": "npx tsx -r dotenv/config prisma/seed.ts",
     "db:check": "node scripts/check-migrations.mjs",
     "db:push": "npx prisma db push",
-    "db:generate": "npx prisma generate"
+    "db:generate": "npx prisma generate",
+    "backup:db": "tsx -r dotenv/config scripts/backup-db.ts",
+    "backup:verify": "tsx -r dotenv/config scripts/verify-backup.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

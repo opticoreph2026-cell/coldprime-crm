@@ -1,7 +1,7 @@
 # PHASE REPORT — Phase 0: Stabilize
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: **IN PROGRESS — no external staging (C-14).** CI run **#37** (`74f4c9b`) is green on `main`: legacy-shape rewind, strict double application of `014`–`019`, extended schema audit (columns/FKs/indexes), seed, typecheck, lint, 143 tests and build all passed. Migration `019_repair_constraints.sql` is rehearsed in CI and closes the six production FK/index drifts, but it is not applied to production yet. A pre-migration logical dump (`coldprime-2026-12-14.dump`, 22 tables, SHA-256 + manifest) was created and restored into a disposable local PostgreSQL 17.12 database: all 18 key row counts matched and the app smoke test passed. Remaining owner close-out: enable PITR and complete the PITR restore drill, UI/data audit sign-off, and applying `019`. There is no staging server or staging production.
+Status: **IN PROGRESS — no external staging (C-14).** CI run **#37** (`74f4c9b`) is green on `main`: legacy-shape rewind, strict double application of `014`–`019`, extended schema audit (columns/FKs/indexes), seed, typecheck, lint, 143 tests and build all passed. Migration `019_repair_constraints.sql` is rehearsed in CI and closes the six production FK/index drifts, but it is not applied to production yet. A pre-migration logical dump (`coldprime-2026-12-14.dump`, 22 tables, SHA-256 + manifest) was created and restored into a disposable local PostgreSQL 17.12 database: all 18 key row counts matched and the app smoke test passed. PITR is **retired under C-19** (paid add-on); the backup gate is now a 6-hourly encrypted logical-dump pipeline (`.github/workflows/backup.yml`) with automatic restore verification, proven locally against production (22 tables, 718 rows, checksum verified) and exercised in CI by the new `backup-smoke` job. Remaining owner close-out: first production backup workflow run, UI/data audit sign-off, and applying `019`. There is no staging server or staging production.
 Created: 2026-11-24 · Updated: 2026-12-15
 
 ## Exit gate (per master §5)
@@ -13,10 +13,10 @@ Created: 2026-11-24 · Updated: 2026-12-15
 - [x] `npm test` — current suite **143/143 passing** (18 files), including the Phase 3a pricing tests and 8 SQL-statement splitter tests; Phase 0 baseline was 71/71.
 - [x] Migration sequence check passes (19 sequential files, `001`–`019`)
 - [x] CI DB & migration rehearsal — `.github/workflows/ci.yml` runs `db:check`, `prisma db push`, rewinds the ephemeral database to its pre-014 shape, applies every patch from `014` onward strictly twice (correctness + idempotence), runs the extended `db-schema-audit.ts` (columns, FKs, indexes), and seeds. Green on run #37 for `014`–`019`, including the deliberately rewound `019` constraints/indexes. There are no staging jobs (C-14).
-- [ ] Backup + tested restore drill documented — **PARTIAL (2026-12-15).** Logical dump `coldprime-2026-12-14.dump` (427,316 bytes, 22 public tables, 630 TOC entries, SHA-256 `7e7bf2ad…1451c55ac`, manifest) at `C:\Users\Coldprime Sales\Documents\Coldprime-Backups\2026-12-15`. Restored into a disposable local PostgreSQL 17.12 database: 22 public tables, all 18 key row counts matched, restored schema audit reproduced the same 6 known drifts, and login + `/api/companies` + `/companies` + `/dashboard` smoke test passed (`supabase_vault` extension and `vault` schema excluded as Supabase-only; no CRM data affected). Recorded in `docs/RUNBOOK_BACKUP.md` §8. Still open: PITR enablement, PITR restore drill, encryption + upload of the dump to the private backup bucket.
+- [ ] Backup + tested restore drill documented — **PARTIAL (2026-12-15).** Manual pre-migration dump `coldprime-2026-12-14.dump` (427,316 bytes, 22 public tables, 630 TOC entries, SHA-256 `7e7bf2ad…1451c55ac`, manifest) at `C:\Users\Coldprime Sales\Documents\Coldprime-Backups\2026-12-15`; restored into a disposable local PostgreSQL 17.12 database: 22 public tables, all 18 key row counts matched, schema audit reproduced the same 6 known drifts, and login + `/api/companies` + `/companies` + `/dashboard` smoke passed. Under **C-19**, PITR is retired and the automated pipeline is implemented: `backup.yml` produces an encrypted dump every 6 hours, restores it before upload, and verifies the encrypted artifact again; `backup-smoke` runs the same pipeline in CI. Local proof against production: 22 tables, 718 rows, SHA-256 `19fe1464…b0c0ec`, plaintext deleted. Recorded in `docs/RUNBOOK_BACKUP.md` §8. Still open: the first GitHub Actions production run with `BACKUP_DATABASE_URL` and `BACKUP_PASSPHRASE` secrets.
 - [ ] `docs/UI_AUDIT.md` reviewed by Julius — exists; live screenshots/walkthrough pending.
 - [ ] `docs/DATA_AUDIT.md` reviewed by Julius — exists; review not recorded.
-- [ ] Production constraint/index drift resolved — the extended audit on 2026-12-15 found 6 drifts on live Supabase: missing FKs `users(branch_id)→branches(id)` and `email_templates(branch_id)→branches(id)`, and missing indexes on `email_templates(branch_id)`, `email_logs(branch_id)`, `email_logs(from_user_id)`, `email_logs(status)`. `019_repair_constraints.sql` is prepared and idempotent; pre-checks found **0 orphan rows** for all four FK paths. The `document_sequences_branch_id_fkey` from `016` **is present**. `019` is not applied to production; no production DDL until PITR, a restore drill, and a fresh dump are done.
+- [ ] Production constraint/index drift resolved — the extended audit on 2026-12-15 found 6 drifts on live Supabase: missing FKs `users(branch_id)→branches(id)` and `email_templates(branch_id)→branches(id)`, and missing indexes on `email_templates(branch_id)`, `email_logs(branch_id)`, `email_logs(from_user_id)`, `email_logs(status)`. `019_repair_constraints.sql` is prepared and idempotent; pre-checks found **0 orphan rows** for all four FK paths. The `document_sequences_branch_id_fkey` from `016` **is present**. `019` is not applied to production; no production DDL until the C-19 backup gate is evidenced and Julius gives the explicit DDL command (C-18).
 
 ## Slices delivered
 
@@ -35,7 +35,9 @@ Created: 2026-11-24 · Updated: 2026-12-15
 - `docs/DECISIONS.md` — input register (I-1..I-11), I-10 infrastructure decisions, accepted changes C-1..C-13, data profile, DOC-01 conflict resolutions, quotation-engine decisions §9, phase gate status §10
 - `docs/reference/QUOTATION_WORKBOOK_ANALYSIS.md` — sanitized workbook map, pricing rules, linter mapping, arithmetic contract
 - `docs/DATA_AUDIT.md` — production row counts + implications
-- `docs/RUNBOOK_BACKUP.md` — PITR + nightly logical dump + restore drill procedure and evidence log (drill still pending)
+- `docs/RUNBOOK_BACKUP.md` — C-19 encrypted 6-hourly dump, automatic restore verification, manual drill and incident restore procedures, evidence log
+- `.github/workflows/backup.yml` — scheduled encrypted logical dump, restore-before-upload, encrypted-artifact verification, 30-day private artifacts
+- `scripts/backup-db.ts`, `scripts/verify-backup.ts`, `lib/backup-crypto.ts` — dump/encrypt/verify pipeline with AES-256-GCM round-trip tests; `backup-smoke` job in `ci.yml` exercises it without production credentials
 - `docs/STAGING_SETUP.md` — step-by-step staging Supabase/Vercel/GitHub setup, production-shaped copy, first run and evidence
 - `.github/workflows/ci.yml` — GitHub Actions CI (ubuntu + Postgres 16): sequence check, schema push, legacy-shape rewind, strict double migration rehearsal, extended schema audit, seed, typecheck, lint, tests, build. No staging jobs (C-14).
 
@@ -49,7 +51,7 @@ Phase 2 is blocked until Phase 0 is confirmed. Phase 3a remains a pure library o
 
 ## Blocked / awaiting Julius
 
-- **Phase 0 close-out:** CI green on `main`; PITR + `docs/RUNBOOK_BACKUP.md` + restore drill; review `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`; resolve or explicitly defer the six production FK/index drifts. No external staging server or staging production (C-14); Vercel Preview is non-mutating only.
+- **Phase 0 close-out:** CI green including `backup-smoke`; first production run of `backup.yml` with the two owner secrets; review `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`; resolve or explicitly defer the six production FK/index drifts. No external staging server or staging production (C-14); Vercel Preview is non-mutating only.
 - **I-1:** 1–2 more quotations, including one revision, plus the issued client PDF → full Phase 3 completion.
 - **I-2:** resolved 2026-12-05 (see `docs/DECISIONS.md` §9).
 - **I-6:** structured vendor price lists → Phase 3b.
@@ -62,7 +64,7 @@ Phase 2 is blocked until Phase 0 is confirmed. Phase 3a remains a pure library o
 The remaining **Phase 0 close-out** items are:
 
 1. ~~Confirm CI green on `main` including `019_repair_constraints.sql`.~~ Done: run **#37** (`74f4c9b`) is green with `014`–`019` rehearsed.
-2. Enable PITR on production Supabase and complete the PITR restore drill to a new disposable project (`docs/RUNBOOK_BACKUP.md` §6.4, §8); encrypt/upload the pre-migration dump to the private backup bucket. The logical dump + local restore drill is already done.
+2. Under C-19, add the `BACKUP_DATABASE_URL` (session pooler, 5432) and `BACKUP_PASSPHRASE` repository secrets and trigger `backup.yml` once; confirm the encrypted artifact and automatic restore check. PITR is retired and no PITR drill is required. The manual dump + local drill and the local automated-pipeline proof are already done.
 3. Julius reviews `docs/UI_AUDIT.md` and `docs/DATA_AUDIT.md`.
-4. Apply `019_repair_constraints.sql` to production only after PITR and the PITR restore drill are evidenced; then rerun the extended audit and record 0 drift. No production DDL before then.
+4. Apply `019_repair_constraints.sql` to production only after the first production backup run is green and Julius gives the explicit DDL command (C-18); then rerun the extended audit and record 0 drift. No production DDL before then.
 5. Do not create a staging Supabase/Vercel project; C-14 remains in force until Julius reopens it.

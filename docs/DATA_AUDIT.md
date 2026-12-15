@@ -43,7 +43,7 @@ The 2026-12-15 recount also confirmed there are **0 orphan rows** on the four FK
 
 Migrations `prisma/migrations/001–019.sql` (19 sequential files, verified by `npm run db:check`). The schema source of truth is `prisma/schema.prisma` (22 models).
 
-Live production schema audit on 2026-12-15: **22 models parsed, 35/37 foreign keys and 62/66 indexes matched**. Six drifts remain until `019_repair_constraints.sql` is applied (blocked until PITR, restore drill, and a fresh dump exist):
+Live production schema audit on 2026-12-15: **22 models parsed, 35/37 foreign keys and 62/66 indexes matched**. Six drifts remain until `019_repair_constraints.sql` is applied (blocked until the C-19 backup evidence and Julius's explicit DDL command):
 
 - missing FK `users(branch_id) → branches(id)`
 - missing FK `email_templates(branch_id) → branches(id)`
