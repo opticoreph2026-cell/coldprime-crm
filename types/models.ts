@@ -269,7 +269,22 @@ export interface User {
   role: string;
   isActive: boolean;
   branch: { id: string; name: string; slug: string } | null;
+  permissionSets?: PermissionSetSummary[];
   createdAt: string;
+}
+
+export interface PermissionSetSummary {
+  id: string;
+  name: string;
+}
+
+export interface PermissionSet extends PermissionSetSummary {
+  description: string | null;
+  isActive: boolean;
+  capabilities: string[];
+  userCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Branch {

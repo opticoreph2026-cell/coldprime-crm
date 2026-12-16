@@ -1,18 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/branch";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    let session;
-    try {
-      session = await requireAuth();
-    } catch {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const session = await requireRouteAccess(request, "GET");
 
     const caller = await prisma.user.findUnique({
-      where: { id: session.user.id as string },
+      where: { id: session.id as string },
       select: { role: true, branchId: true },
     });
     if (!caller) {
@@ -28,7 +24,9 @@ export async function GET() {
       orderBy: { name: "asc" },
     });
     return NextResponse.json({ data: branches });
-  } catch (error: unknown) {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching branches:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }

@@ -1,23 +1,25 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@/lib/prisma/client/client";
 import { prisma } from "@/lib/prisma";
-import { requireAuth, requireBranchId, requireRole } from "@/lib/branch";
+import { requireBranchId } from "@/lib/branch";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { statusDefinitionCreateSchema } from "@/lib/validations/status-definition";
 
 export async function GET(request: Request) {
   try {
+    await requireRouteAccess(request, "GET");
     let branchId: string;
     try {
-      await requireAuth();
       branchId = await requireBranchId();
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (message.startsWith("No branch assigned")) {
         return NextResponse.json({ error: message }, { status: 409 });
       }
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      throw error;
     }
 
     const url = new URL(request.url);
@@ -29,6 +31,8 @@ export async function GET(request: Request) {
     });
     return NextResponse.json(statuses);
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching status definitions:", error);
     return NextResponse.json(
       { error: "Failed to fetch status definitions" },
@@ -39,12 +43,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    let session;
-    try { session = await requireRole(["HEAD_ADMIN", "BRANCH_ADMIN"]); } catch (e) {
-      const msg = e instanceof Error ? e.message : "";
-      if (msg === "Forbidden") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const session = await requireRouteAccess(request, "POST");
     const branchId = await requireBranchId();
 
     const parsed = parseOr400(statusDefinitionCreateSchema, await readJson(request));
@@ -73,7 +72,7 @@ export async function POST(request: Request) {
         });
 
     await logAudit({
-      userId: session.user.id as string,
+      userId: session.id,
       branchId,
       action: "CREATE",
       entity: "status_definition",
@@ -83,6 +82,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json(status, { status: 201 });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error creating status definition:", error);
     return NextResponse.json(
       { error: "Failed to create status definition" },

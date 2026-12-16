@@ -1,28 +1,24 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { savedViewCreateSchema } from "@/lib/validations/saved-view";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request) {
   try {
-    let session;
-    try {
-      session = await requireAuth();
-    } catch {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const session = await requireRouteAccess(request, "GET");
 
     const { searchParams } = new URL(request.url);
     const listKey = searchParams.get("listKey")?.trim();
-    const activeBranchId = session.user.activeBranchId || session.user.branchId || null;
+    const activeBranchId = session.activeBranchId || session.branchId || null;
 
     const views = await prisma.savedView.findMany({
       where: {
         ...(listKey ? { listKey } : {}),
         OR: [
-          { userId: session.user.id },
+          { userId: session.id },
           ...(activeBranchId ? [{ isShared: true, branchId: activeBranchId }] : []),
         ],
       },
@@ -31,6 +27,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ data: views });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching saved views:", error);
     return NextResponse.json({ error: "Failed to fetch saved views" }, { status: 500 });
   }
@@ -38,23 +36,18 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    let session;
-    try {
-      session = await requireAuth();
-    } catch {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const session = await requireRouteAccess(request, "POST");
 
     const parsed = parseOr400(savedViewCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
 
     const body = parsed.data;
-    const isAdmin = session.user.role === "HEAD_ADMIN" || session.user.role === "BRANCH_ADMIN";
-    const branchId = session.user.activeBranchId || session.user.branchId || null;
+    const isAdmin = session.role === "HEAD_ADMIN" || session.role === "BRANCH_ADMIN";
+    const branchId = session.activeBranchId || session.branchId || null;
 
     const created = await prisma.savedView.create({
       data: {
-        userId: session.user.id as string,
+        userId: session.id as string,
         branchId,
         listKey: body.listKey,
         name: body.name,
@@ -69,7 +62,7 @@ export async function POST(request: Request) {
 
     if (branchId) {
       await logAudit({
-        userId: session.user.id as string,
+        userId: session.id as string,
         branchId,
         action: "CREATE",
         entity: "saved_view",
@@ -80,6 +73,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json(created, { status: 201 });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error creating saved view:", error);
     return NextResponse.json({ error: "Failed to create saved view" }, { status: 500 });
   }

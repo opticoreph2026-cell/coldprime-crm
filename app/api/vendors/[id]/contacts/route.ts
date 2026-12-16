@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { vendorContactCreateSchema } from "@/lib/validations/vendor";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
     const { id } = await params;
 
@@ -26,6 +28,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     return NextResponse.json({ data: contacts });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching vendor contacts:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
@@ -33,7 +37,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "POST");
     const branchFilter = await getBranchFilter();
     const { id } = await params;
     const parsed = parseOr400(vendorContactCreateSchema, await readJson(request));
@@ -67,6 +71,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     return NextResponse.json(contact, { status: 201 });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error creating vendor contact:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }

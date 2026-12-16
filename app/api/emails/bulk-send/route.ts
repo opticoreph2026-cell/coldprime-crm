@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { sendEmail, logEmail } from "@/lib/email";
 import { dailyEmailCap, ensureOptOutLine, findUnknownTags } from "@/lib/email/guard";
 import { addDaysISO, startOfDayPH, todayPH } from "@/lib/dates";
@@ -8,6 +8,8 @@ import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { emailBulkSendSchema } from "@/lib/validations/email";
 import { bulkSendEnabled } from "@/lib/flags";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export const maxDuration = 30;
 
@@ -24,7 +26,7 @@ export async function POST(request: Request) {
   let session;
   let branchFilter;
   try {
-    try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    session = await requireRouteAccess(request, "POST");
     if (!bulkSendEnabled()) {
       return NextResponse.json(
         { error: "Bulk sending is disabled. Use the email composer on a company record." },
@@ -114,7 +116,7 @@ export async function POST(request: Request) {
     // Rule 4: daily cap per user — never start a batch that would exceed it.
     const todayStart = startOfDayPH(todayPH());
     const sentToday = await prisma.emailLog.count({
-      where: { fromUserId: session.user.id!, status: "SENT", sentAt: { gte: todayStart } },
+      where: { fromUserId: session.id!, status: "SENT", sentAt: { gte: todayStart } },
     });
     const cap = dailyEmailCap();
     const remaining = cap - sentToday;
@@ -153,7 +155,7 @@ export async function POST(request: Request) {
           await logEmail(
             company.branchId,
             null,
-            session.user.id!,
+            session.id!,
             company.email!,
             company.name,
             subject,
@@ -167,7 +169,7 @@ export async function POST(request: Request) {
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : "Failed";
         try {
-          await logEmail(company.branchId, null, session.user.id!, company.email!, company.name, subject, "FAILED", msg, { bulk: true });
+          await logEmail(company.branchId, null, session.id!, company.email!, company.name, subject, "FAILED", msg, { bulk: true });
         } catch {}
         failed++;
       }
@@ -177,7 +179,7 @@ export async function POST(request: Request) {
     const auditBranchId = branchFilter.branchId || batch[0]?.branchId;
     if (auditBranchId) {
       await logAudit({
-        userId: session.user.id,
+        userId: session.id,
         branchId: auditBranchId,
         action: "CREATE",
         entity: "email",
@@ -186,7 +188,9 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ success: true, sent, failed, skipped });
-  } catch (error: unknown) {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     const msg = error instanceof Error ? error.message : "Bulk send failed";
     console.error("Bulk send error:", error);
     return NextResponse.json({ error: msg }, { status: 500 });

@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { vendorContactUpdateSchema } from "@/lib/validations/vendor";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "PUT");
     const branchFilter = await getBranchFilter();
         const { id } = await params;
     const parsed = parseOr400(vendorContactUpdateSchema, await readJson(request));
@@ -41,6 +43,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
     return NextResponse.json(updated);
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error updating vendor contact:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
@@ -48,7 +52,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "DELETE");
     const branchFilter = await getBranchFilter();
         const { id } = await params;
 
@@ -65,6 +69,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error deleting vendor contact:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }

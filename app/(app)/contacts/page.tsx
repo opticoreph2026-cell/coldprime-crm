@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Contact, CompanyOption } from "@/lib/types";
+import { useCapabilities } from "@/components/shell/capabilities-context";
 import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
 import { ListView } from "@/components/crm/list-view";
 import {
@@ -35,6 +36,8 @@ const emptyForm = {
 };
 
 export default function ContactsPage() {
+  const caps = useCapabilities();
+  const canManageEmails = caps.has("emails.manage");
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
@@ -311,7 +314,11 @@ export default function ContactsPage() {
               sortable: true,
               sortValue: (c) => `${c.firstName} ${c.lastName || ""}`.trim(),
               cellClassName: "font-medium text-ink",
-              render: (c) => `${c.firstName} ${c.lastName || ""}`,
+              render: (c) => (
+                <Link href={`/contacts/${c.id}`} className="text-brand hover:underline">
+                  {c.firstName} {c.lastName || ""}
+                </Link>
+              ),
             },
             {
               key: "company",
@@ -373,15 +380,17 @@ export default function ContactsPage() {
                   <Button variant="ghost" size="sm" onClick={() => handleEdit(c)}>
                     <Pencil size={12} /> Edit
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleOptOut(c)}
-                    disabled={!c.email}
-                    title={c.email ? (c.emailOptOut ? "Undo opt-out (admins only)" : `Mark ${c.email} as opted out`) : "No email address"}
-                  >
-                    {c.emailOptOut ? "Undo opt-out" : "Opt out"}
-                  </Button>
+                  {(!c.emailOptOut || canManageEmails) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleOptOut(c)}
+                      disabled={!c.email}
+                      title={c.email ? (c.emailOptOut ? "Undo opt-out" : `Mark ${c.email} as opted out`) : "No email address"}
+                    >
+                      {c.emailOptOut ? "Undo opt-out" : "Opt out"}
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"

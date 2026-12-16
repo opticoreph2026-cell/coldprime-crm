@@ -17,7 +17,7 @@ export function RecordPath({
   title: string;
   stages: RecordPathStage[];
   currentStageKey: string;
-  terminalBadge?: { label: string; color?: "red" | "gray" | "yellow" } | null;
+  terminalBadge?: { label: string; color?: "red" | "gray" | "yellow" | "green" } | null;
 }) {
   const currentStep = stages.findIndex((s) => s.key === currentStageKey);
   const halted = Boolean(terminalBadge);

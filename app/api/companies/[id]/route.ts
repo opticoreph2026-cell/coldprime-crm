@@ -1,20 +1,22 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { CompanyType, AccreditationStatus } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { isValidStatus } from "@/lib/status";
 import { isCompanyType, isAccreditationStatus } from "@/lib/enums";
 import { parseOr400, readJson } from "@/lib/validations";
 import { companyUpdateSchema } from "@/lib/validations/company";
 import { conflictResponse } from "@/lib/concurrency";
 import { logAudit } from "@/lib/audit";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -35,6 +37,8 @@ export async function GET(
 
     return NextResponse.json(company);
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching company:", error);
     return NextResponse.json({ error: "Failed to fetch company" }, { status: 500 });
   }
@@ -45,7 +49,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "PUT");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -128,13 +132,15 @@ export async function PUT(
     const company = await prisma.company.findUniqueOrThrow({ where: { id } });
 
     const label = company.name;
-    await logAudit({ userId: session.user.id, branchId: existing.branchId, action: "UPDATE", entity: "company", entityId: id, details: { companyId: id, companyName: company.name, label, version: company.version } });
+    await logAudit({ userId: session.id, branchId: existing.branchId, action: "UPDATE", entity: "company", entityId: id, details: { companyId: id, companyName: company.name, label, version: company.version } });
     if (accreditationStatus !== undefined && accreditationStatus !== existing.accreditationStatus) {
-      await logAudit({ userId: session.user.id, branchId: existing.branchId, action: "STATUS_CHANGE", entity: "company", entityId: id, details: { from: existing.accreditationStatus, to: accreditationStatus, companyId: id, companyName: existing.name, label: "Accreditation status" } });
+      await logAudit({ userId: session.id, branchId: existing.branchId, action: "STATUS_CHANGE", entity: "company", entityId: id, details: { from: existing.accreditationStatus, to: accreditationStatus, companyId: id, companyName: existing.name, label: "Accreditation status" } });
     }
 
     return NextResponse.json(company);
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error updating company:", error);
     return NextResponse.json({ error: "Failed to update company" }, { status: 500 });
   }
@@ -145,7 +151,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "DELETE");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -160,9 +166,11 @@ export async function DELETE(
       prisma.project.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
     ]);
 
-    await logAudit({ userId: session.user.id, branchId: existing.branchId, action: "SOFT_DELETE", entity: "company", entityId: id, details: { companyId: id, companyName: existing.name, label: existing.name } });
+    await logAudit({ userId: session.id, branchId: existing.branchId, action: "SOFT_DELETE", entity: "company", entityId: id, details: { companyId: id, companyName: existing.name, label: existing.name } });
     return NextResponse.json({ success: true });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error deleting company:", error);
     return NextResponse.json({ error: "Failed to delete company" }, { status: 500 });
   }

@@ -14,6 +14,10 @@ import {
   UserPlus,
   Wrench,
 } from "lucide-react";
+import type { Capability } from "./access";
+
+/** A capability, or an "any of" capability list. */
+export type CapabilityRequirement = Capability | readonly Capability[];
 
 export type AppTab = {
   id: string;
@@ -21,6 +25,8 @@ export type AppTab = {
   href: string;
   /** Module is on the roadmap but has no implementation yet. */
   planned?: boolean;
+  /** Tab is only visible when the viewer holds this capability (or any listed). */
+  capability?: CapabilityRequirement;
 };
 
 export type AppDefinition = {
@@ -32,14 +38,35 @@ export type AppDefinition = {
   color: string;
   defaultHref: string;
   tabs: AppTab[];
-  /** When set, only these roles see the app in the launcher / palette. */
-  roles?: string[];
+  /**
+   * App-level visibility gate. Tabs are filtered independently, so an app is
+   * also hidden when the viewer cannot see any of its live tabs.
+   */
+  capability?: CapabilityRequirement;
   /** App is entirely on the roadmap (no live object yet). */
   planned?: boolean;
 };
 
 export function plannedHref(appId: string, moduleId?: string): string {
   return moduleId ? `/planned/${appId}/${moduleId}` : `/planned/${appId}`;
+}
+
+function meetsRequirement(
+  caps: ReadonlySet<Capability> | null | undefined,
+  requirement?: CapabilityRequirement
+): boolean {
+  if (!requirement) return true;
+  if (!caps) return false;
+  const required = typeof requirement === "string" ? [requirement] : [...requirement];
+  return required.some((capability) => caps.has(capability));
+}
+
+export function canSeeApp(
+  caps: ReadonlySet<Capability> | null | undefined,
+  app: AppDefinition
+): boolean {
+  if (!meetsRequirement(caps, app.capability)) return false;
+  return app.tabs.some((tab) => meetsRequirement(caps, tab.capability));
 }
 
 export const APPS: AppDefinition[] = [
@@ -55,15 +82,21 @@ export const APPS: AppDefinition[] = [
   {
     id: "sales",
     label: "Sales",
-    description: "Companies, contacts, leads, and outreach",
+    description: "Companies, contacts, opportunities, and outreach",
     icon: Briefcase,
     color: "#2e844a",
     defaultHref: "/companies",
+    capability: "crm.read",
     tabs: [
-      { id: "companies", label: "Companies", href: "/companies" },
-      { id: "contacts", label: "Contacts", href: "/contacts" },
-      { id: "leads", label: "Leads", href: "/leads" },
-      { id: "activities", label: "Activities", href: "/activities" },
+      { id: "companies", label: "Companies", href: "/companies", capability: "crm.read" },
+      { id: "contacts", label: "Contacts", href: "/contacts", capability: "crm.read" },
+      {
+        id: "opportunities",
+        label: "Opportunities",
+        href: "/opportunities",
+        capability: "crm.read",
+      },
+      { id: "activities", label: "Activities", href: "/activities", capability: "crm.read" },
       { id: "emails", label: "Emails", href: "/emails" },
     ],
   },
@@ -75,6 +108,7 @@ export const APPS: AppDefinition[] = [
     color: "#7526e3",
     defaultHref: plannedHref("design"),
     planned: true,
+    capability: "crm.read",
     tabs: [
       { id: "quotations", label: "Quotations", href: plannedHref("design", "quotations"), planned: true },
       { id: "drawings", label: "Drawings", href: plannedHref("design", "drawings"), planned: true },
@@ -88,9 +122,10 @@ export const APPS: AppDefinition[] = [
     icon: ShoppingCart,
     color: "#a96404",
     defaultHref: "/vendors",
+    capability: "crm.read",
     tabs: [
-      { id: "vendors", label: "Vendors", href: "/vendors" },
-      { id: "products", label: "Products", href: "/products" },
+      { id: "vendors", label: "Vendors", href: "/vendors", capability: "crm.read" },
+      { id: "products", label: "Products", href: "/products", capability: "crm.read" },
       { id: "price-book", label: "Price Book", href: plannedHref("purchasing", "price-book"), planned: true },
       { id: "purchase-orders", label: "Purchase Orders", href: plannedHref("purchasing", "purchase-orders"), planned: true },
     ],
@@ -103,6 +138,7 @@ export const APPS: AppDefinition[] = [
     color: "#0b827c",
     defaultHref: plannedHref("operations"),
     planned: true,
+    capability: "crm.read",
     tabs: [
       { id: "warehouses", label: "Warehouses", href: plannedHref("operations", "warehouses"), planned: true },
       { id: "inventory", label: "Inventory", href: plannedHref("operations", "inventory"), planned: true },
@@ -117,26 +153,51 @@ export const APPS: AppDefinition[] = [
     icon: FolderKanban,
     color: "#3a49da",
     defaultHref: "/projects",
+    capability: "crm.read",
     tabs: [
-      { id: "projects", label: "Projects", href: "/projects" },
-      { id: "reports", label: "Reports", href: "/reports" },
+      { id: "projects", label: "Projects", href: "/projects", capability: "crm.read" },
+      { id: "reports", label: "Reports", href: "/reports", capability: "crm.read" },
       { id: "billing", label: "Billing", href: plannedHref("projects", "billing"), planned: true },
     ],
   },
   {
     id: "admin",
     label: "Setup",
-    description: "Users, statuses, templates, and data tools",
+    description: "Users, permission sets, statuses, templates, and data tools",
     icon: Settings,
     color: "#5c5c5c",
     defaultHref: "/users",
-    roles: ["HEAD_ADMIN", "BRANCH_ADMIN"],
+    capability: [
+      "permission-sets.manage",
+      "users.manage",
+      "statuses.manage",
+      "sequence.configure",
+      "emails.manage",
+      "import.run",
+      "export.run",
+    ],
     tabs: [
-      { id: "users", label: "Users", href: "/users" },
-      { id: "statuses", label: "Statuses", href: "/admin/statuses" },
-      { id: "sequences", label: "Numbering", href: "/admin/sequences" },
-      { id: "templates", label: "Email Templates", href: "/email-templates" },
-      { id: "import-export", label: "Import & Export", href: "/import-export" },
+      { id: "users", label: "Users", href: "/users", capability: "users.manage" },
+      {
+        id: "permission-sets",
+        label: "Permission Sets",
+        href: "/permission-sets",
+        capability: "permission-sets.manage",
+      },
+      { id: "statuses", label: "Statuses", href: "/admin/statuses", capability: "statuses.manage" },
+      {
+        id: "sequences",
+        label: "Numbering",
+        href: "/admin/sequences",
+        capability: "sequence.configure",
+      },
+      { id: "templates", label: "Email Templates", href: "/email-templates", capability: "emails.manage" },
+      {
+        id: "import-export",
+        label: "Import & Export",
+        href: "/import-export",
+        capability: ["import.run", "export.run"],
+      },
     ],
   },
 ];
@@ -147,20 +208,36 @@ export type QuickCreateAction = {
   href: string;
   icon: LucideIcon;
   keywords?: string;
+  capability?: CapabilityRequirement;
 };
 
 export const QUICK_CREATE: QuickCreateAction[] = [
-  { id: "company", label: "New Company", href: "/companies?new=1", icon: Building2, keywords: "account client customer" },
-  { id: "contact", label: "New Contact", href: "/contacts?new=1", icon: UserPlus, keywords: "person" },
-  { id: "lead", label: "New Lead", href: "/leads?new=1", icon: Target, keywords: "prospect opportunity" },
-  { id: "project", label: "New Project", href: "/projects?new=1", icon: FolderPlus, keywords: "job site" },
-  { id: "activity", label: "Log Activity", href: "/activities?new=1", icon: CalendarPlus, keywords: "call meeting task follow-up" },
+  { id: "company", label: "New Company", href: "/companies?new=1", icon: Building2, keywords: "account client customer", capability: "crm.write" },
+  { id: "contact", label: "New Contact", href: "/contacts?new=1", icon: UserPlus, keywords: "person", capability: "crm.write" },
+  { id: "opportunity", label: "New Opportunity", href: "/opportunities?new=1", icon: Target, keywords: "prospect lead deal", capability: "crm.write" },
+  { id: "project", label: "New Project", href: "/projects?new=1", icon: FolderPlus, keywords: "job site", capability: "crm.write" },
+  { id: "activity", label: "Log Activity", href: "/activities?new=1", icon: CalendarPlus, keywords: "call meeting task follow-up", capability: "crm.write" },
   { id: "email", label: "New Email", href: "/emails/compose", icon: Mail, keywords: "compose message" },
 ];
 
-/** Apps the given role may see. Unknown roles see the non-admin apps. */
-export function appsForRole(role?: string | null): AppDefinition[] {
-  return APPS.filter((app) => !app.roles || (role != null && app.roles.includes(role)));
+/** Apps whose app-level and tab-level capability requirements are satisfied. */
+export function appsForCapabilities(
+  caps: ReadonlySet<Capability> | null | undefined
+): AppDefinition[] {
+  const visible: AppDefinition[] = [];
+  for (const app of APPS) {
+    if (!meetsRequirement(caps, app.capability)) continue;
+    const tabs = app.tabs.filter((tab) => meetsRequirement(caps, tab.capability));
+    if (tabs.length === 0) continue;
+    visible.push({ ...app, tabs });
+  }
+  return visible;
+}
+
+export function quickCreateForCapabilities(
+  caps: ReadonlySet<Capability> | null | undefined
+): QuickCreateAction[] {
+  return QUICK_CREATE.filter((action) => meetsRequirement(caps, action.capability));
 }
 
 /** Longest-prefix match of a pathname to an app (falls back to Home). */

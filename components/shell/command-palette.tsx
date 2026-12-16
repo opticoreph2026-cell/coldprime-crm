@@ -14,7 +14,7 @@ import {
   Target,
   User,
 } from "lucide-react";
-import { QUICK_CREATE, type AppDefinition } from "@/lib/apps";
+import type { AppDefinition, QuickCreateAction } from "@/lib/apps";
 import type { SearchResultItem } from "@/app/api/search/route";
 
 type PaletteItem = {
@@ -32,7 +32,7 @@ const ENTITY_META: Record<
 > = {
   company: { label: "Company", icon: Building2 },
   contact: { label: "Contact", icon: User },
-  lead: { label: "Lead", icon: Target },
+  opportunity: { label: "Opportunity", icon: Target },
   project: { label: "Project", icon: FolderKanban },
   vendor: { label: "Vendor", icon: ShoppingBag },
 };
@@ -41,10 +41,12 @@ export function CommandPalette({
   open,
   onOpenChange,
   apps,
+  quickCreate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   apps: AppDefinition[];
+  quickCreate: QuickCreateAction[];
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -112,7 +114,7 @@ export function CommandPalette({
     }
   }
 
-  const create: PaletteItem[] = QUICK_CREATE.map((action) => ({
+  const create: PaletteItem[] = quickCreate.map((action) => ({
     id: `create-${action.id}`,
     label: action.label,
     href: action.href,
@@ -134,7 +136,7 @@ export function CommandPalette({
         <Command.Input
           value={query}
           onValueChange={setQuery}
-          placeholder="Search companies, contacts, leads, projects, or pages..."
+          placeholder="Search companies, contacts, opportunities, projects, or pages..."
           className="h-12 w-full border-0 bg-transparent text-sm text-ink shadow-none outline-none placeholder:text-ink-muted focus:shadow-none"
         />
         {searching && <Loader2 size={14} className="shrink-0 animate-spin text-brand" />}

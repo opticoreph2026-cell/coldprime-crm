@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { vendorUpdateSchema } from "@/lib/validations/vendor";
 import { isForeignKeyError } from "@/lib/prisma-error";
 import { stripCost, viewerCanSeeCost } from "@/lib/cost";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
     const { id } = await params;
 
@@ -29,6 +31,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     return NextResponse.json((await viewerCanSeeCost()) ? vendor : stripCost(vendor));
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching vendor:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
@@ -36,7 +40,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "PUT");
     const branchFilter = await getBranchFilter();
     const { id } = await params;
     const parsed = parseOr400(vendorUpdateSchema, await readJson(request));
@@ -72,6 +76,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
     return NextResponse.json(updated);
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error updating vendor:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
@@ -79,7 +85,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "DELETE");
     const branchFilter = await getBranchFilter();
     const { id } = await params;
 
@@ -94,6 +100,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     if (isForeignKeyError(error)) {
       return NextResponse.json(
         { error: "Cannot delete this vendor while related records still reference it." },

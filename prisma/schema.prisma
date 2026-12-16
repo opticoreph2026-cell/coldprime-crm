@@ -93,9 +93,48 @@ model User {
   activities        Activity[]         @relation("ActivityPerformedBy")
   weeklyReportNotes WeeklyReportNote[]
   savedViews        SavedView[]
+  permissionSets    UserPermissionSet[]
 
   @@index([branchId])
   @@map("users")
+}
+
+// Stackable permission sets (C-15). Effective capabilities are the union of
+// the base UserRole capabilities and every active assigned set. Capability
+// names are validated in lib/access.ts so adding one does not require DDL.
+model PermissionSet {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  capabilities PermissionSetCapability[]
+  users        UserPermissionSet[]
+
+  @@map("permission_sets")
+}
+
+model PermissionSetCapability {
+  setId      String @map("set_id")
+  capability String
+  set        PermissionSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+
+  @@id([setId, capability])
+  @@index([capability])
+  @@map("permission_set_capabilities")
+}
+
+model UserPermissionSet {
+  userId String @map("user_id")
+  setId  String @map("set_id")
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  set    PermissionSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+
+  @@id([userId, setId])
+  @@index([setId])
+  @@map("user_permission_sets")
 }
 
 model Company {

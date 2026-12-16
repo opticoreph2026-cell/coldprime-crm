@@ -12,6 +12,9 @@ export function SentHistoryTab({
   onViewSentLog,
   onOptOut,
   onDeleteLog,
+  canViewMail,
+  canReviewDeleted,
+  canPurge,
 }: {
   logs: EmailLog[];
   showDeleted: boolean;
@@ -20,6 +23,9 @@ export function SentHistoryTab({
   onViewSentLog: (log: EmailLog) => void;
   onOptOut: (log: EmailLog) => void;
   onDeleteLog: (log: EmailLog) => void;
+  canViewMail: boolean;
+  canReviewDeleted: boolean;
+  canPurge: boolean;
 }) {
   return (
     <div className="space-y-3">
@@ -27,10 +33,12 @@ export function SentHistoryTab({
         <h2 className="text-[13px] font-semibold text-ink">
           {showDeleted ? "Deleted Emails" : "Sent Emails"} ({logs.length})
         </h2>
-        <Button variant={showDeleted ? "primary" : "secondary"} size="sm" onClick={onToggleShowDeleted}>
-          {showDeleted ? <RotateCcw size={13} /> : <Trash2 size={13} />}
-          {showDeleted ? "Back to sent history" : "Deleted emails"}
-        </Button>
+        {canReviewDeleted && (
+          <Button variant={showDeleted ? "primary" : "secondary"} size="sm" onClick={onToggleShowDeleted}>
+            {showDeleted ? <RotateCcw size={13} /> : <Trash2 size={13} />}
+            {showDeleted ? "Back to sent history" : "Deleted emails"}
+          </Button>
+        )}
       </div>
 
       {logs.length === 0 ? (
@@ -61,7 +69,7 @@ export function SentHistoryTab({
                   </div>
                   <div className="flex flex-wrap items-center gap-1">
                     <Badge color={log.status === "SENT" ? "green" : "red"}>{log.status}</Badge>
-                    {log.status === "SENT" && !showDeleted && (
+                    {log.status === "SENT" && !showDeleted && canViewMail && (
                       <Button variant="secondary" size="sm" onClick={() => onViewSentLog(log)}>
                         {isOpen && viewLog.data ? <EyeOff size={12} /> : <Eye size={12} />}
                         {isOpen && viewLog.loading ? "Loading…" : isOpen && viewLog.data ? "Hide" : "View"}
@@ -77,15 +85,17 @@ export function SentHistoryTab({
                         <Ban size={12} /> Opt out
                       </Button>
                     )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-danger"
-                      onClick={() => onDeleteLog(log)}
-                    >
-                      {showDeleted ? <Flame size={12} /> : <Trash2 size={12} />}
-                      {showDeleted ? "Purge" : "Delete"}
-                    </Button>
+                    {(!showDeleted || canPurge) && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-danger"
+                        onClick={() => onDeleteLog(log)}
+                      >
+                        {showDeleted ? <Flame size={12} /> : <Trash2 size={12} />}
+                        {showDeleted ? "Purge" : "Delete"}
+                      </Button>
+                    )}
                   </div>
                 </div>
 

@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
     const { searchParams } = new URL(request.url);
     const companyId = searchParams.get("companyId") || "";
@@ -32,7 +34,9 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json({ contacts, companies });
-  } catch (error: unknown) {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     const msg = error instanceof Error ? error.message : "Unknown error";
     if (msg === "No branch assigned") return NextResponse.json({ error: "No branch assigned" }, { status: 400 });
     console.error("Error fetching recipients:", error);

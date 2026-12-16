@@ -6,21 +6,62 @@
 
 export type Role = "HEAD_ADMIN" | "BRANCH_ADMIN" | "STAFF";
 
-export type Capability =
-  | "crm.read"
-  | "crm.write"
-  | "cost.view"
-  | "margin.view"
-  | "users.manage"
-  | "statuses.manage"
-  | "branch.switch"
-  | "mailbox.shared"
-  | "emails.purge"
-  | "sequence.configure"
-  | "audit.view"
-  | "import.run"
-  | "export.run";
+export const CAPABILITIES = [
+  "crm.read",
+  "crm.write",
+  "cost.view",
+  "margin.view",
+  "users.manage",
+  "users.delete",
+  "permission-sets.manage",
+  "statuses.manage",
+  "branch.switch",
+  "mailbox.shared",
+  "emails.purge",
+  "emails.manage",
+  "sequence.configure",
+  "audit.view",
+  "import.run",
+  "export.run",
+] as const;
 
+export type Capability = (typeof CAPABILITIES)[number];
+
+export interface CapabilityDefinition {
+  id: Capability;
+  label: string;
+  description: string;
+}
+
+export const CAPABILITY_DEFINITIONS: readonly CapabilityDefinition[] = [
+  { id: "crm.read", label: "View CRM records", description: "Read companies, contacts, opportunities, projects, and activities." },
+  { id: "crm.write", label: "Edit CRM records", description: "Create, update, and delete CRM records within the branch scope." },
+  { id: "cost.view", label: "View cost prices", description: "See vendor cost prices and other cost-restricted fields." },
+  { id: "margin.view", label: "View margins", description: "See margin values on quotations and reports." },
+  { id: "users.manage", label: "Manage users", description: "Create users and assign branches, roles, and permission sets." },
+  { id: "users.delete", label: "Delete users", description: "Permanently delete user accounts." },
+  { id: "permission-sets.manage", label: "Manage permission sets", description: "Create, edit, and assign globally scoped permission sets." },
+  { id: "statuses.manage", label: "Manage statuses", description: "Configure status picklists and their order." },
+  { id: "branch.switch", label: "Switch branches", description: "Change the active branch, including All Branches." },
+  { id: "mailbox.shared", label: "Use shared mailbox", description: "Read and send from the shared company mailbox." },
+  { id: "emails.purge", label: "Purge emails", description: "Permanently remove already-deleted email log rows." },
+  { id: "emails.manage", label: "Manage email review", description: "View deleted email logs and undo opt-outs." },
+  { id: "sequence.configure", label: "Configure numbering", description: "Change document number sequences." },
+  { id: "audit.view", label: "View audit history", description: "See audit and field-history views." },
+  { id: "import.run", label: "Run imports", description: "Run bulk data imports." },
+  { id: "export.run", label: "Run exports", description: "Generate CSV and XLSX exports." },
+] as const;
+
+const CAPABILITY_LOOKUP = new Set<string>(CAPABILITIES);
+
+export function isCapability(value: string): value is Capability {
+  return CAPABILITY_LOOKUP.has(value);
+}
+
+/**
+ * Base profile capabilities. Permission sets are additive on top of this map;
+ * there are no deny overrides in R1 (C-15).
+ */
 const ROLE_CAPABILITIES: Record<Role, ReadonlySet<Capability>> = {
   HEAD_ADMIN: new Set<Capability>([
     "crm.read",
@@ -28,10 +69,13 @@ const ROLE_CAPABILITIES: Record<Role, ReadonlySet<Capability>> = {
     "cost.view",
     "margin.view",
     "users.manage",
+    "users.delete",
+    "permission-sets.manage",
     "statuses.manage",
     "branch.switch",
     "mailbox.shared",
     "emails.purge",
+    "emails.manage",
     "sequence.configure",
     "audit.view",
     "import.run",
@@ -45,6 +89,7 @@ const ROLE_CAPABILITIES: Record<Role, ReadonlySet<Capability>> = {
     "users.manage",
     "statuses.manage",
     "mailbox.shared",
+    "emails.manage",
     "audit.view",
     "import.run",
     "export.run",
@@ -61,35 +106,167 @@ export function isKnownRole(role: string | null | undefined): role is Role {
   return role === "HEAD_ADMIN" || role === "BRANCH_ADMIN" || role === "STAFF";
 }
 
-export function capabilitiesForRole(role: string | null | undefined): Capability[] {
-  if (!isKnownRole(role)) return [];
-  return [...ROLE_CAPABILITIES[role]];
+export function baseCapabilitySet(role: string | null | undefined): ReadonlySet<Capability> {
+  if (!isKnownRole(role)) return new Set<Capability>();
+  return ROLE_CAPABILITIES[role];
 }
 
-export function hasCapability(role: string | null | undefined, cap: Capability): boolean {
-  if (!isKnownRole(role)) return false;
-  return ROLE_CAPABILITIES[role].has(cap);
+export function capabilitiesForRole(role: string | null | undefined): Capability[] {
+  return [...baseCapabilitySet(role)];
 }
 
 /**
- * Route-to-capability policy matrix used by both API guards and tests to ensure
- * sensitive endpoints never drift from documented role rules.
+ * Effective capabilities for a user: base role union every active permission
+ * set. Unknown capability strings are ignored (deny-by-default).
  */
-export const ROUTE_ACCESS_MATRIX: readonly {
+export function capabilitySet(
+  role: string | null | undefined,
+  extra: Iterable<string> = []
+): ReadonlySet<Capability> {
+  const caps = new Set<Capability>(baseCapabilitySet(role));
+  for (const value of extra) {
+    if (isCapability(value)) caps.add(value);
+  }
+  return caps;
+}
+
+/** Validated, de-duplicated capability list for writes and UI payloads. */
+export function sanitizeCapabilities(values: Iterable<string>): Capability[] {
+  const caps = new Set<Capability>();
+  for (const value of values) {
+    if (isCapability(value)) caps.add(value);
+  }
+  return CAPABILITIES.filter((cap) => caps.has(cap));
+}
+
+export function hasCapability(
+  caps: ReadonlySet<Capability> | null | undefined,
+  cap: Capability
+): boolean {
+  return caps?.has(cap) ?? false;
+}
+
+/**
+ * Route-to-capability policy matrix. Every API handler export is represented
+ * here; `tests/access/route-matrix.test.ts` fails if a route file or method is
+ * missing. Handlers enforce the policy at runtime via requireRouteAccess().
+ */
+export type RouteAccess = "authenticated" | "cron" | Capability;
+
+export interface RouteAccessRule {
   path: string;
   methods: readonly string[];
-  requiredCapability: Capability;
-}[] = [
-  { path: "/api/users", methods: ["GET", "POST"], requiredCapability: "users.manage" },
-  { path: "/api/users/[id]", methods: ["GET", "PUT"], requiredCapability: "users.manage" },
-  { path: "/api/status-definitions", methods: ["POST"], requiredCapability: "statuses.manage" },
-  { path: "/api/status-definitions/[id]", methods: ["PUT", "DELETE"], requiredCapability: "statuses.manage" },
-  { path: "/api/status-definitions/reorder", methods: ["PUT"], requiredCapability: "statuses.manage" },
-  { path: "/api/auth/switch-branch", methods: ["POST"], requiredCapability: "branch.switch" },
-  { path: "/api/emails/mailbox", methods: ["GET"], requiredCapability: "mailbox.shared" },
-  { path: "/api/admin/sequences", methods: ["GET", "PUT"], requiredCapability: "sequence.configure" },
-  { path: "/api/vendors/[id]/materials", methods: ["GET", "POST"], requiredCapability: "crm.read" },
+  access: RouteAccess;
+}
+
+export const ROUTE_ACCESS_MATRIX: readonly RouteAccessRule[] = [
+  // Setup & administration
+  { path: "/api/users", methods: ["GET", "POST"], access: "users.manage" },
+  { path: "/api/users/[id]", methods: ["GET", "PUT"], access: "users.manage" },
+  { path: "/api/users/[id]", methods: ["DELETE"], access: "users.delete" },
+  { path: "/api/permission-sets", methods: ["GET", "POST"], access: "permission-sets.manage" },
+  { path: "/api/permission-sets/[id]", methods: ["GET", "PUT", "DELETE"], access: "permission-sets.manage" },
+  { path: "/api/status-definitions", methods: ["GET"], access: "authenticated" },
+  { path: "/api/status-definitions", methods: ["POST"], access: "statuses.manage" },
+  { path: "/api/status-definitions/[id]", methods: ["PUT", "DELETE"], access: "statuses.manage" },
+  { path: "/api/status-definitions/reorder", methods: ["PUT"], access: "statuses.manage" },
+  { path: "/api/admin/sequences", methods: ["GET", "PUT"], access: "sequence.configure" },
+  { path: "/api/auth/switch-branch", methods: ["POST"], access: "branch.switch" },
+  { path: "/api/branches", methods: ["GET"], access: "authenticated" },
+  { path: "/api/profile", methods: ["GET", "PUT"], access: "authenticated" },
+  { path: "/api/saved-views", methods: ["GET", "POST"], access: "authenticated" },
+  { path: "/api/saved-views/[id]", methods: ["DELETE"], access: "authenticated" },
+
+  // CRM records
+  { path: "/api/dashboard", methods: ["GET"], access: "authenticated" },
+  { path: "/api/search", methods: ["GET"], access: "crm.read" },
+  { path: "/api/reports", methods: ["GET"], access: "crm.read" },
+  { path: "/api/reports/weekly", methods: ["GET"], access: "crm.read" },
+  { path: "/api/reports/notes", methods: ["PUT"], access: "crm.write" },
+  { path: "/api/companies", methods: ["GET"], access: "crm.read" },
+  { path: "/api/companies", methods: ["POST"], access: "crm.write" },
+  { path: "/api/companies/[id]", methods: ["GET"], access: "crm.read" },
+  { path: "/api/companies/[id]", methods: ["PUT", "DELETE"], access: "crm.write" },
+  { path: "/api/contacts", methods: ["GET"], access: "crm.read" },
+  { path: "/api/contacts", methods: ["POST"], access: "crm.write" },
+  { path: "/api/contacts/[id]", methods: ["GET"], access: "crm.read" },
+  { path: "/api/contacts/[id]", methods: ["PUT", "DELETE"], access: "crm.write" },
+  { path: "/api/leads", methods: ["GET"], access: "crm.read" },
+  { path: "/api/leads", methods: ["POST"], access: "crm.write" },
+  { path: "/api/leads/[id]", methods: ["GET"], access: "crm.read" },
+  { path: "/api/leads/[id]", methods: ["PUT", "DELETE"], access: "crm.write" },
+  { path: "/api/projects", methods: ["GET"], access: "crm.read" },
+  { path: "/api/projects", methods: ["POST"], access: "crm.write" },
+  { path: "/api/projects/[id]", methods: ["GET"], access: "crm.read" },
+  { path: "/api/projects/[id]", methods: ["PUT", "DELETE"], access: "crm.write" },
+  { path: "/api/activities", methods: ["GET"], access: "crm.read" },
+  { path: "/api/activities", methods: ["POST"], access: "crm.write" },
+  { path: "/api/activities/[id]", methods: ["GET"], access: "crm.read" },
+  { path: "/api/activities/[id]", methods: ["PUT", "DELETE"], access: "crm.write" },
+  { path: "/api/documents", methods: ["GET"], access: "crm.read" },
+  { path: "/api/documents", methods: ["POST"], access: "crm.write" },
+  { path: "/api/documents/[id]", methods: ["DELETE"], access: "crm.write" },
+  { path: "/api/vendors", methods: ["GET"], access: "crm.read" },
+  { path: "/api/vendors", methods: ["POST"], access: "crm.write" },
+  { path: "/api/vendors/[id]", methods: ["GET"], access: "crm.read" },
+  { path: "/api/vendors/[id]", methods: ["PUT", "DELETE"], access: "crm.write" },
+  { path: "/api/vendors/[id]/contacts", methods: ["GET"], access: "crm.read" },
+  { path: "/api/vendors/[id]/contacts", methods: ["POST"], access: "crm.write" },
+  { path: "/api/vendors/contacts/[id]", methods: ["PUT", "DELETE"], access: "crm.write" },
+  { path: "/api/vendors/[id]/materials", methods: ["GET"], access: "crm.read" },
+  { path: "/api/vendors/[id]/materials", methods: ["POST"], access: "crm.write" },
+  { path: "/api/vendors/materials/[id]", methods: ["PUT", "DELETE"], access: "crm.write" },
+  { path: "/api/products", methods: ["GET"], access: "crm.read" },
+  { path: "/api/products", methods: ["POST"], access: "crm.write" },
+  { path: "/api/products/[id]", methods: ["GET"], access: "crm.read" },
+  { path: "/api/products/[id]", methods: ["PUT", "DELETE"], access: "crm.write" },
+  { path: "/api/products/import", methods: ["POST"], access: "import.run" },
+  { path: "/api/vendors/import", methods: ["POST"], access: "cost.view" },
+  { path: "/api/import", methods: ["POST"], access: "import.run" },
+  { path: "/api/export", methods: ["GET"], access: "export.run" },
+
+  // Email
+  { path: "/api/emails", methods: ["GET"], access: "authenticated" },
+  { path: "/api/emails/[id]", methods: ["DELETE"], access: "authenticated" },
+  { path: "/api/emails/send", methods: ["POST"], access: "authenticated" },
+  { path: "/api/emails/bulk-send", methods: ["POST"], access: "authenticated" },
+  { path: "/api/emails/check-replies", methods: ["GET", "POST"], access: "cron" },
+  { path: "/api/emails/logs", methods: ["GET"], access: "authenticated" },
+  { path: "/api/emails/mailbox", methods: ["GET"], access: "mailbox.shared" },
+  { path: "/api/emails/opt-out", methods: ["POST"], access: "authenticated" },
+  { path: "/api/emails/status", methods: ["GET"], access: "authenticated" },
+  { path: "/api/emails/templates", methods: ["GET"], access: "authenticated" },
+  { path: "/api/emails/templates", methods: ["POST"], access: "emails.manage" },
+  { path: "/api/emails/templates/[id]", methods: ["GET"], access: "authenticated" },
+  { path: "/api/emails/templates/[id]", methods: ["PUT", "DELETE"], access: "emails.manage" },
 ] as const;
+
+function routePattern(path: string): RegExp {
+  const escaped = path
+    .split("/")
+    .map((segment) => {
+      if (segment.startsWith("[...") && segment.endsWith("]")) return ".*";
+      if (segment.startsWith("[") && segment.endsWith("]")) return "[^/]+";
+      return segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    })
+    .join("/");
+  return new RegExp(`^${escaped}/?$`);
+}
+
+const ROUTE_MATCHERS = ROUTE_ACCESS_MATRIX.map((rule) => ({
+  rule,
+  pattern: routePattern(rule.path),
+}));
+
+/** Policy for an actual request pathname + method, or null when undeclared. */
+export function routeAccessFor(pathname: string, method: string): RouteAccess | null {
+  const upper = method.toUpperCase();
+  for (const entry of ROUTE_MATCHERS) {
+    if (!entry.rule.methods.includes(upper)) continue;
+    if (entry.pattern.test(pathname)) return entry.rule.access;
+  }
+  return null;
+}
 
 /** Fields hidden from callers lacking `cost.view` / `margin.view`. */
 export const COST_RESTRICTED_FIELDS = new Set([
@@ -113,8 +290,11 @@ export const COST_RESTRICTED_FIELDS = new Set([
  * Server-side FLS projection: recursively removes cost/margin/vendor-discount
  * keys when the caller lacks `cost.view`. Returns a clean deep copy.
  */
-export function projectForRole<T>(data: T, role: string | null | undefined): T {
-  if (hasCapability(role, "cost.view")) {
+export function projectForCapabilities<T>(
+  data: T,
+  caps: ReadonlySet<Capability> | null | undefined
+): T {
+  if (hasCapability(caps, "cost.view")) {
     return data;
   }
   return JSON.parse(

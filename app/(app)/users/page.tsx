@@ -4,7 +4,8 @@ import { useEffect, useState, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { User, Branch } from "@/lib/types";
+import type { User, Branch, PermissionSet } from "@/lib/types";
+import { useCapabilities } from "@/components/shell/capabilities-context";
 import {
   Badge,
   Button,
@@ -22,13 +23,25 @@ const ROLES = ["HEAD_ADMIN", "BRANCH_ADMIN", "STAFF"];
 
 export default function UsersPage() {
   const { data: session } = useSession();
+  const caps = useCapabilities();
+  const canManageUsers = caps.has("users.manage");
+  const canDeleteUsers = caps.has("users.delete");
+  const canAssignSets = caps.has("permission-sets.manage");
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [permissionSets, setPermissionSets] = useState<PermissionSet[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: "STAFF", branchId: "" });
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    password: "",
+    role: "STAFF",
+    branchId: "",
+    permissionSetIds: [] as string[],
+  });
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -62,10 +75,23 @@ export default function UsersPage() {
     }
   }, []);
 
+  const fetchPermissionSets = useCallback(async () => {
+    if (!canAssignSets) return;
+    try {
+      const res = await fetch("/api/permission-sets");
+      if (!res.ok) return;
+      const data = await res.json();
+      setPermissionSets(Array.isArray(data.data) ? data.data : []);
+    } catch {
+      setPermissionSets([]);
+    }
+  }, [canAssignSets]);
+
   useEffect(() => {
     fetchUsers();
     fetchBranches();
-  }, [fetchUsers, fetchBranches]);
+    fetchPermissionSets();
+  }, [fetchUsers, fetchBranches, fetchPermissionSets]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,8 +100,9 @@ export default function UsersPage() {
     try {
       const url = editingId ? `/api/users/${editingId}` : "/api/users";
       const method = editingId ? "PUT" : "POST";
-      const body: Record<string, string | boolean | undefined> = { ...form };
+      const body: Record<string, unknown> = { ...form };
       if (editingId && !body.password) delete body.password;
+      if (!canAssignSets) delete body.permissionSetIds;
 
       const res = await fetch(url, {
         method,
@@ -91,7 +118,7 @@ export default function UsersPage() {
       toast.success(editingId ? "User updated" : "User created");
       setShowForm(false);
       setEditingId(null);
-      setForm({ name: "", email: "", password: "", role: "STAFF", branchId: "" });
+      setForm({ name: "", email: "", password: "", role: "STAFF", branchId: "", permissionSetIds: [] });
       fetchUsers();
     } catch {
       setFormError("Failed to save user");
@@ -101,10 +128,26 @@ export default function UsersPage() {
   };
 
   const handleEdit = (u: User) => {
-    setForm({ name: u.name, email: u.email, password: "", role: u.role, branchId: u.branch?.id || "" });
+    setForm({
+      name: u.name,
+      email: u.email,
+      password: "",
+      role: u.role,
+      branchId: u.branch?.id || "",
+      permissionSetIds: (u.permissionSets || []).map((set) => set.id),
+    });
     setEditingId(u.id);
     setShowForm(true);
     setFormError("");
+  };
+
+  const togglePermissionSet = (setId: string) => {
+    setForm((current) => ({
+      ...current,
+      permissionSetIds: current.permissionSetIds.includes(setId)
+        ? current.permissionSetIds.filter((id) => id !== setId)
+        : [...current.permissionSetIds, setId],
+    }));
   };
 
   const handleDelete = async () => {
@@ -143,7 +186,7 @@ export default function UsersPage() {
     }
   };
 
-  if (!isHeadAdmin && session?.user?.role !== "BRANCH_ADMIN") {
+  if (!canManageUsers) {
     return (
       <div className="page">
         <ErrorBanner message="Access denied. Admin only." />
@@ -162,7 +205,14 @@ export default function UsersPage() {
             onClick={() => {
               setShowForm(true);
               setEditingId(null);
-              setForm({ name: "", email: "", password: "", role: "STAFF", branchId: session?.user?.branchId || "" });
+              setForm({
+                name: "",
+                email: "",
+                password: "",
+                role: "STAFF",
+                branchId: session?.user?.branchId || "",
+                permissionSetIds: [],
+              });
               setFormError("");
             }}
           >
@@ -173,7 +223,12 @@ export default function UsersPage() {
 
       <ErrorBanner message={error} />
 
-      <Modal open={showForm} title={editingId ? "Edit User" : "New User"} onClose={() => { setShowForm(false); setEditingId(null); }}>
+      <Modal
+        open={showForm}
+        title={editingId ? "Edit User" : "New User"}
+        onClose={() => { setShowForm(false); setEditingId(null); }}
+        width={canAssignSets ? 720 : 560}
+      >
         <form onSubmit={handleSubmit}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -199,6 +254,43 @@ export default function UsersPage() {
                 </select>
               </FormField>
             )}
+            {canAssignSets && (
+              <FormField label="Permission Sets" span={2}>
+                {permissionSets.length === 0 ? (
+                  <p className="text-[12px] text-ink-muted">
+                    No permission sets yet. Create one under Setup → Permission Sets.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {permissionSets.map((set) => {
+                      const checked = form.permissionSetIds.includes(set.id);
+                      return (
+                        <label
+                          key={set.id}
+                          className={`flex cursor-pointer items-start gap-2 rounded border px-2.5 py-2 text-[12px] ${
+                            checked ? "border-brand bg-brand-light" : "border-line bg-white"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={checked}
+                            onChange={() => togglePermissionSet(set.id)}
+                          />
+                          <span>
+                            <span className="block font-medium text-ink">{set.name}</span>
+                            <span className="block text-[11px] text-ink-muted">
+                              {set.capabilities.length} capabilities
+                              {set.isActive ? "" : " · inactive"}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </FormField>
+            )}
           </div>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
@@ -219,7 +311,7 @@ export default function UsersPage() {
         {!loading && users.length === 0 && !error ? (
           <EmptyState message="No users yet — add your first team member." />
         ) : (
-          <Table columns={["Name", "Email", "Role", "Branch", "Status", "Actions"]}>
+          <Table columns={["Name", "Email", "Role", "Branch", "Permission Sets", "Status", "Actions"]}>
             {users.map((u) => (
               <tr key={u.id} className="text-[12px]">
                 <td className="font-medium text-ink">{u.name}</td>
@@ -230,6 +322,19 @@ export default function UsersPage() {
                   </Badge>
                 </td>
                 <td className="text-ink-muted">{u.branch?.name || "—"}</td>
+                <td>
+                  <div className="flex flex-wrap gap-1">
+                    {(u.permissionSets || []).length === 0 ? (
+                      <span className="text-ink-muted">—</span>
+                    ) : (
+                      (u.permissionSets || []).map((set) => (
+                        <Badge key={set.id} color="blue">
+                          {set.name}
+                        </Badge>
+                      ))
+                    )}
+                  </div>
+                </td>
                 <td>
                   <Badge color={u.isActive ? "green" : "red"}>
                     {u.isActive ? "Active" : "Inactive"}
@@ -242,7 +347,7 @@ export default function UsersPage() {
                   <Button variant="ghost" size="sm" onClick={() => handleToggleActive(u)}>
                     {u.isActive ? "Deactivate" : "Activate"}
                   </Button>
-                  {isHeadAdmin && u.id !== session?.user?.id && (
+                  {canDeleteUsers && u.id !== session?.user?.id && (
                     <Button variant="ghost" size="sm" className="text-danger" onClick={() => setDeleteTarget({ id: u.id, name: u.email })}>
                       <Trash2 size={12} /> Delete
                     </Button>
@@ -250,7 +355,7 @@ export default function UsersPage() {
                 </td>
               </tr>
             ))}
-            {users.length === 0 && <EmptyRow colSpan={6} message={loading ? "Loading…" : "No users found"} />}
+            {users.length === 0 && <EmptyRow colSpan={7} message={loading ? "Loading…" : "No users found"} />}
           </Table>
         )}
       </div>

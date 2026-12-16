@@ -1,16 +1,18 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma, CompanyType, AccreditationStatus } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireAuth, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, requireBranchId } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { isValidStatus } from "@/lib/status";
 import { isCompanyType, isAccreditationStatus } from "@/lib/enums";
 import { parseOr400, readJson } from "@/lib/validations";
 import { companyCreateSchema } from "@/lib/validations/company";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     const { searchParams } = new URL(request.url);
@@ -74,6 +76,8 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching companies:", error);
     return NextResponse.json({ error: "Failed to fetch companies" }, { status: 500 });
   }
@@ -81,7 +85,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "POST");
     const branchId = await requireBranchId();
 
     const parsed = parseOr400(companyCreateSchema, await readJson(request));
@@ -157,10 +161,12 @@ export async function POST(request: Request) {
       },
     });
 
-    await logAudit({ userId: session.user.id, branchId, action: "CREATE", entity: "company", entityId: company.id, details: { companyId: company.id, companyName: company.name, label: company.name } });
+    await logAudit({ userId: session.id, branchId, action: "CREATE", entity: "company", entityId: company.id, details: { companyId: company.id, companyName: company.name, label: company.name } });
 
     return NextResponse.json(company, { status: 201 });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error creating company:", error);
     return NextResponse.json({ error: "Failed to create company" }, { status: 500 });
   }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireAuth, getBranchFilter } from "@/lib/branch";
+import { requireViewer } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 import { checkReplies } from "@/lib/reply-check";
 import { isValidCronAuth } from "@/lib/cron-auth";
 import { logAudit } from "@/lib/audit";
@@ -13,13 +14,20 @@ async function handle(request: Request) {
   let userId: string | undefined;
   if (!isCron) {
     try {
-      const session = await requireAuth();
-      userId = session.user.id as string;
       // Manual triggers only update companies in the caller's branch;
       // cron (no session) runs across all branches.
-      const branchFilter = await getBranchFilter();
-      branchId = branchFilter.branchId;
-    } catch {
+      const viewer = await requireViewer();
+      userId = viewer.id;
+      if (!(viewer.role === "HEAD_ADMIN" && !viewer.activeBranchId)) {
+        const effectiveBranch = viewer.activeBranchId || viewer.branchId;
+        if (!effectiveBranch) {
+          return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        }
+        branchId = effectiveBranch;
+      }
+    } catch (error) {
+      const denied = accessErrorResponse(error);
+      if (denied) return denied;
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
   }

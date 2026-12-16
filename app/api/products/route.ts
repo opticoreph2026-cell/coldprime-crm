@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireAuth, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, requireBranchId } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { productCreateSchema, toLeadTimeDays } from "@/lib/validations/product";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     const { searchParams } = new URL(request.url);
@@ -43,6 +45,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ data: products, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching products:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
@@ -50,7 +54,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "POST");
     const branchId = await requireBranchId();
 
     const parsed = parseOr400(productCreateSchema, await readJson(request));
@@ -84,6 +88,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json(product, { status: 201 });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error creating product:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }

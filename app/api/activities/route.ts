@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireAuth, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, requireBranchId } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { activityCreateSchema } from "@/lib/validations/activity";
 import { logAudit } from "@/lib/audit";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     const { searchParams } = new URL(request.url);
@@ -66,6 +68,8 @@ export async function GET(request: Request) {
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching activities:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
@@ -73,7 +77,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "POST");
     const branchId = await requireBranchId();
 
     const parsed = parseOr400(activityCreateSchema, await readJson(request));
@@ -114,8 +118,8 @@ export async function POST(request: Request) {
         type,
         date: date ? new Date(date) : new Date(),
         time: time?.trim() || null,
-        performedBy: performedBy?.trim() || session.user.name || null,
-        performedById: session.user.id,
+        performedBy: performedBy?.trim() || session.name || null,
+        performedById: session.id,
         contactPerson: contactPerson?.trim() || null,
         description: description?.trim() || null,
         result: result?.trim() || null,
@@ -125,10 +129,12 @@ export async function POST(request: Request) {
       },
     });
 
-    await logAudit({ userId: session.user.id, branchId, action: "CREATE", entity: "activity", entityId: activity.id, details: { companyId: companyId || null, companyName, label: type } });
+    await logAudit({ userId: session.id, branchId, action: "CREATE", entity: "activity", entityId: activity.id, details: { companyId: companyId || null, companyName, label: type } });
 
     return NextResponse.json(activity, { status: 201 });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error creating activity:", error);
     return NextResponse.json({ error: "Failed to create activity" }, { status: 500 });
   }

@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { sendEmail, fillTemplate, logEmail } from "@/lib/email";
 import { logAudit } from "@/lib/audit";
 import { ensureOptOutLine, evaluateEmailGuard } from "@/lib/email/guard";
 import { startOfDayPH, addDaysISO, todayPH } from "@/lib/dates";
 import { parseOr400, readJson } from "@/lib/validations";
 import { emailSendSchema } from "@/lib/validations/email";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function POST(request: Request) {
   let toEmail = "";
@@ -20,7 +22,7 @@ export async function POST(request: Request) {
   let session;
   let branchFilter;
   try {
-    try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    session = await requireRouteAccess(request, "POST");
     branchFilter = await getBranchFilter();
     const parsed = parseOr400(emailSendSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
@@ -52,7 +54,7 @@ export async function POST(request: Request) {
         companyName: companyName || "",
         contactName: toName || "",
         branchName,
-        senderName: fromName || session.user.name || "Coldprime CRM",
+        senderName: fromName || session.name || "Coldprime CRM",
         branchLocation: "",
         targetDate: "",
       };
@@ -75,7 +77,7 @@ export async function POST(request: Request) {
     const [sentLast7Days, sentAllTime, sentToday] = await Promise.all([
       prisma.emailLog.count({ where: { toEmail: toEmailMatch, status: "SENT", sentAt: { gte: sevenDaysAgo } } }),
       prisma.emailLog.count({ where: { toEmail: toEmailMatch, status: "SENT" } }),
-      prisma.emailLog.count({ where: { fromUserId: session.user.id!, status: "SENT", sentAt: { gte: todayStart } } }),
+      prisma.emailLog.count({ where: { fromUserId: session.id!, status: "SENT", sentAt: { gte: todayStart } } }),
     ]);
 
     const rawTemplate = templateId
@@ -121,18 +123,18 @@ export async function POST(request: Request) {
         where: { OR: [{ email: toEmail }, { contacts: { some: { email: toEmail } } }] },
         select: { branchId: true },
       });
-      logBranchId = recipient?.branchId ?? session.user.branchId ?? undefined;
+      logBranchId = recipient?.branchId ?? session.branchId ?? undefined;
     }
 
     try {
-      if (logBranchId) await logEmail(logBranchId, templateId || null, session.user.id!, toEmail, toName || null, finalSubject, "SENT", null, { messageId: result.id, cc });
+      if (logBranchId) await logEmail(logBranchId, templateId || null, session.id!, toEmail, toName || null, finalSubject, "SENT", null, { messageId: result.id, cc });
     } catch (logErr) {
       console.error("Email sent but logging failed:", logErr);
     }
 
     try {
       if (logBranchId) {
-        await logAudit({ userId: session.user.id, branchId: logBranchId, action: "CREATE", entity: "email", details: { companyId: null, companyName: companyName || null, label: finalSubject } });
+        await logAudit({ userId: session.id, branchId: logBranchId, action: "CREATE", entity: "email", details: { companyId: null, companyName: companyName || null, label: finalSubject } });
       }
     } catch (auditErr) {
       console.error("Email audit failed:", auditErr);
@@ -175,7 +177,7 @@ export async function POST(request: Request) {
         for (const lead of nurtureLeads) {
           await prisma.lead.update({ where: { id: lead.id }, data: { status: "Nurture" } });
           await logAudit({
-            userId: session.user.id,
+            userId: session.id,
             branchId: lead.branchId,
             action: "STATUS_CHANGE",
             entity: "lead",
@@ -194,12 +196,14 @@ export async function POST(request: Request) {
       data: result,
       warnings: guard.warnings,
     });
-  } catch (error: unknown) {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     const msg = error instanceof Error ? error.message : "Failed to send email";
     console.error("Error sending email:", error);
     if (session) {
       const failBranch = logBranchId ?? branchFilter?.branchId;
-      try { if (failBranch) await logEmail(failBranch, templateId || null, session.user.id!, toEmail, toName, subject, "FAILED", msg); } catch {}
+      try { if (failBranch) await logEmail(failBranch, templateId || null, session.id!, toEmail, toName, subject, "FAILED", msg); } catch {}
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }

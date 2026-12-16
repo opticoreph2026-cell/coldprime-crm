@@ -3,27 +3,23 @@
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { reportNoteSchema } from "@/lib/validations/report";
 import { mondayOf, startOfDayPH, toISODate } from "@/lib/dates";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function PUT(request: Request) {
   try {
-    let session;
-    try {
-      session = await requireAuth();
-    } catch {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const session = await requireRouteAccess(request, "PUT");
 
     const parsed = parseOr400(reportNoteSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const { weekStart, highlights, blockers } = parsed.data;
 
     const user = await prisma.user.findUnique({
-      where: { id: session.user.id as string },
+      where: { id: session.id as string },
       select: { branchId: true, activeBranchId: true },
     });
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -40,9 +36,9 @@ export async function PUT(request: Request) {
     };
 
     const note = await prisma.weeklyReportNote.upsert({
-      where: { userId_weekStart: { userId: session.user.id as string, weekStart: weekStartAt } },
+      where: { userId_weekStart: { userId: session.id as string, weekStart: weekStartAt } },
       create: {
-        userId: session.user.id as string,
+        userId: session.id as string,
         branchId,
         weekStart: weekStartAt,
         ...data,
@@ -51,7 +47,7 @@ export async function PUT(request: Request) {
     });
 
     await logAudit({
-      userId: session.user.id as string,
+      userId: session.id as string,
       branchId,
       action: "UPSERT",
       entity: "weekly_report_note",
@@ -64,6 +60,8 @@ export async function PUT(request: Request) {
       weekStart: toISODate(weekStartAt),
     });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error saving report note:", error);
     return NextResponse.json({ error: "Failed to save note" }, { status: 500 });
   }

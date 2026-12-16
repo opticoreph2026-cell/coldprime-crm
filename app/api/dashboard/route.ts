@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { addDaysISO, currentWeekRange, mondayOf, startOfDayPH, todayPH } from "@/lib/dates";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     // Manila calendar boundaries (never mutate a shared Date - lib/dates helpers).
@@ -136,6 +138,8 @@ export async function GET() {
       })),
     });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching dashboard stats:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }

@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireAuth, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, requireBranchId } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { projectCreateSchema } from "@/lib/validations/project";
 import { logAudit } from "@/lib/audit";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     const { searchParams } = new URL(request.url);
@@ -49,6 +51,8 @@ export async function GET(request: Request) {
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching projects:", error);
     return NextResponse.json({ error: "Failed to fetch projects" }, { status: 500 });
   }
@@ -56,7 +60,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "POST");
     const branchId = await requireBranchId();
 
     const parsed = parseOr400(projectCreateSchema, await readJson(request));
@@ -116,10 +120,12 @@ export async function POST(request: Request) {
       },
     });
 
-    await logAudit({ userId: session.user.id, branchId, action: "CREATE", entity: "project", entityId: project.id, details: { companyId, companyName: company.name, label: project.projectName } });
+    await logAudit({ userId: session.id, branchId, action: "CREATE", entity: "project", entityId: project.id, details: { companyId, companyName: company.name, label: project.projectName } });
 
     return NextResponse.json(project, { status: 201 });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error creating project:", error);
     return NextResponse.json({ error: "Failed to create project" }, { status: 500 });
   }

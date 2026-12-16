@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireAuth, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, requireBranchId } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { contactCreateSchema } from "@/lib/validations/contact";
 import { logAudit } from "@/lib/audit";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     const { searchParams } = new URL(request.url);
@@ -47,6 +49,8 @@ export async function GET(request: Request) {
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching contacts:", error);
     return NextResponse.json({ error: "Failed to fetch contacts" }, { status: 500 });
   }
@@ -54,7 +58,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "POST");
     const branchId = await requireBranchId();
 
     const parsed = parseOr400(contactCreateSchema, await readJson(request));
@@ -90,10 +94,12 @@ export async function POST(request: Request) {
     });
 
     const label = `${contact.firstName}${contact.lastName ? " " + contact.lastName : ""}`;
-    await logAudit({ userId: session.user.id, branchId, action: "CREATE", entity: "contact", entityId: contact.id, details: { companyId, companyName: company.name, label } });
+    await logAudit({ userId: session.id, branchId, action: "CREATE", entity: "contact", entityId: contact.id, details: { companyId, companyName: company.name, label } });
 
     return NextResponse.json(contact, { status: 201 });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error creating contact:", error);
     return NextResponse.json({ error: "Failed to create contact" }, { status: 500 });
   }

@@ -1,20 +1,24 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, requireBranchId } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { emailTemplateCreateSchema } from "@/lib/validations/email-template";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
     const templates = await prisma.emailTemplate.findMany({
       where: { ...branchFilter, isActive: true },
       orderBy: { createdAt: "desc" },
     });
     return NextResponse.json({ data: templates });
-  } catch (error: unknown) {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     const msg = error instanceof Error ? error.message : "Unknown error";
     if (msg === "No branch assigned") return NextResponse.json({ error: "No branch assigned" }, { status: 400 });
     console.error("Error fetching templates:", error);
@@ -24,8 +28,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    let session;
-    try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "POST");
     let branchId: string;
     try {
       branchId = await requireBranchId();
@@ -51,7 +54,7 @@ export async function POST(request: Request) {
     });
 
     await logAudit({
-      userId: session.user.id as string,
+      userId: session.id as string,
       branchId,
       action: "CREATE",
       entity: "email_template",
@@ -60,7 +63,9 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json(template, { status: 201 });
-  } catch (error: unknown) {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     const msg = error instanceof Error ? error.message : "Failed to save template";
     if ((error as { code?: string })?.code === "P2002" || msg.includes("Unique constraint")) {
       return NextResponse.json(

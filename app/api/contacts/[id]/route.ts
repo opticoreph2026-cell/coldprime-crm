@@ -1,17 +1,19 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { contactUpdateSchema } from "@/lib/validations/contact";
 import { conflictResponse } from "@/lib/concurrency";
 import { logAudit } from "@/lib/audit";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -21,7 +23,9 @@ export async function GET(
     });
     if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json(contact);
-  } catch {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
 }
@@ -31,7 +35,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "PUT");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -67,9 +71,11 @@ export async function PUT(
 
     const contact = await prisma.contact.findUniqueOrThrow({ where: { id } });
     const label = `${contact.firstName}${contact.lastName ? " " + contact.lastName : ""}`;
-    await logAudit({ userId: session.user.id, branchId: existing.branchId, action: "UPDATE", entity: "contact", entityId: id, details: { companyId: existing.companyId, label, version: contact.version } });
+    await logAudit({ userId: session.id, branchId: existing.branchId, action: "UPDATE", entity: "contact", entityId: id, details: { companyId: existing.companyId, label, version: contact.version } });
     return NextResponse.json(contact);
-  } catch {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
 }
@@ -79,7 +85,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "DELETE");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -91,9 +97,11 @@ export async function DELETE(
       data: { deletedAt: new Date(), version: { increment: 1 } },
     });
     const delLabel = `${existing.firstName}${existing.lastName ? " " + existing.lastName : ""}`;
-    await logAudit({ userId: session.user.id, branchId: existing.branchId, action: "SOFT_DELETE", entity: "contact", entityId: id, details: { companyId: existing.companyId, label: delLabel } });
+    await logAudit({ userId: session.id, branchId: existing.branchId, action: "SOFT_DELETE", entity: "contact", entityId: id, details: { companyId: existing.companyId, label: delLabel } });
     return NextResponse.json({ success: true });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error deleting contact:", error);
     return NextResponse.json({ error: "Failed to delete contact" }, { status: 500 });
   }

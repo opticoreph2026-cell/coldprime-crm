@@ -1,17 +1,19 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { projectUpdateSchema } from "@/lib/validations/project";
 import { conflictResponse } from "@/lib/concurrency";
 import { logAudit } from "@/lib/audit";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -25,7 +27,9 @@ export async function GET(
     });
     if (!project) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json(project);
-  } catch {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
 }
@@ -35,7 +39,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "PUT");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -85,13 +89,15 @@ export async function PUT(
     const project = await prisma.project.findUniqueOrThrow({ where: { id } });
 
     const projectLabel = project.projectName;
-    const auditBase = { userId: session.user.id, branchId: existing.branchId, entity: "project" as const, entityId: id, details: { companyId: existing.companyId, companyName: existing.company?.name || null, label: projectLabel, version: project.version } };
+    const auditBase = { userId: session.id, branchId: existing.branchId, entity: "project" as const, entityId: id, details: { companyId: existing.companyId, companyName: existing.company?.name || null, label: projectLabel, version: project.version } };
     await logAudit({ ...auditBase, action: "UPDATE" });
     if (body.status !== undefined && body.status !== existing.status) {
       await logAudit({ ...auditBase, action: "STATUS_CHANGE", details: { ...auditBase.details, from: existing.status, to: project.status } });
     }
     return NextResponse.json(project);
-  } catch {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
 }
@@ -101,7 +107,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "DELETE");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -112,9 +118,11 @@ export async function DELETE(
       where: { id },
       data: { deletedAt: new Date(), version: { increment: 1 } },
     });
-    await logAudit({ userId: session.user.id, branchId: existing.branchId, action: "SOFT_DELETE", entity: "project", entityId: id, details: { companyId: existing.companyId, companyName: existing.company?.name || null, label: existing.projectName } });
+    await logAudit({ userId: session.id, branchId: existing.branchId, action: "SOFT_DELETE", entity: "project", entityId: id, details: { companyId: existing.companyId, companyName: existing.company?.name || null, label: existing.projectName } });
     return NextResponse.json({ success: true });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error deleting project:", error);
     return NextResponse.json({ error: "Failed to delete project" }, { status: 500 });
   }

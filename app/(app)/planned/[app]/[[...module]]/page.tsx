@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CalendarClock } from "lucide-react";
-import { APPS } from "@/lib/apps";
+import { appsForCapabilities } from "@/lib/apps";
+import { resolveViewer } from "@/lib/access-server";
 
 export default async function PlannedPage({
   params,
@@ -9,12 +10,18 @@ export default async function PlannedPage({
   params: Promise<{ app: string; module?: string[] }>;
 }) {
   const { app: appId, module } = await params;
-  const app = APPS.find((candidate) => candidate.id === appId);
+  const viewer = await resolveViewer();
+  const app = viewer
+    ? appsForCapabilities(viewer.capabilities).find((candidate) => candidate.id === appId)
+    : undefined;
 
   if (!app || !app.planned) notFound();
 
   const moduleId = module?.[0];
-  const tab = app.tabs.find((candidate) => candidate.id === moduleId) ?? app.tabs[0];
+  const tab = moduleId
+    ? app.tabs.find((candidate) => candidate.id === moduleId)
+    : app.tabs[0];
+  if (!tab) notFound();
   const Icon = app.icon;
 
   return (

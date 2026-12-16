@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "DELETE");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -19,6 +21,8 @@ export async function DELETE(
     await logAudit({ branchId: existing.branchId, action: "DELETE", entity: "document", entityId: id, details: { fileName: existing.fileName } });
     return NextResponse.json({ success: true });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error deleting document:", error);
     return NextResponse.json({ error: "Failed to delete document" }, { status: 500 });
   }

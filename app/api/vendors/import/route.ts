@@ -4,12 +4,14 @@
 // canViewVendorCost() may use it (STAFF get 403).
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireAuth, requireBranchId } from "@/lib/branch";
+import { requireBranchId } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { viewerCanSeeCost } from "@/lib/cost";
 import { parsePriceList, PriceRow } from "@/lib/price-list";
 import { parseOr400 } from "@/lib/validations";
 import { vendorImportFieldsSchema, fdString } from "@/lib/validations/import";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 const ALLOWED_EXTENSIONS = [".csv", ".txt", ".xlsx"];
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
@@ -26,7 +28,7 @@ function rowKey(vendorIdOrName: string, row: PriceRow): string {
 
 export async function POST(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "POST");
     const branchId = await requireBranchId();
 
     // Cost import is a restricted endpoint (company policy, lib/cost.ts).
@@ -165,6 +167,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error importing price list:", error);
     return NextResponse.json({ error: "Import failed" }, { status: 500 });
   }

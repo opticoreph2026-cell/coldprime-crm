@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { emailTemplateUpdateSchema } from "@/lib/validations/email-template";
 import { logAudit } from "@/lib/audit";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
     const { id } = await params;
     if (!id) return NextResponse.json({ error: "ID required" }, { status: 400 });
@@ -17,7 +19,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     });
     if (!template) return NextResponse.json({ error: "Template not found" }, { status: 404 });
     return NextResponse.json(template);
-  } catch (error: unknown) {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     const msg = error instanceof Error ? error.message : "Unknown error";
     if (msg === "No branch assigned") return NextResponse.json({ error: "No branch assigned" }, { status: 400 });
     console.error("Error fetching template:", error);
@@ -27,7 +31,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "PUT");
     const branchFilter = await getBranchFilter();
     const { id } = await params;
     const parsed = parseOr400(emailTemplateUpdateSchema, await readJson(request));
@@ -41,7 +45,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       data: { name, subject, body: bodyContent, category, updatedAt: new Date() },
     });
     return NextResponse.json({ success: true });
-  } catch (error: unknown) {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     const msg = error instanceof Error ? error.message : "Unknown error";
     if ((error as { code?: string })?.code === "P2002" || msg.includes("Unique constraint")) {
       return NextResponse.json(
@@ -57,8 +63,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    let session;
-    try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "DELETE");
     const branchFilter = await getBranchFilter();
     const { id } = await params;
     if (!id) return NextResponse.json({ error: "ID required" }, { status: 400 });
@@ -75,7 +80,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     await prisma.emailLog.updateMany({ where: { templateId: id }, data: { templateId: null } });
     await prisma.emailTemplate.delete({ where: { id } });
     await logAudit({
-      userId: session.user.id,
+      userId: session.id,
       branchId: template.branchId,
       action: "DELETE",
       entity: "template",
@@ -83,7 +88,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       details: { label: template.name },
     });
     return NextResponse.json({ success: true });
-  } catch (error: unknown) {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     const msg = error instanceof Error ? error.message : "Unknown error";
     if (msg === "No branch assigned") return NextResponse.json({ error: "No branch assigned" }, { status: 400 });
     console.error("Error deleting template:", error);

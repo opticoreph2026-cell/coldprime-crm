@@ -6,22 +6,19 @@
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { parseOr400 } from "@/lib/validations";
 import { weeklyReportQuerySchema } from "@/lib/validations/report";
 import { buildWeeklyReport } from "@/lib/reports/weekly";
 import { buildWeeklyXlsx, weeklyXlsxFilename } from "@/lib/reports/weekly-xlsx";
 import { buildWeeklyPdf, weeklyPdfFilename } from "@/lib/reports/weekly-pdf";
 import { currentWeekRange, validateRange } from "@/lib/dates";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request) {
   try {
-    let session;
-    try {
-      session = await requireAuth();
-    } catch {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const session = await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     const { searchParams } = new URL(request.url);
@@ -37,16 +34,16 @@ export async function GET(request: Request) {
     if (rangeError) return NextResponse.json({ error: rangeError }, { status: 400 });
 
     const me = await prisma.user.findUnique({
-      where: { id: session.user.id as string },
+      where: { id: session.id as string },
       select: { role: true, branchId: true, activeBranchId: true },
     });
     if (!me) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     let scopeUserId: string | null = null;
     if (me.role === "STAFF") {
-      scopeUserId = session.user.id as string; // staff always get their own data
+      scopeUserId = session.id as string; // staff always get their own data
     } else if (userId) {
-      if (userId !== (session.user.id as string)) {
+      if (userId !== (session.id as string)) {
         const target = await prisma.user.findUnique({
           where: { id: userId },
           select: { id: true, branchId: true },
@@ -65,7 +62,7 @@ export async function GET(request: Request) {
     const report = await buildWeeklyReport({
       branchFilter,
       userId: scopeUserId,
-      viewerUserId: session.user.id as string,
+      viewerUserId: session.id as string,
       from,
       to,
     });
@@ -93,6 +90,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json(report);
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     if (error instanceof RangeError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

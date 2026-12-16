@@ -12,7 +12,17 @@ import pg from "pg";
  * to run outside CI unless that same explicit override is present.
  */
 
-const LEGACY_TABLES = ["saved_views", "document_sequences", "EventOutbox", "RateLimit"];
+const LEGACY_TABLES = [
+  "saved_views",
+  "document_sequences",
+  "EventOutbox",
+  "RateLimit",
+  // Phase 1a (020) tables are also rewound so the additive migration is
+  // rehearsed from absence, not applied as a no-op on a post-push schema.
+  "permission_sets",
+  "permission_set_capabilities",
+  "user_permission_sets",
+];
 const LEGACY_COLUMNS: Record<string, string[]> = {
   companies: ["version", "deleted_at"],
   contacts: ["version", "deleted_at"],

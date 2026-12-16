@@ -3,8 +3,9 @@
 // Body: { email: string, undo?: boolean } - undo is admin-only.
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
-import { getViewerRole } from "@/lib/cost";
+import { getBranchFilter } from "@/lib/branch";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 import { parseOr400, readJson } from "@/lib/validations";
 import { z } from "zod";
 import { logAudit } from "@/lib/audit";
@@ -16,19 +17,15 @@ const optOutSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    let session;
-    try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const viewer = await requireRouteAccess(request, "POST");
     const branchFilter = await getBranchFilter();
 
     const parsed = parseOr400(optOutSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const { email, undo } = parsed.data;
 
-    if (undo) {
-      const role = await getViewerRole();
-      if (role !== "BRANCH_ADMIN" && role !== "HEAD_ADMIN") {
-        return NextResponse.json({ error: "Only admins can undo opt-out" }, { status: 403 });
-      }
+    if (undo && !viewer.capabilities.has("emails.manage")) {
+      return NextResponse.json({ error: "Only admins can undo opt-out" }, { status: 403 });
     }
 
     const contacts = await prisma.contact.findMany({
@@ -47,7 +44,7 @@ export async function POST(request: Request) {
     });
 
     await logAudit({
-      userId: session.user.id,
+      userId: viewer.id,
       branchId: contacts[0].branchId,
       action: "UPDATE",
       entity: "contact",
@@ -56,6 +53,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, updated: contacts.length, emailOptOut: !undo });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error updating opt-out:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }

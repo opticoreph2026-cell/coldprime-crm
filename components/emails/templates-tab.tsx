@@ -26,6 +26,7 @@ export function TemplatesTab({
   onLoadIntoBulk,
   bulkEnabled,
   onCompose,
+  canManage,
 }: {
   templates: Template[];
   recipients: Recipient[];
@@ -48,6 +49,7 @@ export function TemplatesTab({
   onLoadIntoBulk: (tpl: Template) => void;
   bulkEnabled: boolean;
   onCompose: (url: string) => void;
+  canManage: boolean;
 }) {
   return (
     <div className="space-y-4">
@@ -105,21 +107,25 @@ export function TemplatesTab({
                     Use in Bulk Send
                   </Button>
                 )}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => (editingId === tpl.id ? setEditingId(null) : onStartEdit(tpl))}
-                >
-                  <Pencil size={12} /> {editingId === tpl.id ? "Cancel edit" : "Edit"}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-danger"
-                  onClick={() => onRequestDeleteTemplate(tpl)}
-                >
-                  <Trash2 size={12} /> Delete
-                </Button>
+                {canManage && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => (editingId === tpl.id ? setEditingId(null) : onStartEdit(tpl))}
+                    >
+                      <Pencil size={12} /> {editingId === tpl.id ? "Cancel edit" : "Edit"}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-danger"
+                      onClick={() => onRequestDeleteTemplate(tpl)}
+                    >
+                      <Trash2 size={12} /> Delete
+                    </Button>
+                  </>
+                )}
               </div>
 
               {expandedId === tpl.id && (
@@ -128,7 +134,7 @@ export function TemplatesTab({
                 </pre>
               )}
 
-              {editingId === tpl.id && (
+              {canManage && editingId === tpl.id && (
                 <div className="mt-2.5 rounded border border-line bg-brand-light p-3">
                   <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_140px]">
                     <div>

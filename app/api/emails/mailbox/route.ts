@@ -1,22 +1,17 @@
 import { NextResponse } from "next/server";
-import { requireAuth, getBranchFilter } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 import { listMail, getMailDetail, getMailByLogId } from "@/lib/mailbox";
 
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
   try {
-    // Shared Gmail mailbox — readable by any logged-in user.
-    let branchId: string | undefined;
-    try {
-      await requireAuth();
-      const branchFilter = await getBranchFilter();
-      branchId = branchFilter.branchId;
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : "";
-      if (msg === "Forbidden") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    // Shared Gmail mailbox — requires mailbox.shared.
+    await requireRouteAccess(request, "GET");
+    const branchFilter = await getBranchFilter();
+    const branchId: string | undefined = branchFilter.branchId;
 
     const { searchParams } = new URL(request.url);
     const folder = searchParams.get("folder") === "sent" ? "sent" : "inbox";
@@ -38,6 +33,8 @@ export async function GET(request: Request) {
     const messages = await listMail({ folder, days, limit });
     return NextResponse.json({ data: messages, folder });
   } catch (error: unknown) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     const msg = error instanceof Error ? error.message : "Mailbox request failed";
     console.error("Mailbox error:", error);
     return NextResponse.json({ error: msg }, { status: 500 });

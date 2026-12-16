@@ -3,14 +3,14 @@
 // soft-deleted (admins only).
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
-import { getViewerRole } from "@/lib/cost";
+import { getBranchFilter } from "@/lib/branch";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 import { logAudit } from "@/lib/audit";
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    let session;
-    try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const viewer = await requireRouteAccess(request, "DELETE");
     const branchFilter = await getBranchFilter();
     const { id } = await params;
 
@@ -23,8 +23,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     }
 
     if (purge) {
-      const role = await getViewerRole();
-      if (role !== "BRANCH_ADMIN" && role !== "HEAD_ADMIN") {
+      if (!viewer.capabilities.has("emails.purge")) {
         return NextResponse.json({ error: "Only admins can purge emails" }, { status: 403 });
       }
       if (!log.deletedAt) {
@@ -32,7 +31,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       }
       await prisma.emailLog.delete({ where: { id } });
       await logAudit({
-        userId: session.user.id,
+        userId: viewer.id,
         branchId: log.branchId,
         action: "DELETE",
         entity: "email",
@@ -47,7 +46,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       data: { deletedAt: new Date() },
     });
     await logAudit({
-      userId: session.user.id,
+      userId: viewer.id,
       branchId: log.branchId,
       action: "DELETE",
       entity: "email",
@@ -56,6 +55,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     });
     return NextResponse.json({ success: true });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error deleting email:", error);
     return NextResponse.json({ error: "Failed to delete email" }, { status: 500 });
   }

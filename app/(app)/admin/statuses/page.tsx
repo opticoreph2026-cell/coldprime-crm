@@ -20,7 +20,7 @@ type StatusRow = { id: string; name: string; type: string; isActive: boolean; so
 
 const TYPES = [
   { type: "company", label: "Company Statuses", singular: "status" },
-  { type: "lead", label: "Lead Statuses", singular: "status" },
+  { type: "lead", label: "Opportunity Statuses", singular: "status" },
   { type: "project", label: "Project Statuses", singular: "status" },
   { type: "activity", label: "Activity Types", singular: "type" },
   { type: "industry", label: "Industries", singular: "industry" },

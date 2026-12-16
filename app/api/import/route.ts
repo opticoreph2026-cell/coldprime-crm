@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/lib/prisma/client/client";
 import { parseExcelFile, mergeImportData } from "@/lib/excel/import";
-import { requireAuth, requireBranchId } from "@/lib/branch";
+import { requireBranchId } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { parseOr400 } from "@/lib/validations";
 import { importActionSchema, fdString } from "@/lib/validations/import";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 // exceljs reads .xlsx only; legacy binary .xls must be re-saved as .xlsx.
 const ALLOWED_EXTENSIONS = [".xlsx"];
@@ -23,8 +25,7 @@ function sanitizeString(value: string): string {
 
 export async function POST(request: Request) {
   try {
-    let session;
-    try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "POST");
     const branchId = await requireBranchId();
 
     const formData = await request.formData();
@@ -123,7 +124,7 @@ export async function POST(request: Request) {
       }
 
       await logAudit({
-        userId: session.user.id as string,
+        userId: session.id as string,
         branchId,
         action: "IMPORT",
         entity: "company",
@@ -140,6 +141,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error importing:", error);
     return NextResponse.json({ error: "Import failed" }, { status: 500 });
   }

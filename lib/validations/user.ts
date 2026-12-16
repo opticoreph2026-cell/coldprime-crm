@@ -8,6 +8,7 @@ export const userCreateSchema = z.object({
   password: z.string().min(8, "Password must be at least 8 characters").max(200),
   role: z.enum(ROLES).optional(),
   branchId: z.string().max(50).optional(),
+  permissionSetIds: z.array(z.string().trim().min(1).max(50)).max(30).optional(),
 });
 
 export const userUpdateSchema = z.object({
@@ -17,6 +18,7 @@ export const userUpdateSchema = z.object({
   branchId: z.string().max(50).nullable().optional(),
   isActive: z.boolean().optional(),
   password: z.string().min(8, "Password must be at least 8 characters").max(200).optional(),
+  permissionSetIds: z.array(z.string().trim().min(1).max(50)).max(30).optional(),
 });
 
 export const profileUpdateSchema = z.object({

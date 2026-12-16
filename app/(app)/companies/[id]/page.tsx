@@ -20,7 +20,7 @@ import {
   Table,
 } from "@/components/ui";
 
-type Tab = "overview" | "accreditation" | "contacts" | "leads" | "projects" | "activities" | "documents" | "emails";
+type Tab = "overview" | "accreditation" | "contacts" | "opportunities" | "projects" | "activities" | "documents" | "emails";
 
 const TYPE_LABELS = COMPANY_TYPE_LABELS;
 
@@ -51,7 +51,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "accreditation", label: "Accreditation" },
   { key: "contacts", label: "Contacts" },
-  { key: "leads", label: "Leads" },
+  { key: "opportunities", label: "Opportunities" },
   { key: "projects", label: "Projects" },
   { key: "activities", label: "Activities" },
   { key: "documents", label: "Documents" },
@@ -278,7 +278,7 @@ export default function CompanyDetailPage() {
             const count =
               t.key === "contacts"
                 ? company.contacts.length
-                : t.key === "leads"
+                : t.key === "opportunities"
                   ? company.leads.length
                   : t.key === "projects"
                     ? company.projects.length
@@ -404,7 +404,9 @@ export default function CompanyDetailPage() {
                 <div key={c.id} className={`py-3 ${idx > 0 ? "border-t border-[#ecebea]" : ""}`}>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-ink">
-                      {c.firstName} {c.lastName || ""}
+                      <Link href={`/contacts/${c.id}`} className="text-brand hover:underline">
+                        {c.firstName} {c.lastName || ""}
+                      </Link>
                     </span>
                     {c.position && <Badge color="gray">{c.position}</Badge>}
                   </div>
@@ -417,14 +419,18 @@ export default function CompanyDetailPage() {
           )
         )}
 
-        {activeTab === "leads" && (
+        {activeTab === "opportunities" && (
           company.leads.length === 0 ? (
-            <EmptyState message="No leads for this company yet." />
+            <EmptyState message="No opportunities for this company yet." />
           ) : (
-            <Table columns={["Added", "Type", "Status", "Priority", "Est. Value"]}>
+            <Table columns={["Opportunity", "Type", "Status", "Priority", "Est. Value", "Added"]}>
               {company.leads.map((l) => (
                 <tr key={l.id}>
-                  <td className="whitespace-nowrap">{new Date(l.dateAdded).toLocaleDateString("en-PH")}</td>
+                  <td>
+                    <Link href={`/opportunities/${l.id}`} className="text-brand hover:underline">
+                      Open opportunity
+                    </Link>
+                  </td>
                   <td className="whitespace-nowrap">
                     {l.type.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase())}
                   </td>
@@ -437,6 +443,7 @@ export default function CompanyDetailPage() {
                   <td className="whitespace-nowrap">
                     {l.estimatedValue ? `₱${Number(l.estimatedValue).toLocaleString()}` : "—"}
                   </td>
+                  <td className="whitespace-nowrap">{new Date(l.dateAdded).toLocaleDateString("en-PH")}</td>
                 </tr>
               ))}
             </Table>

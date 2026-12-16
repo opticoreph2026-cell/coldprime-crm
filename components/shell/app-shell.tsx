@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Bell,
@@ -20,14 +20,16 @@ import {
   UserCircle2,
 } from "lucide-react";
 import { AppLauncher } from "./app-launcher";
+import { CapabilitiesProvider } from "./capabilities-context";
 import { CommandPalette } from "./command-palette";
 import { ProfileModal } from "./profile-modal";
 import { WorkspaceTabs } from "./workspace-tabs";
+import type { Capability } from "@/lib/access";
 import {
-  QUICK_CREATE,
-  appsForRole,
+  appsForCapabilities,
   findApp,
   isTabActive,
+  quickCreateForCapabilities,
 } from "@/lib/apps";
 
 type MenuId = "create" | "notifications" | "branch" | "user" | "tabs" | null;
@@ -38,7 +40,15 @@ interface AlertSummary {
   accreditationsPending: number;
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  capabilities,
+  permissionSets = [],
+}: {
+  children: React.ReactNode;
+  capabilities: Capability[];
+  permissionSets?: { id: string; name: string }[];
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const { data: session, status } = useSession();
@@ -57,10 +67,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   });
 
   const role = user?.role ?? null;
-  const apps = appsForRole(role);
-  const activeApp = findApp(pathname);
+  const caps = useMemo(() => new Set<Capability>(capabilities), [capabilities]);
+  const apps = useMemo(() => appsForCapabilities(caps), [caps]);
+  const quickCreate = useMemo(() => quickCreateForCapabilities(caps), [caps]);
+  const activeApp = useMemo(() => {
+    const matched = findApp(pathname);
+    return apps.find((app) => app.id === matched.id) ?? apps[0] ?? matched;
+  }, [apps, pathname]);
   const ActiveIcon = activeApp.icon;
-  const canSetup = role === "HEAD_ADMIN" || role === "BRANCH_ADMIN";
+  const canSetup = apps.some((app) => app.id === "admin");
+  const canSwitchBranch = caps.has("branch.switch");
   const isHeadAdmin = role === "HEAD_ADMIN";
 
   const roleLabel = (role ?? "STAFF").replace(/_/g, " ");
@@ -104,12 +120,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [loadAlerts, pathname]);
 
   useEffect(() => {
-    if (!isHeadAdmin) return;
+    if (!canSwitchBranch) return;
     fetch("/api/branches")
       .then((r) => (r.ok ? r.json() : null))
       .then((res) => setBranches(res?.data || []))
       .catch(() => setBranches([]));
-  }, [isHeadAdmin]);
+  }, [canSwitchBranch]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -168,7 +184,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     alerts.overdueFollowUps + alerts.followUpsDueToday + alerts.accreditationsPending;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-shell">
+    <CapabilitiesProvider capabilities={capabilities}>
+      <div className="flex h-screen flex-col overflow-hidden bg-shell">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[90] focus:rounded focus:bg-white focus:px-3 focus:py-1.5 focus:text-sm focus:text-brand focus:shadow"
@@ -245,7 +262,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {menu === "create" && (
             <MenuPanel width="w-56">
               <p className="shell-menu-label">Quick Create</p>
-              {QUICK_CREATE.map((action) => {
+              {quickCreate.map((action) => {
                 const Icon = action.icon;
                 return (
                   <Link
@@ -346,7 +363,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        {isHeadAdmin && (
+        {canSwitchBranch && (
           <div className="relative">
             <button
               type="button"
@@ -367,16 +384,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {menu === "branch" && (
               <MenuPanel width="w-60">
                 <p className="shell-menu-label">Active branch</p>
-                <button
-                  type="button"
-                  className="shell-menu-item"
-                  onClick={() => switchBranch("")}
-                >
-                  <span className="flex w-4 justify-center">
-                    {!user?.activeBranchId && <Check size={14} className="text-brand" />}
-                  </span>
-                  All Branches
-                </button>
+                {isHeadAdmin && (
+                  <button
+                    type="button"
+                    className="shell-menu-item"
+                    onClick={() => switchBranch("")}
+                  >
+                    <span className="flex w-4 justify-center">
+                      {!user?.activeBranchId && <Check size={14} className="text-brand" />}
+                    </span>
+                    All Branches
+                  </button>
+                )}
                 {branches.map((branch) => (
                   <button
                     key={branch.id}
@@ -427,6 +446,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <p className="mt-1 text-[11px] uppercase tracking-wide text-ink-muted">
                   {roleLabel} · {activeBranchName}
                 </p>
+                {permissionSets.length > 0 && (
+                  <p className="mt-1 text-[10px] text-ink-muted">
+                    Permission sets: {permissionSets.map((set) => set.name).join(", ")}
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -552,10 +576,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         apps={apps}
+        quickCreate={quickCreate}
       />
 
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
-    </div>
+      </div>
+    </CapabilitiesProvider>
   );
 }
 

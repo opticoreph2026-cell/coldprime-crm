@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireRole } from "@/lib/branch";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse, routeAccessResponse } from "@/lib/api-errors";
 import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { formatDocumentNumber, updateDocumentSequence } from "@/lib/sequence";
@@ -13,15 +14,10 @@ const sequenceUpdateSchema = z.object({
   padWidth: z.number().int().min(1).max(8).optional(),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    try {
-      await requireRole(["HEAD_ADMIN"]);
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : "";
-      if (msg === "Forbidden") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const denied = await routeAccessResponse(request);
+    if (denied) return denied;
 
     const sequences = await prisma.documentSequence.findMany({
       include: { branch: { select: { id: true, name: true } } },
@@ -42,24 +38,17 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   try {
-    let session;
-    try {
-      session = await requireRole(["HEAD_ADMIN"]);
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : "";
-      if (msg === "Forbidden") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const session = await requireRouteAccess(request, "PUT");
 
     const parsed = parseOr400(sequenceUpdateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
 
     const updated = await updateDocumentSequence(parsed.data);
 
-    const auditBranchId = updated.branchId || session.user.activeBranchId || session.user.branchId;
+    const auditBranchId = updated.branchId || session.activeBranchId || session.branchId;
     if (auditBranchId) {
       await logAudit({
-        userId: session.user.id as string,
+        userId: session.id,
         branchId: auditBranchId,
         action: "UPDATE",
         entity: "document_sequence",
@@ -78,6 +67,8 @@ export async function PUT(request: Request) {
       nextNumber: formatDocumentNumber(updated.prefix, updated.lastNumber + 1, updated.padWidth),
     });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     const msg = error instanceof Error ? error.message : "Failed to update sequence";
     if (msg.includes("not found")) return NextResponse.json({ error: msg }, { status: 404 });
     if (msg.includes("Cannot move")) return NextResponse.json({ error: msg }, { status: 400 });

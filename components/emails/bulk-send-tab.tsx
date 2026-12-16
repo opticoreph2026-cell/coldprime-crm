@@ -44,6 +44,7 @@ export function BulkSendTab({
   setTemplateName,
   savingTemplate,
   onSaveTemplate,
+  canManageTemplates,
   result,
 }: {
   senderName: string;
@@ -85,6 +86,7 @@ export function BulkSendTab({
   setTemplateName: (v: string) => void;
   savingTemplate: boolean;
   onSaveTemplate: () => void;
+  canManageTemplates: boolean;
   result: { sent: number; failed: number; skipped: number } | null;
 }) {
   return (
@@ -259,17 +261,19 @@ export function BulkSendTab({
             ? `Sending ${progress.done}/${progress.total}…`
             : `Send to ${finalTargets.length} Companies`}
         </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onToggleSaveForm}
-          disabled={sending}
-        >
-          {showSaveForm ? "Close" : "Save as Template"}
-        </Button>
+        {canManageTemplates && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onToggleSaveForm}
+            disabled={sending}
+          >
+            {showSaveForm ? "Close" : "Save as Template"}
+          </Button>
+        )}
       </div>
 
-      {showSaveForm && (
+      {canManageTemplates && showSaveForm && (
         <Card padding={12}>
           <label className="field-label">Template name</label>
           <div className="flex gap-2">

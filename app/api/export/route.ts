@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { exportCustomerDatabase, exportProjectReport, exportActivityReport, type ExportCompany, type ExportProject, type ExportActivity } from "@/lib/excel/export";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     let branchName = "All Branches";
@@ -119,6 +121,8 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error exporting:", error);
     return NextResponse.json({ error: "Export failed" }, { status: 500 });
   }

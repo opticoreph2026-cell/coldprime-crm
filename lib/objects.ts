@@ -5,7 +5,7 @@
 export type CrmObjectKey =
   | "company"
   | "contact"
-  | "lead"
+  | "opportunity"
   | "project"
   | "activity"
   | "vendor"
@@ -39,16 +39,20 @@ export const CRM_OBJECTS: Record<CrmObjectKey, CrmObjectDefinition> = {
     label: "Contact",
     pluralLabel: "Contacts",
     listHref: "/contacts",
+    detailHrefPrefix: "/contacts/",
     createHref: "/contacts?new=1",
     apiBase: "/api/contacts",
     branchScoped: true,
   },
-  lead: {
-    key: "lead",
-    label: "Lead",
-    pluralLabel: "Leads",
-    listHref: "/leads",
-    createHref: "/leads?new=1",
+  // Interim adapter (C-16): opportunities are backed by existing Lead rows.
+  // The physical rename to Opportunity lands in Phase 2.
+  opportunity: {
+    key: "opportunity",
+    label: "Opportunity",
+    pluralLabel: "Opportunities",
+    listHref: "/opportunities",
+    detailHrefPrefix: "/opportunities/",
+    createHref: "/opportunities?new=1",
     apiBase: "/api/leads",
     branchScoped: true,
   },
@@ -104,11 +108,14 @@ export function resolveRouteLabel(pathname: string): string {
     }
   }
   if (pathname === "/dashboard") return "Home";
+  // Compatibility alias: /leads redirects to /opportunities (C-16).
+  if (pathname === "/leads") return "Opportunities";
   if (pathname === "/emails") return "Emails";
   if (pathname === "/emails/compose") return "Compose Email";
   if (pathname === "/emails/sent") return "Sent Emails";
   if (pathname === "/reports") return "Reports";
   if (pathname === "/users") return "Users";
+  if (pathname === "/permission-sets") return "Permission Sets";
   if (pathname === "/admin/statuses") return "Statuses";
   if (pathname === "/admin/sequences") return "Number Sequences";
   if (pathname === "/email-templates") return "Email Templates";

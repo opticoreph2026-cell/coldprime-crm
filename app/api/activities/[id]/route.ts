@@ -1,16 +1,18 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { activityUpdateSchema } from "@/lib/validations/activity";
 import { logAudit } from "@/lib/audit";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -20,7 +22,9 @@ export async function GET(
     });
     if (!activity) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json(activity);
-  } catch {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
 }
@@ -30,7 +34,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "PUT");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -55,9 +59,11 @@ export async function PUT(
         ...(body.notes !== undefined && { notes: body.notes }),
       },
     });
-    await logAudit({ userId: session.user.id, branchId: existing.branchId, action: "UPDATE", entity: "activity", entityId: id, details: { companyId: existing.companyId, label: activity.type } });
+    await logAudit({ userId: session.id, branchId: existing.branchId, action: "UPDATE", entity: "activity", entityId: id, details: { companyId: existing.companyId, label: activity.type } });
     return NextResponse.json(activity);
-  } catch {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
 }
@@ -67,7 +73,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "DELETE");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -75,9 +81,11 @@ export async function DELETE(
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     await prisma.activity.delete({ where: { id } });
-    await logAudit({ userId: session.user.id, branchId: existing.branchId, action: "DELETE", entity: "activity", entityId: id, details: { companyId: existing.companyId, label: existing.type } });
+    await logAudit({ userId: session.id, branchId: existing.branchId, action: "DELETE", entity: "activity", entityId: id, details: { companyId: existing.companyId, label: existing.type } });
     return NextResponse.json({ success: true });
-  } catch {
+  } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
 }

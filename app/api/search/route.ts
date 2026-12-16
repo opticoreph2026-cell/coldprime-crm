@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireAuth } from "@/lib/branch";
+import { getBranchFilter } from "@/lib/branch";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export interface SearchResultItem {
   id: string;
-  entity: "company" | "contact" | "lead" | "project" | "vendor";
+  entity: "company" | "contact" | "opportunity" | "project" | "vendor";
   title: string;
   subtitle: string;
   href: string;
@@ -13,11 +15,7 @@ export interface SearchResultItem {
 
 export async function GET(request: Request) {
   try {
-    try {
-      await requireAuth();
-    } catch {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
     const { searchParams } = new URL(request.url);
     const q = (searchParams.get("q") || "").trim().slice(0, 80);
@@ -120,14 +118,14 @@ export async function GET(request: Request) {
         entity: "contact" as const,
         title: `${c.firstName} ${c.lastName || ""}`.trim(),
         subtitle: [c.position, c.company?.name].filter(Boolean).join(" · ") || "Contact",
-        href: c.company?.id ? `/companies/${c.company.id}` : "/contacts",
+        href: `/contacts/${c.id}`,
       })),
       ...leads.map((l) => ({
-        id: `lead-${l.id}`,
-        entity: "lead" as const,
-        title: l.company?.name || "Walk-in Lead",
+        id: `opportunity-${l.id}`,
+        entity: "opportunity" as const,
+        title: l.company?.name || "Walk-in Opportunity",
         subtitle: `${l.type.replace(/_/g, " ")} · ${l.status}`,
-        href: "/leads",
+        href: `/opportunities/${l.id}`,
       })),
       ...projects.map((p) => ({
         id: `project-${p.id}`,
@@ -147,6 +145,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ results });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Search error:", error);
     return NextResponse.json({ error: "Search failed" }, { status: 500 });
   }

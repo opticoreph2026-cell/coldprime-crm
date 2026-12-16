@@ -1,27 +1,31 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma, LeadType } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireAuth, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, requireBranchId } from "@/lib/branch";
 import { isValidStatus } from "@/lib/status";
 import { isLeadType } from "@/lib/enums";
 import { parseOr400, readJson } from "@/lib/validations";
 import { leadCreateSchema } from "@/lib/validations/lead";
 import { logAudit } from "@/lib/audit";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 
 export async function GET(request: Request) {
   try {
-    try { await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
 
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search") || "";
     const status = searchParams.get("status") || "";
     const type = searchParams.get("type") || "";
+    const contactId = searchParams.get("contactId") || "";
     const page = parseInt(searchParams.get("page") || "1");
     const limit = parseInt(searchParams.get("limit") || "50");
     const offset = (page - 1) * limit;
 
     const where: Prisma.LeadWhereInput = { ...branchFilter, deletedAt: null };
+    if (contactId) where.contactId = contactId;
     if (search) {
       where.OR = [
         { company: { name: { contains: search, mode: Prisma.QueryMode.insensitive } } },
@@ -50,6 +54,8 @@ export async function GET(request: Request) {
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error fetching leads:", error);
     return NextResponse.json({ error: "Failed" }, { status: 500 });
   }
@@ -57,7 +63,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    let session; try { session = await requireAuth(); } catch { return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); }
+    const session = await requireRouteAccess(request, "POST");
     const branchId = await requireBranchId();
 
     const parsed = parseOr400(leadCreateSchema, await readJson(request));
@@ -113,10 +119,12 @@ export async function POST(request: Request) {
     });
 
     const leadLabel = companyName || "Lead";
-    await logAudit({ userId: session.user.id, branchId, action: "CREATE", entity: "lead", entityId: lead.id, details: { companyId: companyId || null, companyName, label: leadLabel } });
+    await logAudit({ userId: session.id, branchId, action: "CREATE", entity: "lead", entityId: lead.id, details: { companyId: companyId || null, companyName, label: leadLabel } });
 
     return NextResponse.json(lead, { status: 201 });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error creating lead:", error);
     return NextResponse.json({ error: "Failed to create lead" }, { status: 500 });
   }

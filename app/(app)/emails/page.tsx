@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
+import { useCapabilities } from "@/components/shell/capabilities-context";
 import { AlertTriangle, FileText, History, Inbox, Mail, Package, RefreshCw } from "lucide-react";
 import type {
   EmailTemplate as Template,
@@ -58,6 +59,11 @@ interface EmailStatus {
 export default function EmailsPage() {
   const router = useRouter();
   const { data: session } = useSession();
+  const caps = useCapabilities();
+  const canUseMailbox = caps.has("mailbox.shared");
+  const canManageTemplates = caps.has("emails.manage");
+  const canReviewDeleted = caps.has("emails.manage");
+  const canPurge = caps.has("emails.purge");
   const [templates, setTemplates] = useState<Template[]>([]);
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [logs, setLogs] = useState<EmailLog[]>([]);
@@ -603,17 +609,19 @@ export default function EmailsPage() {
           >
             <FileText size={14} /> Templates ({templates.length})
           </button>
-          <button
-            type="button"
-            onClick={openMailboxTab}
-            className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 py-2 text-[13px] ${
-              activeTab === "mailbox"
-                ? "border-brand font-semibold text-brand"
-                : "border-transparent text-ink-muted hover:text-ink"
-            }`}
-          >
-            <Inbox size={14} /> Mailbox
-          </button>
+          {canUseMailbox && (
+            <button
+              type="button"
+              onClick={openMailboxTab}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 py-2 text-[13px] ${
+                activeTab === "mailbox"
+                  ? "border-brand font-semibold text-brand"
+                  : "border-transparent text-ink-muted hover:text-ink"
+              }`}
+            >
+              <Inbox size={14} /> Mailbox
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setActiveTab("sent")}
@@ -697,6 +705,7 @@ export default function EmailsPage() {
             setTemplateName={setTemplateName}
             savingTemplate={savingTemplate}
             onSaveTemplate={handleSaveTemplate}
+            canManageTemplates={canManageTemplates}
             result={result}
           />
         )}
@@ -724,6 +733,7 @@ export default function EmailsPage() {
             onLoadIntoBulk={loadIntoBulk}
             bulkEnabled={bulkEnabled}
             onCompose={(url) => router.push(url)}
+            canManage={canManageTemplates}
           />
         )}
 
@@ -753,6 +763,9 @@ export default function EmailsPage() {
             onViewSentLog={viewSentLog}
             onOptOut={handleOptOut}
             onDeleteLog={setDelLog}
+            canViewMail={canUseMailbox}
+            canReviewDeleted={canReviewDeleted}
+            canPurge={canPurge}
           />
         )}
       </div>

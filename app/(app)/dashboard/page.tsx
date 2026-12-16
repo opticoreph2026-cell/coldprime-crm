@@ -80,7 +80,7 @@ function SetupChecklist({ stats }: { stats: DashboardStats }) {
   const steps = [
     { label: "Add your first company", href: "/companies", done: stats.totalCompanies > 0 },
     { label: "Add contacts to your companies", href: "/contacts", done: stats.totalContacts > 0 },
-    { label: "Create a lead to start your pipeline", href: "/leads", done: stats.totalLeads > 0 },
+    { label: "Create an opportunity to start your pipeline", href: "/opportunities", done: stats.totalLeads > 0 },
     { label: "Log an activity or follow-up", href: "/activities", done: stats.totalActivities > 0 },
     { label: "Create an email template", href: "/email-templates", done: stats.totalEmailTemplates > 0 },
     { label: "Add an HVAC/IAQ vendor", href: "/vendors", done: stats.totalVendors > 0 },
@@ -176,8 +176,8 @@ export default function DashboardPage() {
       key: "pipeline",
       label: "Pipeline Value",
       value: peso(stats.pipelineTotal),
-      sub: `${stats.activeLeads} open leads`,
-      href: "/leads",
+      sub: `${stats.activeLeads} open opportunities`,
+      href: "/opportunities",
       icon: TrendingUp,
     },
     {
@@ -208,7 +208,7 @@ export default function DashboardPage() {
       key: "week",
       label: "This Week",
       value: stats.activitiesThisWeek.toLocaleString(),
-      sub: `${stats.newLeadsThisWeek} new leads since Monday`,
+      sub: `${stats.newLeadsThisWeek} new opportunities since Monday`,
       href: "/reports",
       icon: Activity,
     },
@@ -249,7 +249,7 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-muted">
             <span>
               This month: <strong className="text-ink">{stats.activitiesThisMonth}</strong> activities ·{" "}
-              <strong className="text-ink">{stats.newLeadsThisMonth}</strong> new leads
+              <strong className="text-ink">{stats.newLeadsThisMonth}</strong> new opportunities
             </span>
             <Link href="/reports" className="btn btn-secondary btn-sm">
               <FileText size={13} /> Weekly Report
@@ -294,18 +294,18 @@ export default function DashboardPage() {
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex items-baseline gap-2">
                 <h2 className="text-[13px] font-semibold text-ink">Pipeline Value by Status</h2>
-                <span className="text-[11px] text-ink-muted">open leads, excl. Won / Lost</span>
+                <span className="text-[11px] text-ink-muted">open opportunities, excl. Won / Lost</span>
               </div>
-              <Link href="/leads" className="text-[12px] text-brand hover:underline">
-                View leads →
+              <Link href="/opportunities" className="text-[12px] text-brand hover:underline">
+                View opportunities →
               </Link>
             </div>
             {stats.pipelineByStatus.length === 0 ? (
               <EmptyState
-                message="No open leads with estimated values yet."
+                message="No open opportunities with estimated values yet."
                 action={
-                  <Link href="/leads?new=1" className="btn btn-secondary btn-sm">
-                    <Target size={13} /> New Lead
+                  <Link href="/opportunities?new=1" className="btn btn-secondary btn-sm">
+                    <Target size={13} /> New Opportunity
                   </Link>
                 }
               />

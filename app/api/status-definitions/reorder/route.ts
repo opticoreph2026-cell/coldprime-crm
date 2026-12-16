@@ -1,18 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireRole, requireBranchId } from "@/lib/branch";
+import { requireBranchId } from "@/lib/branch";
+import { requireRouteAccess } from "@/lib/access-server";
+import { accessErrorResponse } from "@/lib/api-errors";
 import { logAudit } from "@/lib/audit";
 import { parseOr400, readJson } from "@/lib/validations";
 import { statusReorderSchema } from "@/lib/validations/status-definition";
 
 export async function PUT(request: Request) {
   try {
-    let session;
-    try { session = await requireRole(["HEAD_ADMIN", "BRANCH_ADMIN"]); } catch (e) {
-      const msg = e instanceof Error ? e.message : "";
-      if (msg === "Forbidden") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const session = await requireRouteAccess(request, "PUT");
     const branchId = await requireBranchId();
 
     const parsed = parseOr400(statusReorderSchema, await readJson(request));
@@ -34,7 +31,7 @@ export async function PUT(request: Request) {
       )
     );
     await logAudit({
-      userId: session.user.id as string,
+      userId: session.id,
       branchId,
       action: "REORDER",
       entity: "status_definition",
@@ -42,6 +39,8 @@ export async function PUT(request: Request) {
     });
     return NextResponse.json({ ok: true });
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Error reordering status definitions:", error);
     return NextResponse.json({ error: "Failed to reorder statuses" }, { status: 500 });
   }
