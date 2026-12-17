@@ -49,11 +49,10 @@ export const LEAD_TYPES = [
   "DESIGN_PARTNERSHIP",
 ] as const;
 
-// Pipeline stages per lead type (seeded as status_definitions with type "lead")
-export const LEAD_TYPE_STAGES: Record<string, string[]> = {
-  ACCREDITATION: ["New", "Contacted", "Documents Submitted", "Under Review", "Accredited", "Rejected", "On Hold", "Nurture"],
-  PROJECT_BID: ["New", "Contacted", "Quotation Sent", "Negotiation", "Won", "Lost", "On Hold", "Nurture"],
-  DESIGN_PARTNERSHIP: ["New", "Contacted", "Technical Discussion", "Proposal Sent", "Confirmed", "Inactive", "On Hold", "Nurture"],
+export const LEAD_TYPE_LABELS: Record<string, string> = {
+  ACCREDITATION: "Accreditation",
+  PROJECT_BID: "Project Bid",
+  DESIGN_PARTNERSHIP: "Design Partnership",
 };
 
 export const DOCUMENT_CATEGORIES = [
@@ -63,6 +62,113 @@ export const DOCUMENT_CATEGORIES = [
   "Quotation",
   "Contract",
   "Product Data Sheet",
+  "Other",
+] as const;
+
+/**
+ * Status semantics stored on StatusDefinition.semantic. Application logic
+ * reads these values instead of matching status names.
+ */
+export const STATUS_SEMANTICS = [
+  "open",
+  "won",
+  "lost",
+  "disqualified",
+  "nurture",
+  "on_hold",
+  "converted",
+] as const;
+
+export type StatusSemantic = (typeof STATUS_SEMANTICS)[number];
+
+export const STATUS_SEMANTIC_LABELS: Record<string, string> = {
+  open: "Open / in progress",
+  won: "Won",
+  lost: "Lost",
+  disqualified: "Disqualified",
+  nurture: "Nurture",
+  on_hold: "On hold",
+  converted: "Converted",
+};
+
+/** Semantic values that close an opportunity from the active pipeline. */
+export const TERMINAL_SEMANTICS = [
+  "won",
+  "lost",
+  "disqualified",
+  "converted",
+] as const;
+
+export const ACTIVITY_CATEGORIES = [
+  "call",
+  "email",
+  "meeting",
+  "task",
+  "note",
+  "event",
+] as const;
+
+export const ACTIVITY_STATUSES = [
+  "Open",
+  "In Progress",
+  "Completed",
+  "Cancelled",
+] as const;
+
+/** Activity workflow states that close a task/event. */
+export const ACTIVITY_CLOSED_STATUSES = ["Completed", "Cancelled"] as const;
+
+export const CONTACT_ROLES = [
+  "Decision Maker",
+  "Influencer",
+  "Technical Evaluator",
+  "Procurement",
+  "Accounting",
+] as const;
+
+export const ACCOUNT_RELATIONSHIP_ROLES = [
+  "Owner/End-client",
+  "Developer",
+  "General Contractor",
+  "MEP Consultant",
+  "Mechanical Subcontractor",
+] as const;
+
+export const LEAD_SOURCES = [
+  "Referral",
+  "Invitation to Bid (ITB)",
+  "Walk-in",
+  "Website Form",
+  "Repeat Client",
+  "Consultant Recommendation",
+  "Other",
+] as const;
+
+export const LOSS_REASONS = [
+  "Price",
+  "Specification",
+  "Relationship",
+  "Timeline",
+  "Competitor",
+  "No budget",
+  "Other",
+] as const;
+
+export const DISQUALIFICATION_REASONS = [
+  "No budget",
+  "Out of scope",
+  "Outside service area",
+  "Duplicate",
+  "Unresponsive",
+  "Other",
+] as const;
+
+export const WIN_REASONS = [
+  "Price",
+  "Technical fit",
+  "Relationship",
+  "Delivery timeline",
+  "After-sales support",
   "Other",
 ] as const;
 

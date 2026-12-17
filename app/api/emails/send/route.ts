@@ -9,6 +9,7 @@ import { parseOr400, readJson } from "@/lib/validations";
 import { emailSendSchema } from "@/lib/validations/email";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
+import { isTerminalSemantic, resolveStatusSemantic } from "@/lib/status";
 
 export async function POST(request: Request) {
   let toEmail = "";
@@ -161,12 +162,13 @@ export async function POST(request: Request) {
       console.error("Failed to update outreach status:", updErr);
     }
 
-    // Rule 5b: two follow-ups reached -> park the lead on Nurture.
+    // Rule 5b: two follow-ups reached -> park open opportunities on the
+    // branch-configured Nurture status (resolved by semantic, never by name).
     if (guard.nurture && contact) {
       try {
-        const nurtureLeads = await prisma.lead.findMany({
+        const nurtureOpportunities = await prisma.opportunity.findMany({
           where: {
-            status: { notIn: ["Won", "Lost", "Nurture"] },
+            deletedAt: null,
             OR: [
               { contactId: contact.id },
               { company: { email: { equals: toEmail, mode: "insensitive" } } },
@@ -174,16 +176,34 @@ export async function POST(request: Request) {
           },
           select: { id: true, status: true, branchId: true },
         });
-        for (const lead of nurtureLeads) {
-          await prisma.lead.update({ where: { id: lead.id }, data: { status: "Nurture" } });
-          await logAudit({
-            userId: session.id,
-            branchId: lead.branchId,
-            action: "STATUS_CHANGE",
-            entity: "lead",
-            entityId: lead.id,
-            details: { from: lead.status, to: "Nurture", label: `auto after 2 follow-ups to ${toEmail}` },
+        const branchIds = [...new Set(nurtureOpportunities.map((row) => row.branchId))];
+        if (branchIds.length > 0) {
+          const definitions = await prisma.statusDefinition.findMany({
+            where: { branchId: { in: branchIds }, type: "opportunity", isActive: true },
+            select: { branchId: true, name: true, semantic: true, probability: true },
           });
+          const defsByBranch = new Map<string, Array<{ name: string; semantic: string | null; probability: number | null }>>();
+          for (const definition of definitions) {
+            const list = defsByBranch.get(definition.branchId) ?? [];
+            list.push(definition);
+            defsByBranch.set(definition.branchId, list);
+          }
+          for (const opportunity of nurtureOpportunities) {
+            const defs = defsByBranch.get(opportunity.branchId) ?? [];
+            const semantic = resolveStatusSemantic(opportunity.status, defs);
+            if (isTerminalSemantic(semantic) || semantic === "nurture") continue;
+            const nurtureStatus = defs.find((definition) => definition.semantic === "nurture");
+            if (!nurtureStatus) continue;
+            await prisma.opportunity.update({ where: { id: opportunity.id }, data: { status: nurtureStatus.name } });
+            await logAudit({
+              userId: session.id,
+              branchId: opportunity.branchId,
+              action: "STATUS_CHANGE",
+              entity: "opportunity",
+              entityId: opportunity.id,
+              details: { from: opportunity.status, to: nurtureStatus.name, label: `auto after 2 follow-ups to ${toEmail}` },
+            });
+          }
         }
       } catch (nurtureErr) {
         console.error("Nurture update failed:", nurtureErr);

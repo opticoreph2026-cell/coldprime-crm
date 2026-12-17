@@ -22,12 +22,66 @@ const LEGACY_TABLES = [
   "permission_sets",
   "permission_set_capabilities",
   "user_permission_sets",
+  // Phase 2 (021) tables. "leads" is dropped separately below; the legacy
+  // leads table is recreated by renaming "opportunities" back.
+  "opportunity_contact_roles",
+  "account_relationships",
+  "competitors",
 ];
+const DROP_TABLES = [...LEGACY_TABLES, "leads"];
 const LEGACY_COLUMNS: Record<string, string[]> = {
-  companies: ["version", "deleted_at"],
+  companies: [
+    "version",
+    "deleted_at",
+    "registered_name",
+    "tin",
+    "parent_company_id",
+    "barangay",
+    "city",
+    "province",
+  ],
   contacts: ["version", "deleted_at"],
-  leads: ["version", "deleted_at"],
+  leads: [
+    "version",
+    "deleted_at",
+    // Phase 2 opportunity columns rewound after opportunities -> leads.
+    "legacy_amount",
+    "owner_id",
+    "next_step",
+    "close_date",
+    "products_of_interest",
+    "team_members",
+    "competitor_id",
+    "outcome_reason",
+    "outcome_notes",
+    "outcome_price_gap",
+    "outcome_recorded_at",
+    "outcome_recorded_by_id",
+    "bid_invitation_date",
+    "bid_deadline",
+    "pre_bid_conference_at",
+    "site_visit_date",
+    "bid_bond_required",
+    "bid_bond_amount",
+    "bid_submission_status",
+  ],
   projects: ["version", "deleted_at"],
+  activities: [
+    "opportunity_id",
+    "lead_id",
+    "category",
+    "status",
+    "assignee_id",
+    "due_date",
+    "end_date",
+    "all_day",
+    "completed_at",
+    "recurrence_rule",
+    "recurrence_until",
+    "recurrence_interval",
+    "series_id",
+  ],
+  status_definitions: ["semantic", "probability"],
 };
 const LEGACY_CONSTRAINTS: Record<string, string[]> = {
   users: ["users_branch_id_fkey"],
@@ -77,8 +131,27 @@ async function main() {
   await client.connect();
 
   try {
-    for (const table of LEGACY_TABLES) {
+    for (const table of DROP_TABLES) {
       await client.query(`DROP TABLE IF EXISTS "${table}" CASCADE`);
+    }
+
+    // Restore the pre-rename table name on the post-push final schema.
+    const tableState = await client.query(
+      `SELECT
+         EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'opportunities') AS has_opportunities,
+         EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'leads') AS has_leads`
+    );
+    if (tableState.rows[0]?.has_opportunities && !tableState.rows[0]?.has_leads) {
+      await client.query(`ALTER TABLE "opportunities" RENAME TO "leads"`);
+    }
+
+    const docCols = await client.query(
+      `SELECT
+         EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'opportunity_id') AS has_opportunity_id,
+         EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'lead_id') AS has_lead_id`
+    );
+    if (docCols.rows[0]?.has_opportunity_id && !docCols.rows[0]?.has_lead_id) {
+      await client.query(`ALTER TABLE "documents" RENAME COLUMN "opportunity_id" TO "lead_id"`);
     }
 
     for (const [table, constraints] of Object.entries(LEGACY_CONSTRAINTS)) {
@@ -105,19 +178,19 @@ async function main() {
       throw new Error(`legacy rewind failed; tables still present: ${tables.rows.map((r) => r.table_name).join(", ")}`);
     }
 
-    const columns = await client.query(
-      `SELECT table_name, column_name FROM information_schema.columns
-       WHERE table_schema = 'public'
-         AND table_name = ANY($1::text[])
-         AND column_name = ANY($2::text[])`,
-      [Object.keys(LEGACY_COLUMNS), Array.from(new Set(Object.values(LEGACY_COLUMNS).flat()))]
-    );
-    if (columns.rowCount && columns.rowCount > 0) {
-      throw new Error(
-        `legacy rewind failed; columns still present: ${columns.rows
-          .map((r) => `${r.table_name}.${r.column_name}`)
-          .join(", ")}`
+    const leftoverColumns: string[] = [];
+    for (const [table, columns] of Object.entries(LEGACY_COLUMNS)) {
+      const res = await client.query(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = $1 AND column_name = ANY($2::text[])`,
+        [table, columns]
       );
+      for (const row of res.rows as { column_name: string }[]) {
+        leftoverColumns.push(`${table}.${row.column_name}`);
+      }
+    }
+    if (leftoverColumns.length > 0) {
+      throw new Error(`legacy rewind failed; columns still present: ${leftoverColumns.join(", ")}`);
     }
 
     const indexes = await client.query(

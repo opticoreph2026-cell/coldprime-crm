@@ -1,10 +1,152 @@
 import { prisma } from "./prisma";
+import type { StatusDefinition } from "./prisma/client/client";
+import {
+  STATUS_SEMANTICS,
+  TERMINAL_SEMANTICS,
+  type StatusSemantic,
+} from "./enums";
+
+export type StatusType =
+  | "company"
+  | "project"
+  | "activity"
+  | "industry"
+  | "opportunity"
+  | "lead";
+
+export type StatusLike = Pick<StatusDefinition, "name" | "semantic" | "probability">;
+
+const SEMANTIC_SET = new Set<string>(STATUS_SEMANTICS);
+const TERMINAL_SET = new Set<string>(TERMINAL_SEMANTICS);
+
+export function isStatusSemantic(value: unknown): value is StatusSemantic {
+  return typeof value === "string" && SEMANTIC_SET.has(value);
+}
+
+export function isTerminalSemantic(semantic: StatusSemantic | string | null | undefined): boolean {
+  return typeof semantic === "string" && TERMINAL_SET.has(semantic);
+}
+
+export function isWonSemantic(semantic: StatusSemantic | string | null | undefined): boolean {
+  return semantic === "won";
+}
+
+export function isLostSemantic(semantic: StatusSemantic | string | null | undefined): boolean {
+  return semantic === "lost";
+}
+
+export function isOpenSemantic(semantic: StatusSemantic | string | null | undefined): boolean {
+  return !isTerminalSemantic(semantic);
+}
+
+/**
+ * Resolve the semantic for a status name from the branch's configured status
+ * definitions. Unknown legacy status names fall back to "open" so no logic
+ * ever depends on a literal status name.
+ */
+export function resolveStatusSemantic(
+  status: string,
+  definitions: readonly StatusLike[]
+): StatusSemantic {
+  const match = definitions.find((definition) => definition.name === status);
+  return isStatusSemantic(match?.semantic) ? match.semantic : "open";
+}
+
+export function statusProbability(
+  status: string,
+  definitions: readonly StatusLike[]
+): number {
+  const match = definitions.find((definition) => definition.name === status);
+  const semantic = resolveStatusSemantic(status, definitions);
+  if (semantic === "won" || semantic === "converted") return 100;
+  if (semantic === "lost" || semantic === "disqualified") return 0;
+  if (match && typeof match.probability === "number") return match.probability;
+  return 0;
+}
+
+export function statusSemanticLookup(
+  definitions: readonly StatusLike[]
+): Record<string, StatusSemantic> {
+  const map: Record<string, StatusSemantic> = {};
+  for (const definition of definitions) {
+    if (isStatusSemantic(definition.semantic)) {
+      map[definition.name] = definition.semantic;
+    }
+  }
+  return map;
+}
+
+export function statusProbabilityLookup(
+  definitions: readonly StatusLike[]
+): Record<string, number> {
+  const map: Record<string, number> = {};
+  for (const definition of definitions) {
+    map[definition.name] = statusProbability(definition.name, definitions);
+  }
+  return map;
+}
+
+export function statusNamesWithSemantics(
+  definitions: readonly StatusLike[],
+  semantics: readonly StatusSemantic[]
+): string[] {
+  const wanted = new Set<string>(semantics);
+  return [
+    ...new Set(
+      definitions
+        .filter((definition) => {
+          const semantic = isStatusSemantic(definition.semantic)
+            ? definition.semantic
+            : "open";
+          return wanted.has(semantic);
+        })
+        .map((definition) => definition.name)
+    ),
+  ];
+}
+
+export function terminalStatusNamesFrom(definitions: readonly StatusLike[]): string[] {
+  return statusNamesWithSemantics(definitions, TERMINAL_SEMANTICS);
+}
+
+export function openStatusNamesFrom(definitions: readonly StatusLike[]): string[] {
+  const terminal = new Set(terminalStatusNamesFrom(definitions));
+  return [
+    ...new Set(
+      definitions
+        .filter((definition) => !terminal.has(definition.name))
+        .map((definition) => definition.name)
+    ),
+  ];
+}
+
+export async function getStatusDefinitions(
+  branchId: string,
+  type: StatusType,
+  includeInactive = false
+): Promise<StatusDefinition[]> {
+  return prisma.statusDefinition.findMany({
+    where: { branchId, type, ...(includeInactive ? {} : { isActive: true }) },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+  });
+}
+
+export async function getStatusDefinitionsForScope(
+  branchFilter: { branchId?: string },
+  type: StatusType,
+  includeInactive = false
+): Promise<StatusDefinition[]> {
+  return prisma.statusDefinition.findMany({
+    where: { ...branchFilter, type, ...(includeInactive ? {} : { isActive: true }) },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+  });
+}
 
 // Returns true when `status` is an active StatusDefinition for the branch.
 // If the branch has no definitions of this type, accept any value (legacy data).
 export async function isValidStatus(
   branchId: string,
-  type: "company" | "project" | "activity" | "industry" | "lead",
+  type: StatusType,
   status: string
 ): Promise<boolean> {
   const count = await prisma.statusDefinition.count({
@@ -16,4 +158,72 @@ export async function isValidStatus(
     select: { id: true },
   });
   return Boolean(found);
+}
+
+/** First active status for a type (branch-configured default). */
+export async function defaultStatusName(
+  branchId: string,
+  type: StatusType
+): Promise<string | undefined> {
+  const first = await prisma.statusDefinition.findFirst({
+    where: { branchId, type, isActive: true },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    select: { name: true },
+  });
+  return first?.name;
+}
+
+export async function findStatusByName(
+  branchId: string,
+  type: StatusType,
+  name: string
+): Promise<StatusDefinition | null> {
+  return prisma.statusDefinition.findFirst({
+    where: { branchId, type, name, isActive: true },
+  });
+}
+
+export async function findStatusBySemantic(
+  branchId: string,
+  type: StatusType,
+  semantic: StatusSemantic
+): Promise<StatusDefinition | null> {
+  return prisma.statusDefinition.findFirst({
+    where: { branchId, type, semantic, isActive: true },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+  });
+}
+
+export async function statusDefinitionsForFilter(
+  branchFilter: { branchId?: string },
+  type: StatusType
+): Promise<StatusDefinition[]> {
+  return getStatusDefinitionsForScope(branchFilter, type);
+}
+
+export async function terminalStatusNames(
+  branchFilter: { branchId?: string },
+  type: StatusType = "opportunity"
+): Promise<string[]> {
+  const definitions = await getStatusDefinitionsForScope(branchFilter, type);
+  if (definitions.length === 0) return [];
+  return terminalStatusNamesFrom(definitions);
+}
+
+export async function openStatusNames(
+  branchFilter: { branchId?: string },
+  type: StatusType = "opportunity"
+): Promise<string[]> {
+  const definitions = await getStatusDefinitionsForScope(branchFilter, type);
+  if (definitions.length === 0) return [];
+  return openStatusNamesFrom(definitions);
+}
+
+export async function statusNamesBySemantics(
+  branchFilter: { branchId?: string },
+  type: StatusType,
+  semantics: readonly StatusSemantic[]
+): Promise<string[]> {
+  const definitions = await getStatusDefinitionsForScope(branchFilter, type);
+  return statusNamesWithSemantics(definitions, semantics);
 }

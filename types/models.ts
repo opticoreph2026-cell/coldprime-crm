@@ -37,6 +37,11 @@ export interface CompanyProjectRef {
 export interface Company {
   id: string;
   name: string;
+  registeredName?: string | null;
+  tin?: string | null;
+  parentCompanyId?: string | null;
+  parentCompany?: EntityRef | null;
+  childCompanies?: EntityRef[];
   type: string;
   accreditationStatus: string;
   accreditationSubmittedAt: string | null;
@@ -49,6 +54,9 @@ export interface Company {
   landline1: string | null;
   landline2: string | null;
   landline3: string | null;
+  barangay?: string | null;
+  city?: string | null;
+  province?: string | null;
   address: string | null;
   website: string | null;
   status: string;
@@ -62,36 +70,163 @@ export interface Company {
   contacts: CompanyContactRef[];
   projects: CompanyProjectRef[];
   activities: { id: string; type: string; date: string; description: string | null; performedBy: string | null }[];
+  /** Opportunities (deal spine) linked to this account. */
+  opportunities?: OpportunityRef[];
+  /** Lead (Inquiry) records linked to this account. */
   leads: LeadRef[];
-  documents: Document[];
-  _count: { activities: number; leads: number };
+  accountRelationshipsFrom?: AccountRelationship[];
+  accountRelationshipsTo?: AccountRelationship[];
+  documents?: Document[];
+  _count: { activities: number; opportunities?: number; leads: number };
 }
 
-/** Lead as embedded on a company detail response (no full relation objects). */
-export interface LeadRef {
+/** Opportunity summary embedded on a company detail response. */
+export interface OpportunityRef {
   id: string;
   type: string;
   status: string;
   priority: string;
   estimatedValue: number | null;
+  legacyAmount?: number | null;
   dateAdded: string;
+  semantic?: string;
+  probability?: number;
 }
 
-export interface Lead {
+/** True Lead (Inquiry) summary embedded on company/contact detail responses. */
+export interface LeadRef {
   id: string;
+  title?: string | null;
+  companyName?: string | null;
+  contactName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  source?: string | null;
+  type: string;
+  status: string;
+  priority: string;
+  dateAdded: string;
+  convertedAt?: string | null;
+  convertedOpportunityId?: string | null;
+}
+
+/** Opportunity (deal spine; physical successor of the legacy Lead row). */
+export interface Opportunity {
+  id: string;
+  branchId?: string;
   source: string | null;
   industry: string | null;
   type: string;
   status: string;
   priority: string;
   estimatedValue: number | null;
+  legacyAmount?: number | null;
   lastContactDate: string | null;
   nextFollowUp: string | null;
+  assignedTo?: string | null;
+  ownerId?: string | null;
+  owner?: { id: string; name: string; email?: string } | null;
+  nextStep?: string | null;
+  closeDate?: string | null;
+  productsOfInterest?: string[];
+  teamMembers?: string[];
+  competitorId?: string | null;
+  competitor?: EntityRef | null;
+  outcomeReason?: string | null;
+  outcomeNotes?: string | null;
+  outcomePriceGap?: number | string | null;
+  outcomeRecordedAt?: string | null;
+  outcomeRecordedById?: string | null;
+  bidInvitationDate?: string | null;
+  bidDeadline?: string | null;
+  preBidConferenceAt?: string | null;
+  siteVisitDate?: string | null;
+  bidBondRequired?: boolean;
+  bidBondAmount?: number | string | null;
+  bidSubmissionStatus?: string | null;
+  semantic?: string;
+  probability?: number;
   notes: string | null;
   version?: number;
   dateAdded: string;
-  company: EntityRef | null;
-  contact: { id: string; firstName: string; lastName: string | null } | null;
+  company: (EntityRef & { type?: string; email?: string | null; industry?: string | null }) | null;
+  contact: { id: string; firstName: string; lastName: string | null; email?: string | null; mobile?: string | null; position?: string | null } | null;
+  contactRoles?: OpportunityContactRole[];
+  documents?: Document[];
+  activities?: Activity[];
+  _count?: { activities: number; documents: number };
+}
+
+/** True Lead (Inquiry) object. */
+export interface Lead {
+  id: string;
+  companyId?: string | null;
+  contactId?: string | null;
+  title?: string | null;
+  companyName?: string | null;
+  contactName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  source?: string | null;
+  type: string;
+  status: string;
+  priority: string;
+  disqualificationReason?: string | null;
+  disqualificationNotes?: string | null;
+  notes?: string | null;
+  assignedTo?: string | null;
+  convertedAt?: string | null;
+  convertedCompanyId?: string | null;
+  convertedContactId?: string | null;
+  convertedOpportunityId?: string | null;
+  convertedById?: string | null;
+  semantic?: string;
+  probability?: number;
+  version?: number;
+  dateAdded: string;
+  company?: EntityRef | null;
+  contact?: { id: string; firstName: string; lastName: string | null } | null;
+  convertedOpportunity?: { id: string; status: string; type: string; companyId: string | null; contactId: string | null } | null;
+}
+
+export interface Competitor {
+  id: string;
+  name: string;
+  brandsCarried?: string | null;
+  typicalPricing?: string | null;
+  website?: string | null;
+  notes?: string | null;
+  isActive: boolean;
+  version?: number;
+  _count?: { opportunities: number };
+}
+
+export interface OpportunityContactRole {
+  id: string;
+  opportunityId: string;
+  contactId: string;
+  role: string;
+  isPrimary: boolean;
+  createdAt?: string;
+  contact?: {
+    id: string;
+    firstName: string;
+    lastName?: string | null;
+    email?: string | null;
+    mobile?: string | null;
+    position?: string | null;
+  };
+}
+
+export interface AccountRelationship {
+  id: string;
+  fromCompanyId: string;
+  toCompanyId: string;
+  role: string;
+  notes?: string | null;
+  createdAt?: string;
+  fromCompany?: EntityRef;
+  toCompany?: EntityRef;
 }
 
 export interface Project {
@@ -129,14 +264,32 @@ export interface Contact {
 export interface Activity {
   id: string;
   type: string;
+  category?: string;
+  status?: string;
   date: string;
   time: string | null;
   performedBy: string | null;
+  performedById?: string | null;
+  assigneeId?: string | null;
+  assignee?: EntityRef | null;
   contactPerson: string | null;
   description: string | null;
   result: string | null;
   nextAction: string | null;
   nextFollowUp: string | null;
+  dueDate?: string | null;
+  endDate?: string | null;
+  allDay?: boolean;
+  completedAt?: string | null;
+  recurrenceRule?: string | null;
+  recurrenceUntil?: string | null;
+  recurrenceInterval?: number | null;
+  seriesId?: string | null;
+  notes?: string | null;
+  opportunityId?: string | null;
+  leadId?: string | null;
+  opportunity?: { id: string; status: string; companyId?: string | null } | null;
+  lead?: { id: string; title?: string | null; companyName?: string | null; status: string } | null;
   company: EntityRef | null;
   project: { id: string; projectName: string } | null;
 }
@@ -297,6 +450,14 @@ export interface DashboardStats {
   totalCompanies: number;
   totalContacts: number;
   totalLeads: number;
+  totalOpportunities?: number;
+  activeOpportunities?: number;
+  totalInquiries?: number;
+  activeInquiries?: number;
+  newInquiriesThisMonth?: number;
+  newInquiriesThisWeek?: number;
+  newOpportunitiesThisMonth?: number;
+  newOpportunitiesThisWeek?: number;
   totalProjects: number;
   activeLeads: number;
   activeProjects: number;
@@ -312,7 +473,8 @@ export interface DashboardStats {
   totalVendors: number;
   totalEmailTemplates: number;
   pipelineTotal: number;
-  pipelineByStatus: { status: string; count: number; value: number }[];
+  weightedPipeline?: number;
+  pipelineByStatus: { status: string; count: number; value: number; weightedValue?: number; probability?: number }[];
   recentActivities: {
     id: string;
     type: string;

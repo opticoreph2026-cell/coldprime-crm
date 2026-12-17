@@ -48,7 +48,7 @@ export async function POST(request: Request) {
 
     const parsed = parseOr400(statusDefinitionCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
-    const { name, type } = parsed.data;
+    const { name, type, semantic, probability, sortOrder } = parsed.data;
 
     // Exact names reactivate the existing row (preserving id/sortOrder);
     // case-only variants are duplicates and must not be created.
@@ -62,13 +62,32 @@ export async function POST(request: Request) {
       );
     }
 
+    const maxSort = await prisma.statusDefinition.aggregate({
+      where: { branchId, type },
+      _max: { sortOrder: true },
+    });
+    const nextSortOrder = (maxSort._max.sortOrder ?? 0) + 10;
+
     const status = existing
       ? await prisma.statusDefinition.update({
           where: { id: existing.id },
-          data: { isActive: true },
+          data: {
+            isActive: true,
+            ...(semantic !== undefined && { semantic }),
+            ...(probability !== undefined && { probability }),
+            ...(sortOrder !== undefined && { sortOrder }),
+          },
         })
       : await prisma.statusDefinition.create({
-          data: { branchId, name, type, isActive: true },
+          data: {
+            branchId,
+            name,
+            type,
+            isActive: true,
+            sortOrder: sortOrder ?? nextSortOrder,
+            ...(semantic !== undefined && { semantic }),
+            ...(probability !== undefined && { probability }),
+          },
         });
 
     await logAudit({
@@ -77,7 +96,12 @@ export async function POST(request: Request) {
       action: "CREATE",
       entity: "status_definition",
       entityId: status.id,
-      details: { name: status.name, type: status.type },
+      details: {
+        name: status.name,
+        type: status.type,
+        semantic: status.semantic,
+        probability: status.probability,
+      },
     });
 
     return NextResponse.json(status, { status: 201 });

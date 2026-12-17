@@ -5,8 +5,9 @@ import { getBranchFilter, requireBranchId } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { isValidStatus } from "@/lib/status";
 import { isCompanyType, isAccreditationStatus } from "@/lib/enums";
+import { findCompanyDuplicates } from "@/lib/duplicates";
 import { parseOr400, readJson } from "@/lib/validations";
-import { companyCreateSchema } from "@/lib/validations/company";
+import { companyCreateRequestSchema } from "@/lib/validations/company";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 
@@ -32,6 +33,8 @@ export async function GET(request: Request) {
     if (search) {
       where.OR = [
         { name: { contains: search, mode: Prisma.QueryMode.insensitive } },
+        { registeredName: { contains: search, mode: Prisma.QueryMode.insensitive } },
+        { tin: { contains: search, mode: Prisma.QueryMode.insensitive } },
         { email: { contains: search, mode: Prisma.QueryMode.insensitive } },
         { mobile1: { contains: search } },
         { mobile2: { contains: search } },
@@ -40,6 +43,8 @@ export async function GET(request: Request) {
         { landline2: { contains: search } },
         { landline3: { contains: search } },
         { address: { contains: search, mode: Prisma.QueryMode.insensitive } },
+        { city: { contains: search, mode: Prisma.QueryMode.insensitive } },
+        { province: { contains: search, mode: Prisma.QueryMode.insensitive } },
       ];
     }
 
@@ -57,7 +62,13 @@ export async function GET(request: Request) {
         include: {
           contacts: { where: { deletedAt: null }, select: { id: true } },
           projects: { where: { deletedAt: null }, select: { id: true, status: true } },
-          _count: { select: { activities: true, leads: { where: { deletedAt: null } } } },
+          _count: {
+            select: {
+              activities: true,
+              opportunities: { where: { deletedAt: null } },
+              leads: { where: { deletedAt: null } },
+            },
+          },
         },
         orderBy: { name: "asc" },
         skip: offset,
@@ -88,10 +99,14 @@ export async function POST(request: Request) {
     const session = await requireRouteAccess(request, "POST");
     const branchId = await requireBranchId();
 
-    const parsed = parseOr400(companyCreateSchema, await readJson(request));
+    const parsed = parseOr400(companyCreateRequestSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
-    const { name, industry, type, accreditationStatus, address, website, email, mobile1, mobile2, mobile3, landline1, landline2, landline3, status, notes, source } = body;
+    const {
+      name, registeredName, tin, parentCompanyId, industry, type, accreditationStatus,
+      barangay, city, province, address, website, email, mobile1, mobile2, mobile3,
+      landline1, landline2, landline3, status, notes, source, confirmDuplicate,
+    } = body;
 
     if (type !== undefined && !isCompanyType(type)) {
       return NextResponse.json({ error: `Invalid company type: ${type}` }, { status: 400 });
@@ -106,45 +121,49 @@ export async function POST(request: Request) {
     if (industry && !(await isValidStatus(branchId, "industry", industry))) {
       return NextResponse.json({ error: `Invalid industry: ${industry}` }, { status: 400 });
     }
+    if (parentCompanyId) {
+      const parent = await prisma.company.findFirst({
+        where: { id: parentCompanyId, branchId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!parent) return NextResponse.json({ error: "Parent company not found in your branch" }, { status: 400 });
+    }
 
-    const allPhones = [mobile1, mobile2, mobile3, landline1, landline2, landline3]
+    const phones = [mobile1, mobile2, mobile3, landline1, landline2, landline3]
       .filter((p): p is string => Boolean(p))
       .map((p) => p.trim());
 
-    const existing = await prisma.company.findFirst({
-      where: {
-        deletedAt: null,
-        OR: [
-          { name: { equals: name.trim(), mode: Prisma.QueryMode.insensitive } },
-          ...(email ? [{ email: { equals: email.trim(), mode: Prisma.QueryMode.insensitive } }] : []),
-          ...(allPhones.length > 0 ? allPhones.map((p: string) => ({ OR: [
-            { mobile1: p }, { mobile2: p }, { mobile3: p },
-            { landline1: p }, { landline2: p }, { landline3: p },
-          ]})) : []),
-        ],
-        branchId,
-      },
+    const duplicates = await findCompanyDuplicates(branchId, {
+      name: name.trim(),
+      registeredName: registeredName?.trim() || undefined,
+      tin: tin?.trim() || undefined,
+      email: email?.trim() || undefined,
+      phones,
     });
 
-    if (existing) {
-      return NextResponse.json({
-        error: "Possible duplicate found",
-        duplicate: {
-          id: existing.id,
-          name: existing.name,
-          email: existing.email,
-          mobile1: existing.mobile1,
-          landline1: existing.landline1,
+    if (duplicates.length > 0 && !confirmDuplicate) {
+      return NextResponse.json(
+        {
+          error: "Possible duplicate found",
+          duplicate: duplicates[0],
+          duplicates,
         },
-      }, { status: 409 });
+        { status: 409 }
+      );
     }
 
     const company = await prisma.company.create({
       data: {
         branchId,
         name: name.trim(),
+        registeredName: registeredName?.trim() || null,
+        tin: tin?.trim() || null,
+        parentCompanyId: parentCompanyId || null,
         ...(type && { type: type as CompanyType }),
         industry: industry || "Other",
+        barangay: barangay?.trim() || null,
+        city: city?.trim() || null,
+        province: province?.trim() || null,
         address: address?.trim() || null,
         website: website?.trim() || null,
         email: email?.trim() || null,
@@ -161,7 +180,19 @@ export async function POST(request: Request) {
       },
     });
 
-    await logAudit({ userId: session.id, branchId, action: "CREATE", entity: "company", entityId: company.id, details: { companyId: company.id, companyName: company.name, label: company.name } });
+    await logAudit({
+      userId: session.id,
+      branchId,
+      action: "CREATE",
+      entity: "company",
+      entityId: company.id,
+      details: {
+        companyId: company.id,
+        companyName: company.name,
+        label: company.name,
+        ...(confirmDuplicate && duplicates.length > 0 && { confirmedDuplicate: true, duplicateIds: duplicates.map((d) => d.id) }),
+      },
+    });
 
     return NextResponse.json(company, { status: 201 });
   } catch (error) {

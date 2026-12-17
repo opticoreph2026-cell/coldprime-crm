@@ -1,4 +1,4 @@
-// Core CRM object registry (Phase 1a).
+﻿// Core CRM object registry (Phase 1a, extended Phase 2 deal spine).
 // Defines canonical object metadata, routes, and search/list properties for
 // the primary platform entities.
 
@@ -6,6 +6,8 @@ export type CrmObjectKey =
   | "company"
   | "contact"
   | "opportunity"
+  | "lead"
+  | "competitor"
   | "project"
   | "activity"
   | "vendor"
@@ -44,8 +46,15 @@ export const CRM_OBJECTS: Record<CrmObjectKey, CrmObjectDefinition> = {
     apiBase: "/api/contacts",
     branchScoped: true,
   },
-  // Interim adapter (C-16): opportunities are backed by existing Lead rows.
-  // The physical rename to Opportunity lands in Phase 2.
+  lead: {
+    key: "lead",
+    label: "Lead",
+    pluralLabel: "Leads",
+    listHref: "/leads",
+    createHref: "/leads?new=1",
+    apiBase: "/api/leads",
+    branchScoped: true,
+  },
   opportunity: {
     key: "opportunity",
     label: "Opportunity",
@@ -53,7 +62,16 @@ export const CRM_OBJECTS: Record<CrmObjectKey, CrmObjectDefinition> = {
     listHref: "/opportunities",
     detailHrefPrefix: "/opportunities/",
     createHref: "/opportunities?new=1",
-    apiBase: "/api/leads",
+    apiBase: "/api/opportunities",
+    branchScoped: true,
+  },
+  competitor: {
+    key: "competitor",
+    label: "Competitor",
+    pluralLabel: "Competitors",
+    listHref: "/competitors",
+    createHref: "/competitors?new=1",
+    apiBase: "/api/competitors",
     branchScoped: true,
   },
   project: {
@@ -108,8 +126,6 @@ export function resolveRouteLabel(pathname: string): string {
     }
   }
   if (pathname === "/dashboard") return "Home";
-  // Compatibility alias: /leads redirects to /opportunities (C-16).
-  if (pathname === "/leads") return "Opportunities";
   if (pathname === "/emails") return "Emails";
   if (pathname === "/emails/compose") return "Compose Email";
   if (pathname === "/emails/sent") return "Sent Emails";

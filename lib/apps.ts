@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-react";
+﻿import type { LucideIcon } from "lucide-react";
 import {
   Briefcase,
   Building2,
@@ -6,11 +6,13 @@ import {
   FolderKanban,
   FolderPlus,
   Home,
+  Inbox,
   Mail,
   PencilRuler,
   Settings,
   ShoppingCart,
   Target,
+  Award,
   UserPlus,
   Wrench,
 } from "lucide-react";
@@ -88,6 +90,7 @@ export const APPS: AppDefinition[] = [
     defaultHref: "/companies",
     capability: "crm.read",
     tabs: [
+      { id: "leads", label: "Leads", href: "/leads", capability: "crm.read" },
       { id: "companies", label: "Companies", href: "/companies", capability: "crm.read" },
       { id: "contacts", label: "Contacts", href: "/contacts", capability: "crm.read" },
       {
@@ -97,6 +100,7 @@ export const APPS: AppDefinition[] = [
         capability: "crm.read",
       },
       { id: "activities", label: "Activities", href: "/activities", capability: "crm.read" },
+      { id: "competitors", label: "Competitors", href: "/competitors", capability: "crm.read" },
       { id: "emails", label: "Emails", href: "/emails" },
     ],
   },
@@ -212,9 +216,11 @@ export type QuickCreateAction = {
 };
 
 export const QUICK_CREATE: QuickCreateAction[] = [
+  { id: "lead", label: "New Lead", href: "/leads?new=1", icon: Inbox, keywords: "inquiry referral itb walk-in", capability: "crm.write" },
   { id: "company", label: "New Company", href: "/companies?new=1", icon: Building2, keywords: "account client customer", capability: "crm.write" },
   { id: "contact", label: "New Contact", href: "/contacts?new=1", icon: UserPlus, keywords: "person", capability: "crm.write" },
-  { id: "opportunity", label: "New Opportunity", href: "/opportunities?new=1", icon: Target, keywords: "prospect lead deal", capability: "crm.write" },
+  { id: "opportunity", label: "New Opportunity", href: "/opportunities?new=1", icon: Target, keywords: "prospect deal", capability: "crm.write" },
+  { id: "competitor", label: "New Competitor", href: "/competitors?new=1", icon: Award, keywords: "rival brand loss", capability: "crm.write" },
   { id: "project", label: "New Project", href: "/projects?new=1", icon: FolderPlus, keywords: "job site", capability: "crm.write" },
   { id: "activity", label: "Log Activity", href: "/activities?new=1", icon: CalendarPlus, keywords: "call meeting task follow-up", capability: "crm.write" },
   { id: "email", label: "New Email", href: "/emails/compose", icon: Mail, keywords: "compose message" },
@@ -264,3 +270,4 @@ export function isTabActive(href: string, pathname: string): boolean {
   const path = href.split("?")[0];
   return pathname === path || pathname.startsWith(`${path}/`);
 }
+

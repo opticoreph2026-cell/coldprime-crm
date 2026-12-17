@@ -20,6 +20,7 @@ declare module "lucide-react" {
   export const ArrowLeft: IconComponent;
   export const ArrowRight: IconComponent;
   export const ArrowUp: IconComponent;
+  export const Award: IconComponent;
   export const Ban: IconComponent;
   export const Bell: IconComponent;
   export const Briefcase: IconComponent;
@@ -70,7 +71,9 @@ declare module "lucide-react" {
   export const Settings: IconComponent;
   export const ShoppingBag: IconComponent;
   export const ShoppingCart: IconComponent;
+  export const Swords: IconComponent;
   export const Target: IconComponent;
+  export const Trophy: IconComponent;
   export const Trash2: IconComponent;
   export const TrendingUp: IconComponent;
   export const Upload: IconComponent;

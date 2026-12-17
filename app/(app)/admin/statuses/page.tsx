@@ -16,15 +16,37 @@ import {
   PageHeader,
 } from "@/components/ui";
 
-type StatusRow = { id: string; name: string; type: string; isActive: boolean; sortOrder: number };
+type StatusRow = {
+  id: string;
+  name: string;
+  type: string;
+  isActive: boolean;
+  sortOrder: number;
+  semantic: string | null;
+  probability: number | null;
+};
 
 const TYPES = [
   { type: "company", label: "Company Statuses", singular: "status" },
-  { type: "lead", label: "Opportunity Statuses", singular: "status" },
+  { type: "opportunity", label: "Opportunity Statuses", singular: "status" },
+  { type: "lead", label: "Lead (Inquiry) Statuses", singular: "status" },
   { type: "project", label: "Project Statuses", singular: "status" },
   { type: "activity", label: "Activity Types", singular: "type" },
   { type: "industry", label: "Industries", singular: "industry" },
 ];
+
+const SEMANTICS = [
+  { value: "", label: "Not set" },
+  { value: "open", label: "Open / in progress" },
+  { value: "won", label: "Won" },
+  { value: "lost", label: "Lost" },
+  { value: "disqualified", label: "Disqualified" },
+  { value: "nurture", label: "Nurture" },
+  { value: "on_hold", label: "On hold" },
+  { value: "converted", label: "Converted" },
+];
+
+const hasSemantics = (type: string) => type === "opportunity" || type === "lead";
 
 export default function StatusesAdminPage() {
   const { data: session, status: sessionStatus } = useSession();
@@ -39,8 +61,12 @@ export default function StatusesAdminPage() {
 
   const [showAdd, setShowAdd] = useState(false);
   const [addName, setAddName] = useState("");
+  const [addSemantic, setAddSemantic] = useState("");
+  const [addProbability, setAddProbability] = useState("");
   const [editing, setEditing] = useState<StatusRow | null>(null);
   const [editName, setEditName] = useState("");
+  const [editSemantic, setEditSemantic] = useState("");
+  const [editProbability, setEditProbability] = useState("");
   const [deactivating, setDeactivating] = useState<StatusRow | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -71,7 +97,16 @@ export default function StatusesAdminPage() {
       const res = await fetch("/api/status-definitions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: addName, type: activeType }),
+        body: JSON.stringify({
+          name: addName,
+          type: activeType,
+          ...(hasSemantics(activeType)
+            ? {
+                semantic: addSemantic || null,
+                probability: addProbability === "" ? null : Number(addProbability),
+              }
+            : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -79,6 +114,8 @@ export default function StatusesAdminPage() {
       } else {
         setShowAdd(false);
         setAddName("");
+        setAddSemantic("");
+        setAddProbability("");
         setNotice(`Added "${addName}"`);
         fetchRows();
       }
@@ -98,7 +135,15 @@ export default function StatusesAdminPage() {
       const res = await fetch(`/api/status-definitions/${editing.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: editName }),
+        body: JSON.stringify({
+          name: editName,
+          ...(hasSemantics(activeType)
+            ? {
+                semantic: editSemantic || null,
+                probability: editProbability === "" ? null : Number(editProbability),
+              }
+            : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -233,6 +278,12 @@ export default function StatusesAdminPage() {
                 >
                   {row.name}
                 </span>
+                {hasSemantics(activeType) && (
+                  <Badge color={row.semantic ? "blue" : "gray"}>{row.semantic || "no semantic"}</Badge>
+                )}
+                {hasSemantics(activeType) && row.probability !== null && (
+                  <span className="text-[11px] text-ink-muted">{row.probability}%</span>
+                )}
                 <Badge color={row.isActive ? "green" : "gray"}>{row.isActive ? "Active" : "Inactive"}</Badge>
                 <Button variant="ghost" size="sm" disabled={i === 0} onClick={() => move(i, -1)} title="Move up">
                   <ArrowUp size={13} />
@@ -240,8 +291,18 @@ export default function StatusesAdminPage() {
                 <Button variant="ghost" size="sm" disabled={i === rows.length - 1} onClick={() => move(i, 1)} title="Move down">
                   <ArrowDown size={13} />
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => { setEditing(row); setEditName(row.name); setError(""); }}>
-                  <Pencil size={12} /> Rename
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setEditing(row);
+                    setEditName(row.name);
+                    setEditSemantic(row.semantic || "");
+                    setEditProbability(row.probability === null ? "" : String(row.probability));
+                    setError("");
+                  }}
+                >
+                  <Pencil size={12} /> Edit
                 </Button>
                 {row.isActive ? (
                   <Button variant="ghost" size="sm" className="text-danger" onClick={() => setDeactivating(row)}>Deactivate</Button>
@@ -259,6 +320,33 @@ export default function StatusesAdminPage() {
           <FormField label="Name" required>
             <input autoFocus required value={addName} onChange={(e) => setAddName(e.target.value)} placeholder="e.g. Qualified" className="w-full" />
           </FormField>
+          {hasSemantics(activeType) && (
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField label="Semantic">
+                <select
+                  className="w-full"
+                  value={addSemantic}
+                  onChange={(e) => setAddSemantic(e.target.value)}
+                >
+                  {SEMANTICS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+              <FormField label="Probability (%)">
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  className="w-full"
+                  value={addProbability}
+                  onChange={(e) => setAddProbability(e.target.value)}
+                />
+              </FormField>
+            </div>
+          )}
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setShowAdd(false)} disabled={busy}>Cancel</Button>
             <Button type="submit" variant="primary" busy={busy}>Add</Button>
@@ -266,17 +354,45 @@ export default function StatusesAdminPage() {
         </form>
       </Modal>
 
-      <Modal open={editing !== null} title={`Rename ${meta.singular}`} onClose={() => setEditing(null)}>
+      <Modal open={editing !== null} title={`Edit ${meta.singular}`} onClose={() => setEditing(null)}>
         <form onSubmit={handleRename}>
           <FormField label="Name" required>
             <input autoFocus required value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full" />
           </FormField>
+          {hasSemantics(activeType) && (
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField label="Semantic">
+                <select
+                  className="w-full"
+                  value={editSemantic}
+                  onChange={(e) => setEditSemantic(e.target.value)}
+                >
+                  {SEMANTICS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+              <FormField label="Probability (%)">
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  className="w-full"
+                  value={editProbability}
+                  onChange={(e) => setEditProbability(e.target.value)}
+                />
+              </FormField>
+            </div>
+          )}
           <p className="mt-2 text-[11px] text-ink-muted">
-            Existing records using this value will be updated to the new name.
+            Existing records using this value will be updated to the new name. Semantics drive pipeline, win/loss and
+            terminal logic; no code matches literal status names.
           </p>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEditing(null)} disabled={busy}>Cancel</Button>
-            <Button type="submit" variant="primary" busy={busy}>Rename</Button>
+            <Button type="submit" variant="primary" busy={busy}>Save changes</Button>
           </div>
         </form>
       </Modal>

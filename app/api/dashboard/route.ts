@@ -4,6 +4,21 @@ import { getBranchFilter } from "@/lib/branch";
 import { addDaysISO, currentWeekRange, mondayOf, startOfDayPH, todayPH } from "@/lib/dates";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
+import { getStatusDefinitionsForScope, resolveStatusSemantic, statusProbability } from "@/lib/status";
+import type { StatusLike } from "@/lib/status";
+import { TERMINAL_SEMANTICS } from "@/lib/enums";
+
+const TERMINAL_SET = new Set<string>(TERMINAL_SEMANTICS);
+
+function groupDefinitions(definitions: Array<StatusLike & { branchId: string }>) {
+  const map = new Map<string, StatusLike[]>();
+  for (const definition of definitions) {
+    const list = map.get(definition.branchId) ?? [];
+    list.push(definition);
+    map.set(definition.branchId, list);
+  }
+  return map;
+}
 
 export async function GET(request: Request) {
   try {
@@ -21,30 +36,35 @@ export async function GET(request: Request) {
     const [
       totalCompanies,
       totalContacts,
-      totalLeads,
       totalProjects,
-      activeLeads,
+      allOpportunities,
+      allLeads,
       activeProjects,
       upcomingFollowUps,
       overdueFollowUps,
       followUpsDueToday,
       activitiesThisMonth,
       activitiesThisWeek,
-      newLeadsThisMonth,
-      newLeadsThisWeek,
       projectsByStatus,
-      pipelineByStatus,
       accreditationsPending,
       totalActivities,
       totalVendors,
       totalEmailTemplates,
       recentActivities,
+      opportunityDefinitions,
+      leadDefinitions,
     ] = await Promise.all([
       prisma.company.count({ where: { ...branchFilter, deletedAt: null } }),
       prisma.contact.count({ where: { ...branchFilter, deletedAt: null } }),
-      prisma.lead.count({ where: { ...branchFilter, deletedAt: null } }),
       prisma.project.count({ where: { ...branchFilter, deletedAt: null } }),
-      prisma.lead.count({ where: { ...branchFilter, deletedAt: null, status: { notIn: ["Won", "Lost"] } } }),
+      prisma.opportunity.findMany({
+        where: { ...branchFilter, deletedAt: null },
+        select: { branchId: true, status: true, estimatedValue: true, legacyAmount: true, dateAdded: true, createdAt: true },
+      }),
+      prisma.lead.findMany({
+        where: { ...branchFilter, deletedAt: null },
+        select: { branchId: true, status: true, dateAdded: true, createdAt: true, convertedAt: true },
+      }),
       prisma.project.count({ where: { ...branchFilter, deletedAt: null, status: { notIn: ["Completed", "Cancelled"] } } }),
       prisma.activity.count({
         where: {
@@ -53,40 +73,18 @@ export async function GET(request: Request) {
         },
       }),
       prisma.activity.count({
-        where: {
-          ...branchFilter,
-          nextFollowUp: { lt: new Date() },
-        },
+        where: { ...branchFilter, nextFollowUp: { lt: new Date() } },
       }),
       prisma.activity.count({
-        where: {
-          ...branchFilter,
-          nextFollowUp: { gte: startOfToday, lt: startOfTomorrow },
-        },
+        where: { ...branchFilter, nextFollowUp: { gte: startOfToday, lt: startOfTomorrow } },
       }),
-      prisma.activity.count({
-        where: { ...branchFilter, date: { gte: startOfMonth } },
-      }),
-      prisma.activity.count({
-        where: { ...branchFilter, date: { gte: weekStart, lt: nextWeekStart } },
-      }),
-      prisma.lead.count({
-        where: { ...branchFilter, deletedAt: null, dateAdded: { gte: startOfMonth } },
-      }),
-      prisma.lead.count({
-        where: { ...branchFilter, deletedAt: null, dateAdded: { gte: weekStart, lt: nextWeekStart } },
-      }),
+      prisma.activity.count({ where: { ...branchFilter, date: { gte: startOfMonth } } }),
+      prisma.activity.count({ where: { ...branchFilter, date: { gte: weekStart, lt: nextWeekStart } } }),
       prisma.project.groupBy({
         by: ["status"],
         where: { ...branchFilter, deletedAt: null },
         _count: true,
         orderBy: { _count: { status: "desc" } },
-      }),
-      prisma.lead.groupBy({
-        by: ["status"],
-        where: { ...branchFilter, deletedAt: null, status: { notIn: ["Won", "Lost"] } },
-        _count: true,
-        _sum: { estimatedValue: true },
       }),
       prisma.company.count({
         where: { ...branchFilter, deletedAt: null, accreditationStatus: { in: ["DOCUMENTS_SUBMITTED", "UNDER_REVIEW"] } },
@@ -105,32 +103,104 @@ export async function GET(request: Request) {
           project: { select: { id: true, projectName: true } },
         },
       }),
+      getStatusDefinitionsForScope(branchFilter, "opportunity"),
+      getStatusDefinitionsForScope(branchFilter, "lead"),
     ]);
 
-    const pipelineTotal = pipelineByStatus.reduce((sum, p) => sum + Number(p._sum.estimatedValue || 0), 0);
+    const oppDefsByBranch = groupDefinitions(
+      opportunityDefinitions.map((d) => ({
+        branchId: d.branchId,
+        name: d.name,
+        semantic: d.semantic,
+        probability: d.probability,
+      }))
+    );
+    const leadDefsByBranch = groupDefinitions(
+      leadDefinitions.map((d) => ({
+        branchId: d.branchId,
+        name: d.name,
+        semantic: d.semantic,
+        probability: d.probability,
+      }))
+    );
+
+    const pipelineMap = new Map<string, { status: string; count: number; value: number; weightedValue: number; probability: number }>();
+    let pipelineTotal = 0;
+    let weightedPipeline = 0;
+    let activeOpportunities = 0;
+    let newOpportunitiesThisMonth = 0;
+    let newOpportunitiesThisWeek = 0;
+
+    for (const opportunity of allOpportunities) {
+      const defs = oppDefsByBranch.get(opportunity.branchId) ?? [];
+      const semantic = resolveStatusSemantic(opportunity.status, defs);
+      const probability = statusProbability(opportunity.status, defs);
+      const added = opportunity.dateAdded || opportunity.createdAt;
+      if (added >= startOfMonth) newOpportunitiesThisMonth++;
+      if (added >= weekStart && added < nextWeekStart) newOpportunitiesThisWeek++;
+
+      const value = Number(opportunity.estimatedValue ?? opportunity.legacyAmount ?? 0);
+      if (TERMINAL_SET.has(semantic)) continue;
+      activeOpportunities++;
+      pipelineTotal += value;
+      const weighted = value * (probability / 100);
+      weightedPipeline += weighted;
+      const entry = pipelineMap.get(opportunity.status) ?? {
+        status: opportunity.status,
+        count: 0,
+        value: 0,
+        weightedValue: 0,
+        probability,
+      };
+      entry.count += 1;
+      entry.value += value;
+      entry.weightedValue += weighted;
+      pipelineMap.set(opportunity.status, entry);
+    }
+
+    let activeLeads = 0;
+    let newInquiriesThisMonth = 0;
+    let newInquiriesThisWeek = 0;
+    for (const lead of allLeads) {
+      const defs = leadDefsByBranch.get(lead.branchId) ?? [];
+      const semantic = resolveStatusSemantic(lead.status, defs);
+      const added = lead.dateAdded || lead.createdAt;
+      if (added >= startOfMonth) newInquiriesThisMonth++;
+      if (added >= weekStart && added < nextWeekStart) newInquiriesThisWeek++;
+      if (!lead.convertedAt && !TERMINAL_SET.has(semantic)) activeLeads++;
+    }
 
     return NextResponse.json({
       totalCompanies,
       totalContacts,
-      totalLeads,
       totalProjects,
-      activeLeads,
+      // Opportunities (deal spine)
+      totalOpportunities: allOpportunities.length,
+      activeOpportunities,
+      totalLeads: allOpportunities.length,
+      activeLeads: activeOpportunities,
+      newLeadsThisMonth: newOpportunitiesThisMonth,
+      newLeadsThisWeek: newOpportunitiesThisWeek,
+      newOpportunitiesThisMonth,
+      newOpportunitiesThisWeek,
+      // True Lead (Inquiry) object
+      totalInquiries: allLeads.length,
+      activeInquiries: activeLeads,
+      newInquiriesThisMonth,
+      newInquiriesThisWeek,
       activeProjects,
       upcomingFollowUps,
       overdueFollowUps,
       followUpsDueToday,
       activitiesThisMonth,
       activitiesThisWeek,
-      newLeadsThisMonth,
-      newLeadsThisWeek,
       accreditationsPending,
       totalActivities,
       totalVendors,
       totalEmailTemplates,
       pipelineTotal,
-      pipelineByStatus: pipelineByStatus
-        .map((p) => ({ status: p.status, count: p._count, value: Number(p._sum.estimatedValue || 0) }))
-        .sort((a, b) => b.value - a.value),
+      weightedPipeline,
+      pipelineByStatus: [...pipelineMap.values()].sort((a, b) => b.value - a.value),
       recentActivities,
       projectsByStatus: projectsByStatus.map((p) => ({
         status: p.status,

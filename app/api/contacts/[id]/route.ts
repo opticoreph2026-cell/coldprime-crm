@@ -19,7 +19,29 @@ export async function GET(
     const { id } = await params;
     const contact = await prisma.contact.findFirst({
       where: { id, ...branchFilter, deletedAt: null },
-      include: { company: true },
+      include: {
+        company: true,
+        contactRoles: {
+          include: {
+            opportunity: {
+              select: { id: true, status: true, type: true, company: { select: { id: true, name: true } } },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+        },
+        opportunities: {
+          where: { deletedAt: null },
+          select: { id: true, status: true, type: true, nextFollowUp: true },
+          orderBy: { createdAt: "desc" },
+          take: 25,
+        },
+        leads: {
+          where: { deletedAt: null },
+          select: { id: true, title: true, companyName: true, status: true },
+          orderBy: { createdAt: "desc" },
+          take: 25,
+        },
+      },
     });
     if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json(contact);

@@ -12,11 +12,12 @@ export async function GET(request: Request) {
 
     const user = await prisma.user.findUnique({
       where: { id: session.id as string },
-      select: { name: true, email: true, phone: true, signatureEmail: true },
+      select: { id: true, name: true, email: true, phone: true, signatureEmail: true },
     });
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
     return NextResponse.json({
+      id: user.id,
       name: user.name,
       email: user.email,
       phone: user.phone || "",
@@ -48,7 +49,7 @@ export async function PUT(request: Request) {
         phone: phone || null,
         signatureEmail: signatureEmail || null,
       },
-      select: { name: true, email: true, phone: true, signatureEmail: true, branchId: true, activeBranchId: true },
+      select: { id: true, name: true, email: true, phone: true, signatureEmail: true, branchId: true, activeBranchId: true },
     });
 
     const auditBranchId = user.activeBranchId || user.branchId;
@@ -64,6 +65,7 @@ export async function PUT(request: Request) {
     }
 
     return NextResponse.json({
+      id: user.id,
       name: user.name,
       email: user.email,
       phone: user.phone || "",

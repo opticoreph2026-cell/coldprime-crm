@@ -5,16 +5,28 @@ import { PrismaClient } from "../lib/prisma/client/client";
 
 function cfg() {
   const url = new URL(process.env.DATABASE_URL!);
+  const sslmode = url.searchParams.get("sslmode");
   url.searchParams.delete("sslmode");
-  return { connectionString: url.toString(), ssl: { rejectUnauthorized: false } };
+  return {
+    connectionString: url.toString(),
+    ssl: sslmode === "disable" ? false : { rejectUnauthorized: false },
+  };
 }
 
 const prisma = new PrismaClient({ adapter: new PrismaPg(new pg.Pool(cfg())) });
 
 async function main() {
-  // 1. lead status definitions exist
+  // 1. opportunity + inquiry status definitions exist with semantics
+  const opportunityStatuses = await prisma.statusDefinition.findMany({
+    where: { type: "opportunity", isActive: true },
+  });
+  console.log(`opportunity status_definitions: ${opportunityStatuses.length}`);
+  if (opportunityStatuses.length === 0) throw new Error("no opportunity statuses seeded");
+  if (opportunityStatuses.some((row) => !row.semantic)) {
+    throw new Error("opportunity statuses missing semantics");
+  }
   const leadStatuses = await prisma.statusDefinition.findMany({ where: { type: "lead", isActive: true } });
-  console.log(`lead status_definitions: ${leadStatuses.length}`);
+  console.log(`lead (inquiry) status_definitions: ${leadStatuses.length}`);
   if (leadStatuses.length === 0) throw new Error("no lead statuses seeded");
 
   // 2. company type filter + accreditation update
@@ -28,16 +40,21 @@ async function main() {
   const filtered = await prisma.company.count({ where: { branchId: "branch_cebu", type: "GENERAL_CONTRACTOR" } });
   console.log(`companies filtered by type GENERAL_CONTRACTOR: ${filtered}`);
 
-  // 3. lead type field
-  const lead = await prisma.lead.findFirst({ where: { branchId: "branch_cebu" } });
-  if (lead) {
-    const l2 = await prisma.lead.update({ where: { id: lead.id }, data: { type: "ACCREDITATION" } });
-    console.log(`lead type=${l2.type}`);
+  // 3. opportunity + inquiry type fields
+  const opportunity = await prisma.opportunity.findFirst({ where: { branchId: "branch_cebu" } });
+  if (opportunity) {
+    const o2 = await prisma.opportunity.update({
+      where: { id: opportunity.id },
+      data: { type: "ACCREDITATION" },
+    });
+    console.log(`opportunity type=${o2.type}`);
   } else {
-    console.log("no leads yet (ok)");
+    console.log("no opportunities yet (ok)");
   }
-  const leadCount = await prisma.lead.count({ where: { type: "ACCREDITATION" } });
-  console.log(`leads filtered by type ACCREDITATION: ${leadCount}`);
+  const opportunityCount = await prisma.opportunity.count({ where: { type: "ACCREDITATION" } });
+  console.log(`opportunities filtered by type ACCREDITATION: ${opportunityCount}`);
+  const inquiryCount = await prisma.lead.count({ where: { branchId: "branch_cebu" } });
+  console.log(`lead (inquiry) rows: ${inquiryCount}`);
 
   // 4. document create/read/delete
   const doc = await prisma.document.create({

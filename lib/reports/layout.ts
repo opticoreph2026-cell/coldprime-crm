@@ -44,6 +44,7 @@ export const PLAN_COLUMNS = ["Kind", "Due", "Item"] as const;
 export const ENTITY_LABELS: Record<string, string> = {
   company: "Company",
   contact: "Contact",
+  opportunity: "Opportunity",
   lead: "Lead",
   project: "Project",
 };

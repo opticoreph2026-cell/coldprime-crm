@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { CompanyType, AccreditationStatus } from "@/lib/prisma/client/client";
+import { CompanyType, AccreditationStatus, Prisma } from "@/lib/prisma/client/client";
 import { getBranchFilter } from "@/lib/branch";
 import { isValidStatus } from "@/lib/status";
 import { isCompanyType, isAccreditationStatus } from "@/lib/enums";
@@ -26,8 +26,26 @@ export async function GET(
         contacts: { where: { deletedAt: null }, orderBy: { firstName: "asc" } },
         projects: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
         activities: { orderBy: { date: "desc" }, take: 50 },
+        opportunities: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
         leads: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
+        accountRelationshipsFrom: {
+          include: { toCompany: { select: { id: true, name: true } } },
+          orderBy: { createdAt: "desc" },
+        },
+        accountRelationshipsTo: {
+          include: { fromCompany: { select: { id: true, name: true } } },
+          orderBy: { createdAt: "desc" },
+        },
+        parentCompany: { select: { id: true, name: true } },
+        childCompanies: { where: { deletedAt: null }, select: { id: true, name: true } },
         documents: { orderBy: { createdAt: "desc" } },
+        _count: {
+          select: {
+            activities: true,
+            opportunities: { where: { deletedAt: null } },
+            leads: { where: { deletedAt: null } },
+          },
+        },
       },
     });
 
@@ -57,7 +75,8 @@ export async function PUT(
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
     const {
-      name, industry, type, accreditationStatus, accreditationSubmittedAt, accreditationDecisionAt,
+      name, registeredName, tin, parentCompanyId, industry, type, accreditationStatus,
+      accreditationSubmittedAt, accreditationDecisionAt, barangay, city, province,
       address, website, email, mobile1, mobile2, mobile3, landline1, landline2, landline3,
       status, notes, source, version,
     } = body;
@@ -70,6 +89,16 @@ export async function PUT(
     }
     if (accreditationStatus !== undefined && !isAccreditationStatus(accreditationStatus)) {
       return NextResponse.json({ error: `Invalid accreditation status: ${accreditationStatus}` }, { status: 400 });
+    }
+    if (parentCompanyId) {
+      if (parentCompanyId === id) {
+        return NextResponse.json({ error: "A company cannot be its own parent" }, { status: 400 });
+      }
+      const parent = await prisma.company.findFirst({
+        where: { id: parentCompanyId, branchId: existing.branchId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!parent) return NextResponse.json({ error: "Parent company not found in your branch" }, { status: 400 });
     }
 
     let submittedAt = existing.accreditationSubmittedAt;
@@ -95,8 +124,11 @@ export async function PUT(
       return NextResponse.json({ error: `Invalid industry: ${industry}` }, { status: 400 });
     }
 
-    const updateData = {
+    const updateData: Prisma.CompanyUpdateManyMutationInput = {
       ...(name !== undefined && { name: name.trim() }),
+      ...(registeredName !== undefined && { registeredName: registeredName?.trim() || null }),
+      ...(tin !== undefined && { tin: tin?.trim() || null }),
+      ...(parentCompanyId !== undefined && { parentCompanyId: parentCompanyId || null }),
       ...(type !== undefined && { type: type as CompanyType }),
       ...(accreditationStatus !== undefined && { accreditationStatus: accreditationStatus as AccreditationStatus }),
       ...(accreditationStatus !== undefined && {
@@ -104,6 +136,9 @@ export async function PUT(
         accreditationDecisionAt: accreditationDecisionAt !== undefined ? (accreditationDecisionAt ? new Date(accreditationDecisionAt) : null) : decisionAt,
       }),
       ...(industry !== undefined && { industry }),
+      ...(barangay !== undefined && { barangay: barangay?.trim() || null }),
+      ...(city !== undefined && { city: city?.trim() || null }),
+      ...(province !== undefined && { province: province?.trim() || null }),
       ...(address !== undefined && { address: address?.trim() || null }),
       ...(website !== undefined && { website: website?.trim() || null }),
       ...(email !== undefined && { email: email?.trim() || null }),
@@ -162,6 +197,7 @@ export async function DELETE(
     await prisma.$transaction([
       prisma.company.update({ where: { id }, data: { deletedAt: now, version: { increment: 1 } } }),
       prisma.contact.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
+      prisma.opportunity.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
       prisma.lead.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
       prisma.project.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
     ]);

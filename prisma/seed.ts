@@ -2,6 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { PrismaClient } from "../lib/prisma/client/client";
 import bcrypt from "bcryptjs";
+import { OPPORTUNITY_STATUS_SEED, LEAD_STATUS_SEED } from "../lib/status-seed";
 
 function parseDatabaseUrl(url: string) {
   const u = new URL(url);
@@ -104,20 +105,16 @@ async function main() {
     "Hospital", "Restaurant", "Retail", "Government", "Manufacturing",
     "Real Estate", "Education", "IT / Technology", "Healthcare", "Other",
   ];
-  // Lead pipeline stages (union of Accreditation, Project Bid, Design Partnership)
-  const leadStatuses = [
-    "New", "Contacted", "Documents Submitted", "Under Review", "Accredited",
-    "Rejected", "Quotation Sent", "Negotiation", "Won", "Lost",
-    "Technical Discussion", "Proposal Sent", "Confirmed", "Inactive",
-    "On Hold", "Nurture",
-  ];
-
   const allStatuses = [
-    ...companyStatuses.map((s) => ({ name: s, type: "company" })),
-    ...projectStatuses.map((s) => ({ name: s, type: "project" })),
-    ...activityTypes.map((s) => ({ name: s, type: "activity" })),
-    ...industries.map((s) => ({ name: s, type: "industry" })),
-    ...leadStatuses.map((s) => ({ name: s, type: "lead" })),
+    ...companyStatuses.map((s) => ({ name: s, type: "company", semantic: null as string | null, probability: null as number | null, sortOrder: 0 })),
+    ...projectStatuses.map((s) => ({ name: s, type: "project", semantic: null as string | null, probability: null as number | null, sortOrder: 0 })),
+    ...activityTypes.map((s) => ({ name: s, type: "activity", semantic: null as string | null, probability: null as number | null, sortOrder: 0 })),
+    ...industries.map((s) => ({ name: s, type: "industry", semantic: null as string | null, probability: null as number | null, sortOrder: 0 })),
+    // Opportunity pipeline stages (formerly the legacy Lead pipeline) plus
+    // true Lead (Inquiry) intake statuses. Semantics/probabilities drive
+    // all pipeline, win/loss and terminal logic.
+    ...OPPORTUNITY_STATUS_SEED.map((s) => ({ name: s.name, type: "opportunity", semantic: s.semantic as string | null, probability: s.probability as number | null, sortOrder: s.sortOrder })),
+    ...LEAD_STATUS_SEED.map((s) => ({ name: s.name, type: "lead", semantic: s.semantic as string | null, probability: s.probability as number | null, sortOrder: s.sortOrder })),
   ];
 
   // Seed status definitions for both branches
@@ -125,8 +122,16 @@ async function main() {
     for (const status of allStatuses) {
       await prisma.statusDefinition.upsert({
         where: { branchId_name_type: { branchId: branch.id, name: status.name, type: status.type } },
-        update: {},
-        create: { branchId: branch.id, name: status.name, type: status.type, isActive: true },
+        update: { semantic: status.semantic, probability: status.probability, sortOrder: status.sortOrder },
+        create: {
+          branchId: branch.id,
+          name: status.name,
+          type: status.type,
+          semantic: status.semantic,
+          probability: status.probability,
+          sortOrder: status.sortOrder,
+          isActive: true,
+        },
       });
     }
   }

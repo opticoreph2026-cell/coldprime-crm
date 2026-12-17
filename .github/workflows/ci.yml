@@ -67,20 +67,47 @@ jobs:
       - name: Rewind CI Postgres to pre-014 legacy shape
         run: npx tsx -r dotenv/config scripts/db-rewind-to-legacy.ts
 
-      - name: Rehearse additive SQL migrations from legacy shape (strict, twice)
+      - name: Rehearse additive SQL migrations 014-020 from legacy shape (strict)
         run: |
-          for pass in 1 2; do
-            echo "Migration pass $pass"
-            for file in prisma/migrations/*.sql; do
-              base="$(basename "$file")"
-              number="${base%%_*}"
-              if [ "$((10#$number))" -lt 14 ]; then
-                continue
-              fi
-              echo "Applying $base"
-              npx tsx -r dotenv/config scripts/db-run-migration.ts "$base" --strict
-            done
+          for file in prisma/migrations/*.sql; do
+            base="$(basename "$file")"
+            number="${base%%_*}"
+            if [ "$((10#$number))" -lt 14 ] || [ "$((10#$number))" -gt 20 ]; then
+              continue
+            fi
+            echo "Applying $base"
+            npx tsx -r dotenv/config scripts/db-run-migration.ts "$base" --strict
           done
+
+      # Synthetic pre-021 rows prove the physical Lead -> Opportunity rename
+      # preserves every id, amount and document link. The baseline file is
+      # gitignored and never committed.
+      - name: Seed synthetic pre-021 legacy fixture
+        run: npx tsx -r dotenv/config scripts/seed-legacy-fixture.ts
+
+      - name: Capture Phase 2 migration baseline
+        run: npx tsx -r dotenv/config scripts/reconcile-phase2-migration.ts --capture phase2-baseline.json
+
+      - name: Apply Phase 2 deal spine migration (strict)
+        run: npx tsx -r dotenv/config scripts/db-run-migration.ts 021_phase2_deal_spine.sql --strict
+
+      - name: Verify Phase 2 migration reconciliation
+        run: npx tsx -r dotenv/config scripts/reconcile-phase2-migration.ts --verify phase2-baseline.json
+
+      - name: Rehearse additive SQL migrations 014-021 (strict, second pass)
+        run: |
+          for file in prisma/migrations/*.sql; do
+            base="$(basename "$file")"
+            number="${base%%_*}"
+            if [ "$((10#$number))" -lt 14 ]; then
+              continue
+            fi
+            echo "Applying $base"
+            npx tsx -r dotenv/config scripts/db-run-migration.ts "$base" --strict
+          done
+
+      - name: Re-verify Phase 2 migration reconciliation after second pass
+        run: npx tsx -r dotenv/config scripts/reconcile-phase2-migration.ts --verify phase2-baseline.json
 
       - name: Audit schema vs CI Postgres (columns, FKs, indexes)
         run: npx tsx -r dotenv/config scripts/db-schema-audit.ts
@@ -89,6 +116,9 @@ jobs:
         env:
           SEED_ADMIN_PASSWORD: ci-only-seed-password-123
         run: npm run seed
+
+      - name: Verify Phase 2 integration and Convert atomicity (DB-backed)
+        run: npx tsx -r dotenv/config scripts/test-phase2-integration.ts
 
       - name: Typecheck
         run: npx tsc --noEmit

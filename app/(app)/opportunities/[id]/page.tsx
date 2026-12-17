@@ -7,15 +7,27 @@ import {
   ArrowLeft,
   Building2,
   CalendarClock,
+  Mail,
   Pencil,
   Target,
   Trash2,
   User,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
-import { LEAD_TYPES, LEAD_TYPE_STAGES } from "@/lib/enums";
-import type { Lead } from "@/lib/types";
+import {
+  CONTACT_ROLES,
+  DISQUALIFICATION_REASONS,
+  LEAD_TYPES,
+  LEAD_TYPE_LABELS,
+  LOSS_REASONS,
+  WIN_REASONS,
+  type StatusSemantic,
+} from "@/lib/enums";
+import type { CompanyOption, Competitor, Opportunity, OpportunityContactRole } from "@/lib/types";
+import { bidDeadlineCountdown } from "@/lib/bid-deadline";
 import { RecordPath } from "@/components/crm/record-path";
+import { EmailComposer } from "@/components/crm/email-composer";
 import {
   Badge,
   Button,
@@ -27,60 +39,107 @@ import {
   PageHeader,
 } from "@/components/ui";
 
-type OpportunityDetail = Lead & {
-  assignedTo?: string | null;
-  company: { id: string; name: string; type?: string } | null;
-  contact: { id: string; firstName: string; lastName: string | null } | null;
+type StatusDefinitionRow = {
+  id: string;
+  name: string;
+  semantic: StatusSemantic | null;
+  probability: number | null;
+  sortOrder: number;
 };
 
 const PRIORITIES = ["Low", "Medium", "High"];
-const TERMINAL_STATUSES = new Set(["Won", "Lost", "Rejected", "Inactive"]);
-
-const TYPE_LABELS: Record<string, string> = {
-  ACCREDITATION: "Accreditation",
-  PROJECT_BID: "Project Bid",
-  DESIGN_PARTNERSHIP: "Design Partnership",
-};
+const TYPE_LABELS = LEAD_TYPE_LABELS;
 
 const fmtDate = (value?: string | null) =>
-  value ? new Date(value).toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" }) : "—";
+  value
+    ? new Date(value).toLocaleDateString("en-PH", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })
+    : "—";
 
-const fmtMoney = (value?: number | null) =>
+const fmtMoney = (value?: number | string | null) =>
   value === null || value === undefined
     ? "—"
-    : new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", maximumFractionDigits: 0 }).format(value);
+    : new Intl.NumberFormat("en-PH", {
+        style: "currency",
+        currency: "PHP",
+        maximumFractionDigits: 0,
+      }).format(Number(value));
+
+const toList = (value: string) =>
+  value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+const emptyForm = {
+  companyId: "",
+  contactId: "",
+  type: "PROJECT_BID",
+  status: "",
+  priority: "Medium",
+  source: "",
+  industry: "",
+  estimatedValue: "",
+  legacyAmount: "",
+  nextFollowUp: "",
+  closeDate: "",
+  nextStep: "",
+  assignedTo: "",
+  competitorId: "",
+  productsOfInterest: "",
+  teamMembers: "",
+  bidInvitationDate: "",
+  bidDeadline: "",
+  preBidConferenceAt: "",
+  siteVisitDate: "",
+  bidBondRequired: false,
+  bidBondAmount: "",
+  bidSubmissionStatus: "",
+  notes: "",
+};
 
 export default function OpportunityDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const [opportunity, setOpportunity] = useState<OpportunityDetail | null>(null);
-  const [statuses, setStatuses] = useState<string[]>([]);
+  const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
+  const [statusDefs, setStatusDefs] = useState<StatusDefinitionRow[]>([]);
+  const [companies, setCompanies] = useState<CompanyOption[]>([]);
+  const [contacts, setContacts] = useState<
+    { id: string; firstName: string; lastName: string | null }[]
+  >([]);
+  const [competitors, setCompetitors] = useState<Competitor[]>([]);
+  const [duplicates, setDuplicates] = useState<{ id: string; status: string; type: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editOpen, setEditOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
-  const [form, setForm] = useState({
-    type: "PROJECT_BID",
-    status: "New",
-    priority: "Medium",
-    source: "",
-    industry: "",
-    estimatedValue: "",
-    nextFollowUp: "",
-    notes: "",
+  const [form, setForm] = useState(emptyForm);
+  const [outcomeTarget, setOutcomeTarget] = useState<StatusDefinitionRow | null>(null);
+  const [outcomeForm, setOutcomeForm] = useState({
+    outcomeReason: "",
+    outcomeNotes: "",
+    competitorId: "",
+    outcomePriceGap: "",
   });
+  const [roleForm, setRoleForm] = useState({ contactId: "", role: CONTACT_ROLES[0] as string, isPrimary: false });
+  const [roleError, setRoleError] = useState("");
+  const [mergeTarget, setMergeTarget] = useState<{ id: string; status: string; type: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
       setError("");
-      const res = await fetch(`/api/leads/${id}`);
+      const res = await fetch(`/api/opportunities/${id}`);
       if (!res.ok) {
         setError("Opportunity not found");
         return;
       }
-      setOpportunity((await res.json()) as OpportunityDetail);
+      setOpportunity((await res.json()) as Opportunity);
     } catch {
       setError("Failed to load opportunity");
     } finally {
@@ -93,30 +152,87 @@ export default function OpportunityDetailPage() {
   }, [load]);
 
   useEffect(() => {
-    fetch("/api/status-definitions?type=lead")
+    fetch("/api/status-definitions?type=opportunity")
       .then((r) => r.json())
       .then((data) => {
         if (!Array.isArray(data)) return;
-        const names = data
-          .filter((row: { type?: string; name?: string }) => row.type === "lead" && row.name)
-          .map((row: { name: string }) => row.name);
-        if (names.length > 0) setStatuses(names);
+        setStatusDefs(
+          data
+            .filter((row: { type?: string }) => row.type === "opportunity")
+            .map((row: StatusDefinitionRow) => ({
+              id: row.id,
+              name: row.name,
+              semantic: row.semantic,
+              probability: row.probability,
+              sortOrder: row.sortOrder,
+            }))
+        );
       })
+      .catch(() => {});
+    fetch("/api/companies?limit=999")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setCompanies((d?.data || []).map((c: CompanyOption) => ({ id: c.id, name: c.name }))))
+      .catch(() => {});
+    fetch("/api/competitors?limit=200")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setCompetitors(Array.isArray(d?.data) ? d.data : []))
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!opportunity?.company?.id) {
+      setContacts([]);
+      return;
+    }
+    fetch(`/api/contacts?companyId=${encodeURIComponent(opportunity.company.id)}&limit=200`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        setContacts(
+          (d?.data || []).map((c: { id: string; firstName: string; lastName: string | null }) => ({
+            id: c.id,
+            firstName: c.firstName,
+            lastName: c.lastName,
+          }))
+        );
+      })
+      .catch(() => setContacts([]));
+  }, [opportunity?.company?.id]);
+
+  useEffect(() => {
+    if (!opportunity?.company?.id) {
+      setDuplicates([]);
+      return;
+    }
+    fetch(
+      `/api/opportunities/duplicates?companyId=${encodeURIComponent(
+        opportunity.company.id
+      )}&excludeId=${encodeURIComponent(opportunity.id)}`
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setDuplicates(Array.isArray(d?.data) ? d.data : []))
+      .catch(() => setDuplicates([]));
+  }, [opportunity?.company?.id, opportunity?.id]);
+
+  const semanticByName = useMemo(() => {
+    const map = new Map<string, StatusSemantic | null>();
+    for (const definition of statusDefs) map.set(definition.name, definition.semantic);
+    return map;
+  }, [statusDefs]);
+
+  const statusNames = useMemo(() => statusDefs.map((definition) => definition.name), [statusDefs]);
+
   const stages = useMemo(() => {
     if (!opportunity) return [];
-    const seeded = LEAD_TYPE_STAGES[opportunity.type] || [];
-    const allowed = seeded.filter((stage) => statuses.length === 0 || statuses.includes(stage));
-    const list = allowed.length > 0 ? allowed : seeded;
+    const list = statusNames.length > 0 ? statusNames : [opportunity.status];
     return list.includes(opportunity.status) ? list : [opportunity.status, ...list];
-  }, [opportunity, statuses]);
+  }, [opportunity, statusNames]);
 
   const openEdit = () => {
     if (!opportunity) return;
     setFormError("");
     setForm({
+      companyId: opportunity.company?.id || "",
+      contactId: opportunity.contact?.id || "",
       type: opportunity.type,
       status: opportunity.status,
       priority: opportunity.priority,
@@ -126,7 +242,31 @@ export default function OpportunityDetailPage() {
         opportunity.estimatedValue === null || opportunity.estimatedValue === undefined
           ? ""
           : String(opportunity.estimatedValue),
+      legacyAmount:
+        opportunity.legacyAmount === null || opportunity.legacyAmount === undefined
+          ? ""
+          : String(opportunity.legacyAmount),
       nextFollowUp: opportunity.nextFollowUp ? String(opportunity.nextFollowUp).slice(0, 10) : "",
+      closeDate: opportunity.closeDate ? String(opportunity.closeDate).slice(0, 10) : "",
+      nextStep: opportunity.nextStep || "",
+      assignedTo: opportunity.assignedTo || "",
+      competitorId: opportunity.competitor?.id || "",
+      productsOfInterest: (opportunity.productsOfInterest || []).join(", "),
+      teamMembers: (opportunity.teamMembers || []).join(", "),
+      bidInvitationDate: opportunity.bidInvitationDate
+        ? String(opportunity.bidInvitationDate).slice(0, 10)
+        : "",
+      bidDeadline: opportunity.bidDeadline ? String(opportunity.bidDeadline).slice(0, 10) : "",
+      preBidConferenceAt: opportunity.preBidConferenceAt
+        ? String(opportunity.preBidConferenceAt).slice(0, 16)
+        : "",
+      siteVisitDate: opportunity.siteVisitDate ? String(opportunity.siteVisitDate).slice(0, 10) : "",
+      bidBondRequired: Boolean(opportunity.bidBondRequired),
+      bidBondAmount:
+        opportunity.bidBondAmount === null || opportunity.bidBondAmount === undefined
+          ? ""
+          : String(opportunity.bidBondAmount),
+      bidSubmissionStatus: opportunity.bidSubmissionStatus || "",
       notes: opportunity.notes || "",
     });
     setEditOpen(true);
@@ -138,13 +278,25 @@ export default function OpportunityDetailPage() {
     setSaving(true);
     setFormError("");
     try {
-      const res = await fetch(`/api/leads/${opportunity.id}`, {
+      const res = await fetch(`/api/opportunities/${opportunity.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          companyId: form.companyId || null,
+          contactId: form.contactId || null,
+          competitorId: form.competitorId || null,
           estimatedValue: form.estimatedValue || null,
+          legacyAmount: form.legacyAmount || null,
           nextFollowUp: form.nextFollowUp || null,
+          closeDate: form.closeDate || null,
+          bidInvitationDate: form.bidInvitationDate || null,
+          bidDeadline: form.bidDeadline || null,
+          preBidConferenceAt: form.preBidConferenceAt || null,
+          siteVisitDate: form.siteVisitDate || null,
+          bidBondAmount: form.bidBondAmount || null,
+          productsOfInterest: toList(form.productsOfInterest),
+          teamMembers: toList(form.teamMembers),
           ...(opportunity.version !== undefined ? { version: opportunity.version } : {}),
         }),
       });
@@ -163,11 +315,26 @@ export default function OpportunityDetailPage() {
     }
   };
 
-  const moveStage = async (status: string) => {
+  const applyStatus = async (status: string) => {
     if (!opportunity || status === opportunity.status) return;
+    const semantic = semanticByName.get(status);
+    if (semantic === "won" || semantic === "lost" || semantic === "disqualified") {
+      const definition = statusDefs.find((row) => row.name === status) || null;
+      setOutcomeTarget(definition || { id: "", name: status, semantic, probability: null, sortOrder: 0 });
+      setOutcomeForm({
+        outcomeReason: "",
+        outcomeNotes: opportunity.outcomeNotes || "",
+        competitorId: opportunity.competitor?.id || "",
+        outcomePriceGap:
+          opportunity.outcomePriceGap === null || opportunity.outcomePriceGap === undefined
+            ? ""
+            : String(opportunity.outcomePriceGap),
+      });
+      return;
+    }
     setError("");
     try {
-      const res = await fetch(`/api/leads/${opportunity.id}`, {
+      const res = await fetch(`/api/opportunities/${opportunity.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -177,27 +344,113 @@ export default function OpportunityDetailPage() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.error || "Failed to update stage");
+        setError(data.error || "Failed to update status");
         if (res.status === 409) await load();
         return;
       }
-      toast.success(`Stage moved to ${status}`);
+      toast.success(`Status moved to ${status}`);
       await load();
     } catch {
-      setError("Failed to update stage");
+      setError("Failed to update status");
+    }
+  };
+
+  const saveOutcome = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!opportunity || !outcomeTarget) return;
+    setSaving(true);
+    setFormError("");
+    try {
+      const res = await fetch(`/api/opportunities/${opportunity.id}/outcome`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: outcomeTarget.name,
+          outcomeReason: outcomeForm.outcomeReason || null,
+          outcomeNotes: outcomeForm.outcomeNotes || null,
+          competitorId: outcomeForm.competitorId || null,
+          outcomePriceGap: outcomeForm.outcomePriceGap || null,
+          ...(opportunity.version !== undefined ? { version: opportunity.version } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFormError(data.error || "Failed to record outcome");
+        if (res.status === 409) await load();
+        return;
+      }
+      toast.success("Outcome recorded");
+      setOutcomeTarget(null);
+      await load();
+    } finally {
+      setSaving(false);
     }
   };
 
   const remove = async () => {
     if (!opportunity) return;
     setDeleteOpen(false);
-    const res = await fetch(`/api/leads/${opportunity.id}`, { method: "DELETE" });
+    const res = await fetch(`/api/opportunities/${opportunity.id}`, { method: "DELETE" });
     if (!res.ok) {
       toast.error("Failed to delete opportunity");
       return;
     }
     toast.success("Opportunity deleted");
     router.push("/opportunities");
+  };
+
+  const addContactRole = async () => {
+    if (!opportunity) return;
+    if (!roleForm.contactId) {
+      setRoleError("Select a contact.");
+      return;
+    }
+    setRoleError("");
+    const res = await fetch(`/api/opportunities/${opportunity.id}/contacts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(roleForm),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setRoleError(data.error || "Failed to add contact role");
+      return;
+    }
+    toast.success("Contact role added");
+    setRoleForm({ contactId: "", role: CONTACT_ROLES[0] as string, isPrimary: false });
+    await load();
+  };
+
+  const removeContactRole = async (role: OpportunityContactRole) => {
+    if (!opportunity) return;
+    const res = await fetch(
+      `/api/opportunities/${opportunity.id}/contacts?roleId=${encodeURIComponent(role.id)}`,
+      { method: "DELETE" }
+    );
+    if (res.ok) {
+      toast.success("Contact role removed");
+      await load();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error || "Failed to remove contact role");
+    }
+  };
+
+  const mergeDuplicate = async () => {
+    if (!opportunity || !mergeTarget) return;
+    const res = await fetch("/api/opportunities/merge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ primaryId: opportunity.id, duplicateId: mergeTarget.id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setMergeTarget(null);
+    if (!res.ok) {
+      toast.error(data.error || "Failed to merge opportunity");
+      return;
+    }
+    toast.success("Opportunity merged");
+    await load();
   };
 
   if (loading) {
@@ -219,12 +472,29 @@ export default function OpportunityDetailPage() {
     );
   }
 
-  const terminal = TERMINAL_STATUSES.has(opportunity.status)
-    ? {
-        label: opportunity.status,
-        color: opportunity.status === "Won" ? ("green" as const) : ("red" as const),
-      }
-    : null;
+  const semantic = opportunity.semantic || semanticByName.get(opportunity.status) || "open";
+  const terminal =
+    semantic === "won" || semantic === "lost" || semantic === "disqualified" || semantic === "converted"
+      ? {
+          label: opportunity.status,
+          color: semantic === "won" || semantic === "converted" ? ("green" as const) : ("red" as const),
+        }
+      : null;
+
+  const outcomeReasons =
+    outcomeTarget?.semantic === "won"
+      ? WIN_REASONS
+      : outcomeTarget?.semantic === "lost"
+        ? LOSS_REASONS
+        : DISQUALIFICATION_REASONS;
+
+  const bidCountdown = bidDeadlineCountdown(opportunity.bidDeadline);
+  const emailRecipient = {
+    email: opportunity.contact?.email || opportunity.company?.email || "",
+    name: opportunity.contact
+      ? `${opportunity.contact.firstName} ${opportunity.contact.lastName || ""}`.trim()
+      : opportunity.company?.name || "",
+  };
 
   return (
     <div className="page">
@@ -265,7 +535,7 @@ export default function OpportunityDetailPage() {
         <select
           id="opportunity-stage"
           value={opportunity.status}
-          onChange={(event) => moveStage(event.target.value)}
+          onChange={(event) => applyStatus(event.target.value)}
         >
           {stages.map((stage) => (
             <option key={stage} value={stage}>
@@ -276,6 +546,15 @@ export default function OpportunityDetailPage() {
         <Badge color={opportunity.priority === "High" ? "red" : opportunity.priority === "Low" ? "gray" : "blue"}>
           {opportunity.priority} priority
         </Badge>
+        {typeof opportunity.probability === "number" && (
+          <Badge color="gray">{opportunity.probability}% probability</Badge>
+        )}
+        {emailRecipient.email && (
+          <Button variant="secondary" size="sm" onClick={() => setEmailOpen(true)}>
+            <Mail size={13} /> Email
+          </Button>
+        )}
+        {bidCountdown && <Badge color={bidCountdown.tone}>{bidCountdown.label}</Badge>}
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -285,18 +564,63 @@ export default function OpportunityDetailPage() {
             <Detail label="Type" value={TYPE_LABELS[opportunity.type] || opportunity.type} />
             <Detail label="Status" value={opportunity.status} />
             <Detail label="Estimated value" value={fmtMoney(opportunity.estimatedValue)} />
+            <Detail label="Legacy amount" value={fmtMoney(opportunity.legacyAmount)} />
             <Detail label="Priority" value={opportunity.priority} />
             <Detail label="Source" value={opportunity.source || "—"} />
             <Detail label="Industry" value={opportunity.industry || "—"} />
             <Detail label="Assigned to" value={opportunity.assignedTo || "—"} />
+            <Detail label="Next step" value={opportunity.nextStep || "—"} />
             <Detail label="Next follow-up" value={fmtDate(opportunity.nextFollowUp)} />
+            <Detail label="Expected close" value={fmtDate(opportunity.closeDate)} />
             <Detail label="Last contact" value={fmtDate(opportunity.lastContactDate)} />
+            <Detail label="Competitor" value={opportunity.competitor?.name || "—"} />
+            <Detail
+              label="Products of interest"
+              value={(opportunity.productsOfInterest || []).join(", ") || "—"}
+            />
+            <Detail label="Team" value={(opportunity.teamMembers || []).join(", ") || "—"} />
           </dl>
+
+          {(opportunity.outcomeReason || opportunity.outcomeNotes) && (
+            <div className="mt-4 rounded-md border border-line bg-[#f8f8f7] p-3">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Recorded outcome</p>
+              <p className="mt-1 text-[13px] text-ink">
+                {opportunity.outcomeReason || "No reason recorded"}
+                {opportunity.outcomePriceGap !== null && opportunity.outcomePriceGap !== undefined
+                  ? ` · Price gap ${fmtMoney(opportunity.outcomePriceGap)}`
+                  : ""}
+              </p>
+              {opportunity.outcomeNotes && (
+                <p className="mt-1 whitespace-pre-wrap text-[12px] text-ink-muted">{opportunity.outcomeNotes}</p>
+              )}
+            </div>
+          )}
+
           <div className="mt-4 border-t border-line pt-3">
             <p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Notes</p>
             <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
               {opportunity.notes || "No notes yet."}
             </p>
+          </div>
+
+          <div className="mt-4 border-t border-line pt-3">
+            <h3 className="mb-2 text-[13px] font-semibold text-ink">Bid tracker</h3>
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+              <Detail label="Invitation date" value={fmtDate(opportunity.bidInvitationDate)} />
+              <Detail
+                label="Bid deadline"
+                value={
+                  opportunity.bidDeadline
+                    ? `${fmtDate(opportunity.bidDeadline)}${bidCountdown ? ` · ${bidCountdown.label}` : ""}`
+                    : "—"
+                }
+              />
+              <Detail label="Pre-bid conference" value={fmtDate(opportunity.preBidConferenceAt)} />
+              <Detail label="Site visit" value={fmtDate(opportunity.siteVisitDate)} />
+              <Detail label="Bid bond" value={opportunity.bidBondRequired ? "Required" : "Not required"} />
+              <Detail label="Bid bond amount" value={fmtMoney(opportunity.bidBondAmount)} />
+              <Detail label="Submission status" value={opportunity.bidSubmissionStatus || "—"} />
+            </dl>
           </div>
         </section>
 
@@ -335,12 +659,88 @@ export default function OpportunityDetailPage() {
 
           <section className="rounded-md border border-line bg-white p-4">
             <h2 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-              <Target size={14} className="text-brand" /> Registry
+              <Users size={14} className="text-brand" /> Buying committee
             </h2>
-            <p className="text-[12px] leading-relaxed text-ink-muted">
-              Opportunity is the interim registry name for Lead rows (C-16). The physical data model
-              is renamed in Phase 2; IDs and links stay stable.
-            </p>
+            {(opportunity.contactRoles?.length ?? 0) === 0 ? (
+              <p className="text-[12px] text-ink-muted">No contact roles recorded yet.</p>
+            ) : (
+              <ul className="space-y-1.5 text-[12px]">
+                {(opportunity.contactRoles ?? []).map((role) => (
+                  <li key={role.id} className="flex items-center justify-between gap-2">
+                    <span>
+                      {role.contact?.firstName} {role.contact?.lastName || ""}
+                      <span className="text-ink-muted"> · {role.role}</span>
+                      {role.isPrimary && <Badge color="green">Primary</Badge>}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-danger"
+                      onClick={() => removeContactRole(role)}
+                    >
+                      <Trash2 size={11} />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-3 space-y-2 border-t border-line pt-3">
+              <select
+                className="w-full"
+                value={roleForm.contactId}
+                onChange={(event) => setRoleForm({ ...roleForm, contactId: event.target.value })}
+              >
+                <option value="">Select contact…</option>
+                {contacts.map((contact) => (
+                  <option key={contact.id} value={contact.id}>
+                    {contact.firstName} {contact.lastName || ""}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="w-full"
+                value={roleForm.role}
+                onChange={(event) => setRoleForm({ ...roleForm, role: event.target.value })}
+              >
+                {CONTACT_ROLES.map((role) => (
+                  <option key={role}>{role}</option>
+                ))}
+              </select>
+              <label className="flex items-center gap-2 text-[12px] text-ink">
+                <input
+                  type="checkbox"
+                  checked={roleForm.isPrimary}
+                  onChange={(event) => setRoleForm({ ...roleForm, isPrimary: event.target.checked })}
+                />
+                Primary contact for this opportunity
+              </label>
+              <ErrorBanner message={roleError} />
+              <Button variant="secondary" size="sm" onClick={addContactRole}>
+                Add contact role
+              </Button>
+            </div>
+          </section>
+
+          <section className="rounded-md border border-line bg-white p-4">
+            <h2 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+              <Target size={14} className="text-brand" /> Duplicates
+            </h2>
+            {duplicates.length === 0 ? (
+              <p className="text-[12px] text-ink-muted">No possible duplicates found for this account.</p>
+            ) : (
+              <ul className="space-y-1.5 text-[12px]">
+                {duplicates.map((duplicate) => (
+                  <li key={duplicate.id} className="flex items-center justify-between gap-2">
+                    <span>
+                      {TYPE_LABELS[duplicate.type] || duplicate.type} · {duplicate.status}
+                    </span>
+                    <Button variant="secondary" size="sm" onClick={() => setMergeTarget(duplicate)}>
+                      Merge into this
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </aside>
       </div>
@@ -349,6 +749,34 @@ export default function OpportunityDetailPage() {
         <form onSubmit={save}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="Company">
+              <select
+                className="w-full"
+                value={form.companyId}
+                onChange={(event) => setForm({ ...form, companyId: event.target.value, contactId: "" })}
+              >
+                <option value="">Walk-in / Unassigned</option>
+                {companies.map((company) => (
+                  <option key={company.id} value={company.id}>
+                    {company.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Primary Contact">
+              <select
+                className="w-full"
+                value={form.contactId}
+                onChange={(event) => setForm({ ...form, contactId: event.target.value })}
+              >
+                <option value="">No contact</option>
+                {contacts.map((contact) => (
+                  <option key={contact.id} value={contact.id}>
+                    {contact.firstName} {contact.lastName || ""}
+                  </option>
+                ))}
+              </select>
+            </FormField>
             <FormField label="Opportunity Type">
               <select
                 className="w-full"
@@ -368,9 +796,9 @@ export default function OpportunityDetailPage() {
                 value={form.status}
                 onChange={(event) => setForm({ ...form, status: event.target.value })}
               >
-                {(LEAD_TYPE_STAGES[form.type] || stages).map((stage) => (
-                  <option key={stage} value={stage}>
-                    {stage}
+                {statusNames.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
                   </option>
                 ))}
               </select>
@@ -395,12 +823,50 @@ export default function OpportunityDetailPage() {
                 onChange={(event) => setForm({ ...form, estimatedValue: event.target.value })}
               />
             </FormField>
+            <FormField label="Legacy Amount (PHP)">
+              <input
+                type="number"
+                step="0.01"
+                className="w-full"
+                value={form.legacyAmount}
+                onChange={(event) => setForm({ ...form, legacyAmount: event.target.value })}
+              />
+            </FormField>
+            <FormField label="Competitor">
+              <select
+                className="w-full"
+                value={form.competitorId}
+                onChange={(event) => setForm({ ...form, competitorId: event.target.value })}
+              >
+                <option value="">No competitor</option>
+                {competitors.map((competitor) => (
+                  <option key={competitor.id} value={competitor.id}>
+                    {competitor.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
             <FormField label="Next Follow-Up">
               <input
                 type="date"
                 className="w-full"
                 value={form.nextFollowUp}
                 onChange={(event) => setForm({ ...form, nextFollowUp: event.target.value })}
+              />
+            </FormField>
+            <FormField label="Expected Close Date">
+              <input
+                type="date"
+                className="w-full"
+                value={form.closeDate}
+                onChange={(event) => setForm({ ...form, closeDate: event.target.value })}
+              />
+            </FormField>
+            <FormField label="Next Step" span={2}>
+              <input
+                className="w-full"
+                value={form.nextStep}
+                onChange={(event) => setForm({ ...form, nextStep: event.target.value })}
               />
             </FormField>
             <FormField label="Source">
@@ -417,15 +883,100 @@ export default function OpportunityDetailPage() {
                 onChange={(event) => setForm({ ...form, industry: event.target.value })}
               />
             </FormField>
-            <FormField label="Notes" span={2}>
-              <textarea
-                rows={3}
+            <FormField label="Assigned To">
+              <input
                 className="w-full"
-                value={form.notes}
-                onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                value={form.assignedTo}
+                onChange={(event) => setForm({ ...form, assignedTo: event.target.value })}
+              />
+            </FormField>
+            <FormField label="Products of Interest (comma-separated)">
+              <input
+                className="w-full"
+                value={form.productsOfInterest}
+                onChange={(event) => setForm({ ...form, productsOfInterest: event.target.value })}
+              />
+            </FormField>
+            <FormField label="Team Members (comma-separated)">
+              <input
+                className="w-full"
+                value={form.teamMembers}
+                onChange={(event) => setForm({ ...form, teamMembers: event.target.value })}
               />
             </FormField>
           </div>
+
+          <h3 className="mb-2 mt-4 text-[12px] font-bold uppercase tracking-wide text-ink-muted">
+            Bid tracker
+          </h3>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="Invitation Date">
+              <input
+                type="date"
+                className="w-full"
+                value={form.bidInvitationDate}
+                onChange={(event) => setForm({ ...form, bidInvitationDate: event.target.value })}
+              />
+            </FormField>
+            <FormField label="Bid Deadline">
+              <input
+                type="date"
+                className="w-full"
+                value={form.bidDeadline}
+                onChange={(event) => setForm({ ...form, bidDeadline: event.target.value })}
+              />
+            </FormField>
+            <FormField label="Pre-bid Conference">
+              <input
+                type="datetime-local"
+                className="w-full"
+                value={form.preBidConferenceAt}
+                onChange={(event) => setForm({ ...form, preBidConferenceAt: event.target.value })}
+              />
+            </FormField>
+            <FormField label="Site Visit">
+              <input
+                type="date"
+                className="w-full"
+                value={form.siteVisitDate}
+                onChange={(event) => setForm({ ...form, siteVisitDate: event.target.value })}
+              />
+            </FormField>
+            <FormField label="Bid Bond Amount">
+              <input
+                type="number"
+                step="0.01"
+                className="w-full"
+                value={form.bidBondAmount}
+                onChange={(event) => setForm({ ...form, bidBondAmount: event.target.value })}
+              />
+            </FormField>
+            <FormField label="Submission Status">
+              <input
+                className="w-full"
+                value={form.bidSubmissionStatus}
+                onChange={(event) => setForm({ ...form, bidSubmissionStatus: event.target.value })}
+              />
+            </FormField>
+            <label className="flex items-center gap-2 text-[12px] text-ink">
+              <input
+                type="checkbox"
+                checked={form.bidBondRequired}
+                onChange={(event) => setForm({ ...form, bidBondRequired: event.target.checked })}
+              />
+              Bid bond required
+            </label>
+          </div>
+
+          <FormField label="Notes">
+            <textarea
+              rows={3}
+              className="w-full"
+              value={form.notes}
+              onChange={(event) => setForm({ ...form, notes: event.target.value })}
+            />
+          </FormField>
+
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEditOpen(false)}>
               Cancel
@@ -437,12 +988,102 @@ export default function OpportunityDetailPage() {
         </form>
       </Modal>
 
+      <Modal
+        open={outcomeTarget !== null}
+        title={`Record ${outcomeTarget?.semantic === "won" ? "win" : outcomeTarget?.semantic === "lost" ? "loss" : "disqualification"}`}
+        onClose={() => setOutcomeTarget(null)}
+      >
+        <form onSubmit={saveOutcome}>
+          <ErrorBanner message={formError} />
+          <p className="mb-3 text-[12px] text-ink-muted">
+            Moving to <strong>{outcomeTarget?.name}</strong> closes this opportunity. Record why so the loss and win
+            reports stay accurate.
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="Reason">
+              <select
+                className="w-full"
+                value={outcomeForm.outcomeReason}
+                onChange={(event) => setOutcomeForm({ ...outcomeForm, outcomeReason: event.target.value })}
+              >
+                <option value="">Select a reason…</option>
+                {outcomeReasons.map((reason) => (
+                  <option key={reason}>{reason}</option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Competitor">
+              <select
+                className="w-full"
+                value={outcomeForm.competitorId}
+                onChange={(event) => setOutcomeForm({ ...outcomeForm, competitorId: event.target.value })}
+              >
+                <option value="">No competitor</option>
+                {competitors.map((competitor) => (
+                  <option key={competitor.id} value={competitor.id}>
+                    {competitor.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Price gap (PHP)">
+              <input
+                type="number"
+                step="0.01"
+                className="w-full"
+                value={outcomeForm.outcomePriceGap}
+                onChange={(event) => setOutcomeForm({ ...outcomeForm, outcomePriceGap: event.target.value })}
+              />
+            </FormField>
+            <FormField label="Notes" span={2}>
+              <textarea
+                rows={3}
+                className="w-full"
+                value={outcomeForm.outcomeNotes}
+                onChange={(event) => setOutcomeForm({ ...outcomeForm, outcomeNotes: event.target.value })}
+              />
+            </FormField>
+          </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setOutcomeTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" busy={saving}>
+              Record outcome
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <EmailComposer
+        open={emailOpen}
+        onClose={() => setEmailOpen(false)}
+        toEmail={emailRecipient.email}
+        toName={emailRecipient.name}
+        companyName={opportunity.company?.name || ""}
+        companyId={opportunity.company?.id}
+        opportunityId={opportunity.id}
+        contactPerson={emailRecipient.name}
+        onSent={() => {
+          load();
+        }}
+      />
+
       <ConfirmDialog
         open={deleteOpen}
         title="Delete opportunity"
         message="Delete this opportunity? This cannot be undone."
         onCancel={() => setDeleteOpen(false)}
         onConfirm={remove}
+      />
+
+      <ConfirmDialog
+        open={mergeTarget !== null}
+        title="Merge duplicate opportunity"
+        message="The duplicate's activities, documents and contact roles will move to this opportunity, then the duplicate will be archived. Continue?"
+        confirmLabel="Merge"
+        onCancel={() => setMergeTarget(null)}
+        onConfirm={mergeDuplicate}
       />
     </div>
   );

@@ -77,12 +77,22 @@ async function main() {
   const { prisma } = await import("../lib/prisma");
 
   try {
-    // --- P4.3 lead status definitions -------------------------------------
-    const statuses = await j(admin, "/api/status-definitions?type=lead");
-    const names: string[] = (Array.isArray(statuses.body) ? statuses.body : statuses.body?.data || [])
-      .map((s: { name: string }) => s.name);
+    // --- P4.3 status definitions (Phase 2: opportunity semantics) ----------
+    const statuses = await j(admin, "/api/status-definitions?type=opportunity");
+    const definitions: { name: string; semantic?: string | null }[] = Array.isArray(statuses.body)
+      ? statuses.body
+      : statuses.body?.data || [];
+    const names = definitions.map((s) => s.name);
     ok(statuses.status === 200 && names.includes("On Hold") && names.includes("Nurture"),
-      "lead status definitions include On Hold + Nurture", `total ${names.length}`);
+      "opportunity status definitions include On Hold + Nurture", `total ${names.length}`);
+    ok(definitions.every((s) => Boolean(s.semantic)),
+      "opportunity status definitions all carry a semantic");
+    const leadStatuses = await j(admin, "/api/status-definitions?type=lead");
+    const leadDefs: { semantic?: string | null }[] = Array.isArray(leadStatuses.body)
+      ? leadStatuses.body
+      : leadStatuses.body?.data || [];
+    ok(leadStatuses.status === 200 && leadDefs.some((s) => s.semantic === "converted"),
+      "lead (inquiry) status definitions carry semantics");
 
     // --- P4.7 accreditation filter ----------------------------------------
     const accrOk = await j(admin, "/api/companies?accreditation=UNDER_REVIEW");
@@ -96,14 +106,26 @@ async function main() {
     const dash = await j(admin, "/api/dashboard");
     ok(dash.status === 200 && typeof dash.body?.activitiesThisWeek === "number" && typeof dash.body?.newLeadsThisWeek === "number",
       "dashboard exposes this-week stats", `activities=${dash.body?.activitiesThisWeek} leads=${dash.body?.newLeadsThisWeek}`);
-    const dbActive = await prisma.lead.count({ where: { status: { notIn: ["Won", "Lost"] } } });
-    ok(dash.body?.activeLeads === dbActive,
-      "activeLeads excludes Won/Lost (matches DB)", `api=${dash.body?.activeLeads} db=${dbActive}`);
+    // Phase 2: active opportunities exclude terminal semantics, resolved from
+    // StatusDefinition rather than matching literal status names.
+    const oppDefs = await prisma.statusDefinition.findMany({
+      where: { type: "opportunity", isActive: true },
+      select: { name: true, semantic: true },
+    });
+    const terminalNames = oppDefs
+      .filter((d) => ["won", "lost", "disqualified", "converted"].includes(d.semantic || ""))
+      .map((d) => d.name);
+    const dbActive = await prisma.opportunity.count({
+      where: { deletedAt: null, ...(terminalNames.length ? { status: { notIn: terminalNames } } : {}) },
+    });
+    ok(dash.body?.activeOpportunities === dbActive && dash.body?.activeLeads === dbActive,
+      "active opportunities exclude terminal semantics (matches DB)",
+      `api=${dash.body?.activeOpportunities} db=${dbActive}`);
 
     // --- P4.1 cross-branch guards -----------------------------------------
     const lead = await j(admin, "/api/leads", {
       method: "POST",
-      body: JSON.stringify({ type: "PROJECT_BID", source: "probe" }),
+      body: JSON.stringify({ type: "PROJECT_BID", source: "probe", title: "Phase 4 probe" }),
     });
     const leadId = lead.body?.id;
     ok(lead.status === 201 && !!leadId, "POST /api/leads 201 (no company)", `status ${lead.status}`);

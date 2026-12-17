@@ -8,7 +8,9 @@ vi.mock("@/lib/prisma", () => {
     weeklyReportNote: { findMany: vi.fn() },
     company: { findMany: vi.fn() },
     contact: { findMany: vi.fn() },
+    opportunity: { findMany: vi.fn() },
     lead: { findMany: vi.fn() },
+    statusDefinition: { findMany: vi.fn() },
     branch: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
   };
@@ -28,11 +30,23 @@ type Seed = {
   weeklyReportNote: unknown[];
   company: unknown[];
   contact: unknown[];
+  opportunity: unknown[];
   lead: unknown[];
+  statusDefinition: unknown[];
   myNotes: unknown[];
   branchRow: unknown;
   userRow: unknown;
 };
+
+const OPP_DEFS = [
+  { branchId: "branch_cebu", type: "opportunity", name: "New", semantic: "open", probability: 10 },
+  { branchId: "branch_cebu", type: "opportunity", name: "Quotation Sent", semantic: "open", probability: 40 },
+  { branchId: "branch_cebu", type: "opportunity", name: "Won", semantic: "won", probability: 100 },
+  { branchId: "branch_cebu", type: "opportunity", name: "Lost", semantic: "lost", probability: 0 },
+  { branchId: "branch_cebu", type: "lead", name: "New", semantic: "open", probability: 10 },
+  { branchId: "branch_cebu", type: "lead", name: "Disqualified", semantic: "disqualified", probability: 0 },
+  { branchId: "branch_cebu", type: "lead", name: "Converted", semantic: "converted", probability: 100 },
+];
 
 const EMPTY: Seed = {
   activity: [],
@@ -41,7 +55,9 @@ const EMPTY: Seed = {
   weeklyReportNote: [],
   company: [],
   contact: [],
+  opportunity: [],
   lead: [],
+  statusDefinition: OPP_DEFS,
   myNotes: [],
   branchRow: null,
   userRow: null,
@@ -55,7 +71,9 @@ function seedMock(overrides: Partial<typeof EMPTY> = {}) {
   m.weeklyReportNote.findMany.mockResolvedValue(data.weeklyReportNote);
   m.company.findMany.mockResolvedValue(data.company);
   m.contact.findMany.mockResolvedValue(data.contact);
+  m.opportunity.findMany.mockResolvedValue(data.opportunity);
   m.lead.findMany.mockResolvedValue(data.lead);
+  m.statusDefinition.findMany.mockResolvedValue(data.statusDefinition);
   m.branch.findUnique.mockResolvedValue(data.branchRow);
   m.user.findUnique.mockResolvedValue(data.userRow);
 }
@@ -140,13 +158,14 @@ describe("buildWeeklyReport", () => {
   });
 
   // 8. New -> Quotation Sent -> Won in one week = 2 pipeline rows, 1 "won".
-  it("counts two pipeline moves and one won for a lead that moves twice", async () => {
+  it("counts two pipeline moves and one won for an opportunity that moves twice", async () => {
     seedMock({
       auditLog: [
         {
           id: "e1",
           userId: "u1",
-          entity: "lead",
+          branchId: "branch_cebu",
+          entity: "opportunity",
           entityId: "l1",
           action: "STATUS_CHANGE",
           details: { from: "New", to: "Quotation Sent", label: "ACME" },
@@ -156,7 +175,8 @@ describe("buildWeeklyReport", () => {
         {
           id: "e2",
           userId: "u1",
-          entity: "lead",
+          branchId: "branch_cebu",
+          entity: "opportunity",
           entityId: "l1",
           action: "STATUS_CHANGE",
           details: { from: "Quotation Sent", to: "Won", label: "ACME" },
@@ -171,6 +191,97 @@ describe("buildWeeklyReport", () => {
     expect(report.totals.leadsWon).toBe(1);
     expect(report.totals.leadsLost).toBe(0);
     expect(report.weeks[0].pipelineMoves[1].to).toBe("Won");
+    expect(report.weeks[0].pipelineMoves[1].semantic).toBe("won");
+  });
+
+  it("resolves won/lost from status semantics, not literal status names", async () => {
+    seedMock({
+      statusDefinition: [
+        { branchId: "branch_cebu", type: "opportunity", name: "Closed - Win", semantic: "won", probability: 100 },
+        { branchId: "branch_cebu", type: "opportunity", name: "Closed - Lose", semantic: "lost", probability: 0 },
+        { branchId: "branch_cebu", type: "opportunity", name: "Won", semantic: "open", probability: 50 },
+      ],
+      auditLog: [
+        {
+          id: "e-win",
+          userId: "u1",
+          branchId: "branch_cebu",
+          entity: "opportunity",
+          entityId: "o1",
+          action: "STATUS_CHANGE",
+          details: { from: "Negotiation", to: "Closed - Win", label: "ACME" },
+          createdAt: new Date("2026-09-29T09:00:00+08:00"),
+          user: { name: "Ana" },
+        },
+        {
+          id: "e-lose",
+          userId: "u1",
+          branchId: "branch_cebu",
+          entity: "opportunity",
+          entityId: "o2",
+          action: "STATUS_CHANGE",
+          details: { from: "Negotiation", to: "Closed - Lose", label: "Beta" },
+          createdAt: new Date("2026-09-30T09:00:00+08:00"),
+          user: { name: "Ana" },
+        },
+        {
+          id: "e-name-only",
+          userId: "u1",
+          branchId: "branch_cebu",
+          entity: "opportunity",
+          entityId: "o3",
+          action: "STATUS_CHANGE",
+          // A status literally named "Won" whose semantic is open must NOT count as won.
+          details: { from: "New", to: "Won", label: "Gamma" },
+          createdAt: new Date("2026-09-30T10:00:00+08:00"),
+          user: { name: "Ana" },
+        },
+      ],
+    });
+    const report = await buildWeeklyReport({ branchFilter: {}, from: "2026-09-28", to: "2026-10-04" });
+    expect(report.totals.leadsWon).toBe(1);
+    expect(report.totals.leadsLost).toBe(1);
+  });
+
+  it("counts new opportunities separately from new Lead (Inquiry) records", async () => {
+    seedMock({
+      opportunity: [
+        {
+          id: "o1",
+          status: "New",
+          createdAt: new Date("2026-09-29T09:00:00+08:00"),
+          company: { name: "ACME" },
+        },
+      ],
+      lead: [
+        {
+          id: "q1",
+          title: "Walk-in inquiry",
+          companyName: "Beta",
+          contactName: null,
+          status: "New",
+          createdAt: new Date("2026-09-30T09:00:00+08:00"),
+        },
+      ],
+      auditLog: [
+        {
+          id: "e-new-opp",
+          userId: "u1",
+          entity: "lead", // legacy CREATE audit row for the renamed opportunity
+          entityId: "o1",
+          action: "CREATE",
+          details: { label: "ACME" },
+          createdAt: new Date("2026-09-29T09:00:00+08:00"),
+          user: { name: "Ana" },
+        },
+      ],
+    });
+    const report = await buildWeeklyReport({ branchFilter: {}, userId: "u1", from: "2026-09-28", to: "2026-10-04" });
+    expect(report.weeks[0].newLeads).toHaveLength(1);
+    expect(report.weeks[0].newLeads[0].userName).toBe("Ana");
+    expect(report.weeks[0].newInquiries).toHaveLength(1);
+    expect(report.weeks[0].newInquiries[0].name).toBe("Walk-in inquiry");
+    expect(report.totals.newLeads).toBe(1);
   });
 
   // 9. Editing a note on an old project does NOT count as "advanced".
@@ -223,7 +334,8 @@ describe("buildWeeklyReport", () => {
         {
           id: "e5",
           userId: "u2",
-          entity: "lead",
+          branchId: "branch_cebu",
+          entity: "opportunity",
           entityId: "l2",
           action: "STATUS_CHANGE",
           details: { from: "New", to: "Won", label: "Beta Corp" },
@@ -233,7 +345,8 @@ describe("buildWeeklyReport", () => {
         {
           id: "e6",
           userId: "u1",
-          entity: "lead",
+          branchId: "branch_cebu",
+          entity: "opportunity",
           entityId: "l3",
           action: "STATUS_CHANGE",
           details: { from: "New", to: "Won", label: "Other Inc" },

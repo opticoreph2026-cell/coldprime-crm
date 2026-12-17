@@ -36,17 +36,27 @@ async function main() {
   const cookie = await login();
   console.log("login: OK");
 
-  const statuses = JSON.parse(await get("/api/status-definitions?type=lead", cookie, 200));
-  const leadCount = Array.isArray(statuses) ? statuses.filter((s: { type: string }) => s.type === "lead").length : 0;
+  const statuses = JSON.parse(await get("/api/status-definitions?type=opportunity", cookie, 200));
+  const opportunityCount = Array.isArray(statuses)
+    ? statuses.filter((s: { type: string }) => s.type === "opportunity").length
+    : 0;
+  console.log(`  opportunity status definitions: ${opportunityCount}`);
+  const leadStatuses = JSON.parse(await get("/api/status-definitions?type=lead", cookie, 200));
+  const leadCount = Array.isArray(leadStatuses)
+    ? leadStatuses.filter((s: { type: string }) => s.type === "lead").length
+    : 0;
   console.log(`  lead status definitions: ${leadCount}`);
 
   await get("/api/companies?type=GENERAL_CONTRACTOR&limit=5", cookie, 200);
-  await get("/api/leads?type=ACCREDITATION&limit=5", cookie, 200);
+  await get("/api/opportunities?type=ACCREDITATION&limit=5", cookie, 200);
+  await get("/api/leads?limit=5", cookie, 200);
+  await get("/api/competitors?limit=5", cookie, 200);
   await get("/api/documents?limit=5", cookie, 200);
   await get("/api/emails/templates", cookie, 200);
   await get("/email-templates", cookie, 200);
   await get("/companies", cookie, 200);
   await get("/leads", cookie, 200);
+  await get("/opportunities", cookie, 200);
 
   console.log("SMOKE DONE");
 }

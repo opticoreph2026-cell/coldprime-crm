@@ -1,6 +1,8 @@
-// Weekly accomplishment report builder (master instructions 1.5).
+// Weekly accomplishment report builder (master instructions 1.5, Phase 2 deal spine).
 // Combines Activities (performedById), the AuditLog event ledger, EmailLogs and
 // WeeklyReportNotes into a Monday-Sunday week-by-week structure.
+// Status semantics (won / lost) are resolved from StatusDefinition, never by
+// matching literal status names.
 
 import { prisma } from "@/lib/prisma";
 import {
@@ -13,6 +15,9 @@ import {
   sundayOf,
   WeekSlice,
 } from "@/lib/dates";
+import { isStatusSemantic, resolveStatusSemantic } from "@/lib/status";
+import type { StatusLike } from "@/lib/status";
+import type { StatusSemantic } from "@/lib/enums";
 import {
   ActivityKpiKey,
   Kpis,
@@ -53,6 +58,8 @@ export interface PipelineMove {
   to: string;
   at: Date;
   userName: string | null;
+  /** Semantic of the target status for opportunity/lead moves (if known). */
+  semantic?: StatusSemantic;
 }
 
 export interface EntityRow {
@@ -64,7 +71,7 @@ export interface EntityRow {
 }
 
 export interface PlanRow {
-  kind: "activity" | "lead";
+  kind: "activity" | "opportunity";
   id: string;
   label: string;
   due: Date;
@@ -86,7 +93,10 @@ export interface WeekReport {
   pipelineMoves: PipelineMove[];
   newCompanies: EntityRow[];
   newContacts: EntityRow[];
+  /** Newly created opportunities (deal spine; KPI "newLeads" kept for compatibility). */
   newLeads: EntityRow[];
+  /** Newly created Lead (Inquiry) records. */
+  newInquiries: EntityRow[];
   projectsAdvanced: PipelineMove[];
   serviceTickets: unknown[];
   emailsSent: number;
@@ -106,8 +116,8 @@ export interface WeeklyReport {
 }
 
 export const REPORT_LIMITATIONS = [
-  "Events before audit logging was deployed are not in the ledger; for older data, new companies/contacts/leads fall back to record creation dates (branch-wide, not per-person).",
-  "Pipeline moves, won/lost leads and accreditation changes only appear from the moment audit logging went live.",
+  "Events before audit logging was deployed are not in the ledger; for older data, new companies/contacts/opportunities/leads fall back to record creation dates (branch-wide, not per-person).",
+  "Pipeline moves, won/lost opportunities and accreditation changes only appear from the moment audit logging went live; won/lost counts are resolved from status semantics.",
   "Service ticket columns stay at zero until the service ticket module exists.",
 ];
 
@@ -119,6 +129,32 @@ function detailString(details: unknown, key: string): string | null {
     return String(v);
   }
   return null;
+}
+
+interface StatusDefinitionRow extends StatusLike {
+  branchId: string;
+  type: string;
+}
+
+function makeDefsResolver(definitions: StatusDefinitionRow[]) {
+  const byBranchType = new Map<string, StatusLike[]>();
+  const byType = new Map<string, StatusLike[]>();
+  for (const definition of definitions) {
+    const like: StatusLike = {
+      name: definition.name,
+      semantic: definition.semantic,
+      probability: definition.probability,
+    };
+    const branchKey = `${definition.branchId}:${definition.type}`;
+    const branchList = byBranchType.get(branchKey) ?? [];
+    branchList.push(like);
+    byBranchType.set(branchKey, branchList);
+    const typeList = byType.get(definition.type) ?? [];
+    typeList.push(like);
+    byType.set(definition.type, typeList);
+  }
+  return (branchId: string | null | undefined, type: "opportunity" | "lead"): StatusLike[] =>
+    (branchId ? byBranchType.get(`${branchId}:${type}`) : undefined) ?? byType.get(type) ?? [];
 }
 
 export async function buildWeeklyReport({
@@ -152,9 +188,11 @@ export async function buildWeeklyReport({
     notes,
     companies,
     contacts,
-    leads,
+    opportunities,
+    inquiries,
     planActivities,
-    planLeads,
+    planOpportunities,
+    statusDefinitions,
     branchRow,
     userRow,
     myNotes,
@@ -173,7 +211,9 @@ export async function buildWeeklyReport({
         ...branchFilter,
         createdAt: dateFilter,
         action: { in: ["CREATE", "STATUS_CHANGE"] },
-        entity: { in: ["company", "contact", "lead", "project"] },
+        // "lead" remains in the list for historical audit rows written before
+        // the physical Lead -> Opportunity rename.
+        entity: { in: ["company", "contact", "opportunity", "lead", "project"] },
       },
       include: { user: { select: { name: true } } },
       orderBy: { createdAt: "asc" },
@@ -204,9 +244,20 @@ export async function buildWeeklyReport({
         company: { select: { name: true } },
       },
     }),
-    prisma.lead.findMany({
+    prisma.opportunity.findMany({
       where: { ...branchFilter, createdAt: dateFilter },
       select: { id: true, status: true, createdAt: true, company: { select: { name: true } } },
+    }),
+    prisma.lead.findMany({
+      where: { ...branchFilter, createdAt: dateFilter },
+      select: {
+        id: true,
+        title: true,
+        companyName: true,
+        contactName: true,
+        status: true,
+        createdAt: true,
+      },
     }),
     prisma.activity.findMany({
       where: {
@@ -222,9 +273,17 @@ export async function buildWeeklyReport({
         company: { select: { name: true } },
       },
     }),
-    prisma.lead.findMany({
-      where: { ...branchFilter, nextFollowUp: { gte: planStart, lte: planEnd } },
+    prisma.opportunity.findMany({
+      where: {
+        ...branchFilter,
+        deletedAt: null,
+        nextFollowUp: { gte: planStart, lte: planEnd },
+      },
       select: { id: true, nextFollowUp: true, status: true, company: { select: { name: true } } },
+    }),
+    prisma.statusDefinition.findMany({
+      where: { ...branchFilter, type: { in: ["opportunity", "lead"] }, isActive: true },
+      select: { branchId: true, type: true, name: true, semantic: true, probability: true },
     }),
     branchFilter.branchId
       ? prisma.branch.findUnique({ where: { id: branchFilter.branchId }, select: { name: true } })
@@ -238,6 +297,8 @@ export async function buildWeeklyReport({
       : Promise.resolve([]),
   ]);
 
+  const defsFor = makeDefsResolver(statusDefinitions);
+
   // ---- attribution -------------------------------------------------------
   // CREATE audit rows tell us who created each record. Records with no audit
   // row predate audit logging and count branch-wide (see REPORT_LIMITATIONS).
@@ -249,7 +310,10 @@ export async function buildWeeklyReport({
   }
 
   const includeRecord = (entity: string, id: string): string | null => {
-    const creator = creatorByEntity.get(`${entity}:${id}`);
+    // Opportunities created before the rename were audited under entity "lead".
+    const creator =
+      creatorByEntity.get(`${entity}:${id}`) ??
+      (entity === "opportunity" ? creatorByEntity.get(`lead:${id}`) : undefined);
     if (!uid) return creator?.userName || null;
     if (!creator) return null; // unaudited = branch-wide fallback, shown to everyone
     return creator.userId === uid ? creator.userName : "EXCLUDE";
@@ -281,15 +345,41 @@ export async function buildWeeklyReport({
       userName: includeRecord("contact", c.id),
     }))
     .filter((r) => r.userName !== "EXCLUDE");
-  const leadRows: EntityRow[] = leads
-    .map((l) => ({ id: l.id, name: l.company?.name || "Lead", sub: l.status, at: l.createdAt, userName: includeRecord("lead", l.id) }))
+  const opportunityRows: EntityRow[] = opportunities
+    .map((o) => ({
+      id: o.id,
+      name: o.company?.name || "Opportunity",
+      sub: o.status,
+      at: o.createdAt,
+      userName: includeRecord("opportunity", o.id),
+    }))
     .filter((r) => r.userName !== "EXCLUDE");
+  const inquiryRows: EntityRow[] = inquiries
+    .map((l) => ({
+      id: l.id,
+      name: l.title || l.companyName || l.contactName || "Lead inquiry",
+      sub: l.status,
+      at: l.createdAt,
+      userName: includeRecord("lead", l.id),
+    }))
+    .filter((r) => r.userName !== "EXCLUDE");
+
+  const semanticForAudit = (a: (typeof audits)[number]): StatusSemantic | undefined => {
+    if (a.entity !== "opportunity" && a.entity !== "lead") return undefined;
+    const explicit = detailString(a.details, "semantic");
+    if (explicit && isStatusSemantic(explicit)) return explicit;
+    // New Inquiry rows tag their audit rows with statusType "lead"; legacy
+    // "lead" audit rows were opportunity status changes before the rename.
+    const statusType = detailString(a.details, "statusType") === "lead" ? "lead" : "opportunity";
+    const to = detailString(a.details, "to") || "";
+    return resolveStatusSemantic(to, defsFor(a.branchId, statusType));
+  };
 
   const allMoves: PipelineMove[] = audits
     .filter(
       (a) =>
         a.action === "STATUS_CHANGE" &&
-        (a.entity === "lead" || a.entity === "project" || a.entity === "company") &&
+        (a.entity === "opportunity" || a.entity === "lead" || a.entity === "project" || a.entity === "company") &&
         (!uid || a.userId === uid),
     )
     .map((a) => ({
@@ -299,6 +389,7 @@ export async function buildWeeklyReport({
       to: detailString(a.details, "to") || "?",
       at: a.createdAt,
       userName: a.user?.name || null,
+      semantic: semanticForAudit(a),
     }));
 
   const planRows: PlanRow[] = [
@@ -308,11 +399,11 @@ export async function buildWeeklyReport({
       label: `${a.type}${a.description ? `: ${a.description}` : a.company ? ` (${a.company.name})` : ""}`,
       due: a.nextFollowUp!,
     })),
-    ...planLeads.map((l) => ({
-      kind: "lead" as const,
-      id: l.id,
-      label: `Follow up: ${l.company?.name || "Lead"} [${l.status}]`,
-      due: l.nextFollowUp!,
+    ...planOpportunities.map((o) => ({
+      kind: "opportunity" as const,
+      id: o.id,
+      label: `Follow up: ${o.company?.name || "Opportunity"} [${o.status}]`,
+      due: o.nextFollowUp!,
     })),
   ].sort((a, b) => a.due.getTime() - b.due.getTime());
 
@@ -325,16 +416,19 @@ export async function buildWeeklyReport({
 
     const weekCompanies = companyRows.filter((r) => inWeek(w, r.at));
     const weekContacts = contactRows.filter((r) => inWeek(w, r.at));
-    const weekLeads = leadRows.filter((r) => inWeek(w, r.at));
+    const weekOpportunities = opportunityRows.filter((r) => inWeek(w, r.at));
+    const weekInquiries = inquiryRows.filter((r) => inWeek(w, r.at));
     kpis.newCompanies = weekCompanies.length;
     kpis.newContacts = weekContacts.length;
-    kpis.newLeads = weekLeads.length;
+    kpis.newLeads = weekOpportunities.length;
 
     const weekMoves = allMoves.filter((m) => inWeek(w, m.at));
     kpis.pipelineMoves = weekMoves.length;
     for (const m of weekMoves) {
-      if (m.entity === "lead" && m.to === "Won") kpis.leadsWon += 1;
-      if (m.entity === "lead" && m.to === "Lost") kpis.leadsLost += 1;
+      if (m.entity === "opportunity" || m.entity === "lead") {
+        if (m.semantic === "won") kpis.leadsWon += 1;
+        if (m.semantic === "lost") kpis.leadsLost += 1;
+      }
       if (m.entity === "company" && ACCREDITATION_SUBMITTED.includes(m.to)) kpis.accreditationsSubmitted += 1;
       if (m.entity === "company" && ACCREDITATION_APPROVED.includes(m.to)) kpis.accreditationsApproved += 1;
     }
@@ -358,7 +452,8 @@ export async function buildWeeklyReport({
       pipelineMoves: weekMoves,
       newCompanies: weekCompanies,
       newContacts: weekContacts,
-      newLeads: weekLeads,
+      newLeads: weekOpportunities,
+      newInquiries: weekInquiries,
       projectsAdvanced: weekProjectsAdvanced,
       serviceTickets: [],
       emailsSent: kpis.emailsSent,

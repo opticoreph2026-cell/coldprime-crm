@@ -16,6 +16,9 @@ build/
 # local backup output (never commit dumps)
 backup-out/
 
+# Phase 2 migration reconciliation baseline (contains real ids/amounts)
+phase2-baseline*.json
+
 # misc
 .DS_Store
 *.pem

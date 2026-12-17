@@ -1,9 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/lib/prisma/client/client";
 import { getBranchFilter, requireBranchId } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { activityCreateSchema } from "@/lib/validations/activity";
+import { expandRecurrenceDates } from "@/lib/activities/recurrence";
+import { ACTIVITY_CLOSED_STATUSES } from "@/lib/enums";
 import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
@@ -16,13 +19,20 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search") || "";
     const type = searchParams.get("type") || "";
+    const category = searchParams.get("category") || "";
+    const status = searchParams.get("status") || "";
     const companyId = searchParams.get("companyId") || "";
     const projectId = searchParams.get("projectId") || "";
+    const contactId = searchParams.get("contactId") || "";
+    const opportunityId = searchParams.get("opportunityId") || "";
+    const leadId = searchParams.get("leadId") || "";
+    const assigneeId = searchParams.get("assigneeId") || "";
     const from = searchParams.get("from") || "";
     const to = searchParams.get("to") || "";
     const upcoming = searchParams.get("upcoming") === "true";
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "50");
+    const overdue = searchParams.get("overdue") === "true";
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1") || 1);
+    const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "50") || 50));
     const offset = (page - 1) * limit;
 
     const where: Prisma.ActivityWhereInput = { ...branchFilter };
@@ -36,17 +46,46 @@ export async function GET(request: Request) {
       ];
     }
     if (type) where.type = type;
+    if (category) where.category = category;
+    if (status) where.status = status;
     if (companyId) where.companyId = companyId;
     if (projectId) where.projectId = projectId;
+    if (contactId) where.contactId = contactId;
+    if (opportunityId) where.opportunityId = opportunityId;
+    if (leadId) where.leadId = leadId;
+    if (assigneeId) where.assigneeId = assigneeId;
 
     if (upcoming) {
-      where.nextFollowUp = { gte: new Date() };
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        {
+          OR: [
+            { nextFollowUp: { gte: new Date() } },
+            { dueDate: { gte: new Date() } },
+          ],
+        },
+      ];
+    }
+    if (overdue) {
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        {
+          dueDate: { lt: new Date() },
+          status: { notIn: [...ACTIVITY_CLOSED_STATUSES] },
+        },
+      ];
     }
 
     if (from || to) {
-      where.date = {};
-      if (from) (where.date as Prisma.DateTimeFilter).gte = new Date(from);
-      if (to) (where.date as Prisma.DateTimeFilter).lte = new Date(to);
+      // Calendar range: an activity falls in the window when either its logged
+      // date or its task/event due date is inside the range.
+      const range: Prisma.DateTimeFilter = {};
+      if (from) range.gte = new Date(from);
+      if (to) range.lte = new Date(to);
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        { OR: [{ date: range }, { dueDate: range }] },
+      ];
     }
 
     const [activities, total] = await Promise.all([
@@ -55,8 +94,13 @@ export async function GET(request: Request) {
         include: {
           company: { select: { id: true, name: true } },
           project: { select: { id: true, projectName: true } },
+          contact: { select: { id: true, firstName: true, lastName: true } },
+          opportunity: { select: { id: true, status: true, companyId: true } },
+          lead: { select: { id: true, title: true, companyName: true, status: true } },
+          performedByUser: { select: { id: true, name: true } },
+          assignee: { select: { id: true, name: true } },
         },
-        orderBy: { date: "desc" },
+        orderBy: [{ dueDate: "asc" }, { date: "desc" }],
         skip: offset,
         take: limit,
       }),
@@ -83,55 +127,125 @@ export async function POST(request: Request) {
     const parsed = parseOr400(activityCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
-    const {
-      companyId, projectId, contactId, type, date, time,
-      performedBy, contactPerson, description, result,
-      nextAction, nextFollowUp, notes,
-    } = body;
 
-    if (!type) {
+    if (!body.type) {
       return NextResponse.json({ error: "Activity type is required" }, { status: 400 });
     }
 
     // Verify all referenced entities belong to the caller's branch
     let companyName: string | null = null;
-    if (companyId) {
-      const c = await prisma.company.findFirst({ where: { id: companyId, branchId, deletedAt: null }, select: { id: true, name: true } });
+    if (body.companyId) {
+      const c = await prisma.company.findFirst({ where: { id: body.companyId, branchId, deletedAt: null }, select: { id: true, name: true } });
       if (!c) return NextResponse.json({ error: "Company not found" }, { status: 404 });
       companyName = c.name;
     }
-    if (projectId) {
-      const p = await prisma.project.findFirst({ where: { id: projectId, branchId, deletedAt: null }, select: { id: true } });
+    if (body.projectId) {
+      const p = await prisma.project.findFirst({ where: { id: body.projectId, branchId, deletedAt: null }, select: { id: true } });
       if (!p) return NextResponse.json({ error: "Project not found" }, { status: 404 });
     }
-    if (contactId) {
-      const ct = await prisma.contact.findFirst({ where: { id: contactId, branchId, deletedAt: null }, select: { id: true } });
+    if (body.contactId) {
+      const ct = await prisma.contact.findFirst({ where: { id: body.contactId, branchId, deletedAt: null }, select: { id: true } });
       if (!ct) return NextResponse.json({ error: "Contact not found" }, { status: 404 });
     }
+    if (body.opportunityId) {
+      const opp = await prisma.opportunity.findFirst({ where: { id: body.opportunityId, branchId, deletedAt: null }, select: { id: true } });
+      if (!opp) return NextResponse.json({ error: "Opportunity not found" }, { status: 404 });
+    }
+    if (body.leadId) {
+      const lead = await prisma.lead.findFirst({ where: { id: body.leadId, branchId, deletedAt: null }, select: { id: true } });
+      if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+    }
+    if (body.assigneeId) {
+      const assignee = await prisma.user.findFirst({ where: { id: body.assigneeId, isActive: true }, select: { id: true } });
+      if (!assignee) return NextResponse.json({ error: "Assignee not found" }, { status: 404 });
+    }
 
-    const activity = await prisma.activity.create({
-      data: {
-        branchId,
-        companyId: companyId || null,
-        projectId: projectId || null,
-        contactId: contactId || null,
-        type,
-        date: date ? new Date(date) : new Date(),
-        time: time?.trim() || null,
-        performedBy: performedBy?.trim() || session.name || null,
-        performedById: session.id,
-        contactPerson: contactPerson?.trim() || null,
-        description: description?.trim() || null,
-        result: result?.trim() || null,
-        nextAction: nextAction?.trim() || null,
-        nextFollowUp: nextFollowUp ? new Date(nextFollowUp) : null,
-        notes: notes?.trim() || null,
+    const category = body.category || "call";
+    const isTaskLike = category === "task" || category === "event";
+    const status = body.status || (isTaskLike ? "Open" : "Completed");
+    const baseDate = body.date ? new Date(body.date) : new Date();
+    const dueDate = body.dueDate ? new Date(body.dueDate) : null;
+    const endDate = body.endDate ? new Date(body.endDate) : null;
+    const completedAt =
+      body.completedAt !== undefined
+        ? body.completedAt
+          ? new Date(body.completedAt)
+          : null
+        : status === "Completed"
+          ? new Date()
+          : null;
+
+    const recurrenceStart = dueDate ?? baseDate;
+    const occurrences = expandRecurrenceDates({
+      start: recurrenceStart,
+      rule: body.recurrenceRule || null,
+      interval: body.recurrenceInterval ?? null,
+      until: body.recurrenceUntil ? new Date(body.recurrenceUntil) : null,
+    });
+    const seriesId = occurrences.length > 1 ? randomUUID() : null;
+    const endOffsetMs = endDate ? endDate.getTime() - recurrenceStart.getTime() : null;
+
+    const baseData = {
+      branchId,
+      companyId: body.companyId || null,
+      projectId: body.projectId || null,
+      contactId: body.contactId || null,
+      opportunityId: body.opportunityId || null,
+      leadId: body.leadId || null,
+      type: body.type,
+      category,
+      status,
+      time: body.time?.trim() || null,
+      performedBy: body.performedBy?.trim() || session.name || null,
+      performedById: session.id,
+      assigneeId: body.assigneeId || null,
+      contactPerson: body.contactPerson?.trim() || null,
+      description: body.description?.trim() || null,
+      result: body.result?.trim() || null,
+      nextAction: body.nextAction?.trim() || null,
+      nextFollowUp: body.nextFollowUp ? new Date(body.nextFollowUp) : null,
+      allDay: body.allDay ?? false,
+      completedAt,
+      recurrenceRule: body.recurrenceRule || null,
+      recurrenceUntil: body.recurrenceUntil ? new Date(body.recurrenceUntil) : null,
+      recurrenceInterval: body.recurrenceRule ? body.recurrenceInterval ?? 1 : null,
+      seriesId,
+      notes: body.notes?.trim() || null,
+    };
+
+    // Recurring occurrences are created atomically so a failure never leaves a
+    // half-created series behind.
+    const rows = await prisma.$transaction(
+      occurrences.map((occurrence) => {
+        const isFirst = occurrence.getTime() === recurrenceStart.getTime();
+        return prisma.activity.create({
+          data: {
+            ...baseData,
+            date: isFirst ? baseDate : occurrence,
+            dueDate: dueDate ? occurrence : null,
+            endDate: endDate ? new Date(occurrence.getTime() + (endOffsetMs ?? 0)) : null,
+          },
+        });
+      })
+    );
+
+    const activity = rows[0];
+    await logAudit({
+      userId: session.id,
+      branchId,
+      action: "CREATE",
+      entity: "activity",
+      entityId: activity.id,
+      details: {
+        companyId: body.companyId || null,
+        companyName,
+        label: body.type,
+        category,
+        ...(seriesId && { seriesId, occurrences: rows.length }),
       },
     });
 
-    await logAudit({ userId: session.id, branchId, action: "CREATE", entity: "activity", entityId: activity.id, details: { companyId: companyId || null, companyName, label: type } });
-
-    return NextResponse.json(activity, { status: 201 });
+    return NextResponse.json(seriesId ? { ...activity, seriesId, seriesCount: rows.length } : activity, { status: 201 });
   } catch (error) {
     const denied = accessErrorResponse(error);
     if (denied) return denied;

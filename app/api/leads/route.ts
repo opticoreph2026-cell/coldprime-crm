@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma, LeadType } from "@/lib/prisma/client/client";
 import { getBranchFilter, requireBranchId } from "@/lib/branch";
-import { isValidStatus } from "@/lib/status";
+import { defaultStatusName, isValidStatus, resolveStatusSemantic, statusProbability } from "@/lib/status";
+import type { StatusLike } from "@/lib/status";
 import { isLeadType } from "@/lib/enums";
 import { parseOr400, readJson } from "@/lib/validations";
 import { leadCreateSchema } from "@/lib/validations/lead";
+import { findCompanyDuplicates, leadCompanyMatchInput } from "@/lib/duplicates";
 import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
@@ -19,23 +21,30 @@ export async function GET(request: Request) {
     const search = searchParams.get("search") || "";
     const status = searchParams.get("status") || "";
     const type = searchParams.get("type") || "";
-    const contactId = searchParams.get("contactId") || "";
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "50");
+    const converted = searchParams.get("converted") || "";
+    const assignedTo = searchParams.get("assignedTo") || "";
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1") || 1);
+    const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "50") || 50));
     const offset = (page - 1) * limit;
 
     const where: Prisma.LeadWhereInput = { ...branchFilter, deletedAt: null };
-    if (contactId) where.contactId = contactId;
     if (search) {
       where.OR = [
-        { company: { name: { contains: search, mode: Prisma.QueryMode.insensitive } } },
+        { title: { contains: search, mode: Prisma.QueryMode.insensitive } },
+        { companyName: { contains: search, mode: Prisma.QueryMode.insensitive } },
+        { contactName: { contains: search, mode: Prisma.QueryMode.insensitive } },
+        { email: { contains: search, mode: Prisma.QueryMode.insensitive } },
+        { phone: { contains: search } },
         { notes: { contains: search, mode: Prisma.QueryMode.insensitive } },
       ];
     }
     if (status) where.status = status;
-    if (type) where.type = type as LeadType;
+    if (type && isLeadType(type)) where.type = type as LeadType;
+    if (assignedTo) where.assignedTo = { contains: assignedTo, mode: Prisma.QueryMode.insensitive };
+    if (converted === "true") where.convertedAt = { not: null };
+    if (converted === "false") where.convertedAt = null;
 
-    const [leads, total] = await Promise.all([
+    const [rows, total, definitions] = await Promise.all([
       prisma.lead.findMany({
         where,
         include: {
@@ -47,10 +56,30 @@ export async function GET(request: Request) {
         take: limit,
       }),
       prisma.lead.count({ where }),
+      prisma.statusDefinition.findMany({
+        where: { type: "lead", isActive: true, ...branchFilter },
+        select: { branchId: true, name: true, semantic: true, probability: true },
+      }),
     ]);
 
+    const defsByBranch = new Map<string, StatusLike[]>();
+    for (const definition of definitions) {
+      const list = defsByBranch.get(definition.branchId) ?? [];
+      list.push(definition);
+      defsByBranch.set(definition.branchId, list);
+    }
+
+    const data = rows.map((row) => {
+      const defs = defsByBranch.get(row.branchId) ?? [];
+      return {
+        ...row,
+        semantic: resolveStatusSemantic(row.status, defs),
+        probability: statusProbability(row.status, defs),
+      };
+    });
+
     return NextResponse.json({
-      data: leads,
+      data,
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
   } catch (error) {
@@ -69,20 +98,23 @@ export async function POST(request: Request) {
     const parsed = parseOr400(leadCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
-    const { companyId, contactId, source, industry, type, status, priority, estimatedValue, assignedTo, notes } = body;
 
-    if (type !== undefined && !isLeadType(type)) {
-      return NextResponse.json({ error: `Invalid lead type: ${type}` }, { status: 400 });
+    if (body.type !== undefined && !isLeadType(body.type)) {
+      return NextResponse.json({ error: `Invalid lead type: ${body.type}` }, { status: 400 });
     }
-    if (status !== undefined && !(await isValidStatus(branchId, "lead", status))) {
-      return NextResponse.json({ error: `Invalid status: ${status}` }, { status: 400 });
+    let status = body.status;
+    if (status !== undefined) {
+      if (!(await isValidStatus(branchId, "lead", status))) {
+        return NextResponse.json({ error: `Invalid status: ${status}` }, { status: 400 });
+      }
+    } else {
+      status = (await defaultStatusName(branchId, "lead")) || "New";
     }
 
-    // Verify company belongs to same branch
     let companyName: string | null = null;
-    if (companyId) {
+    if (body.companyId) {
       const company = await prisma.company.findFirst({
-        where: { id: companyId, deletedAt: null },
+        where: { id: body.companyId, deletedAt: null },
         select: { branchId: true, name: true },
       });
       if (!company || company.branchId !== branchId) {
@@ -90,11 +122,9 @@ export async function POST(request: Request) {
       }
       companyName = company.name;
     }
-
-    // Verify contact belongs to same branch
-    if (contactId) {
+    if (body.contactId) {
       const contact = await prisma.contact.findFirst({
-        where: { id: contactId, deletedAt: null },
+        where: { id: body.contactId, deletedAt: null },
         select: { branchId: true },
       });
       if (!contact || contact.branchId !== branchId) {
@@ -102,26 +132,68 @@ export async function POST(request: Request) {
       }
     }
 
+    const definitions: StatusLike[] = await prisma.statusDefinition.findMany({
+      where: { branchId, type: "lead", isActive: true },
+      select: { name: true, semantic: true, probability: true },
+    });
+    if (status && resolveStatusSemantic(status, definitions) === "disqualified") {
+      if (!body.disqualificationReason || !body.disqualificationReason.trim()) {
+        return NextResponse.json(
+          { error: "A disqualification reason is required when marking a lead disqualified" },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Duplicate matching on intake: surface possible account matches so the
+    // user can link the existing account before converting (S1/S13).
+    const duplicates = body.companyId
+      ? []
+      : await findCompanyDuplicates(
+          branchId,
+          leadCompanyMatchInput({
+            companyName: body.companyName,
+            email: body.email,
+            phone: body.phone,
+            title: body.title,
+          })
+        );
+
     const lead = await prisma.lead.create({
       data: {
         branchId,
-        companyId: companyId || null,
-        contactId: contactId || null,
-        source: source?.trim() || null,
-        industry: industry || null,
-        ...(type && { type: type as LeadType }),
-        status: status || "New",
-        priority: priority || "Medium",
-        estimatedValue: estimatedValue ? Number(estimatedValue) : null,
-        assignedTo: assignedTo?.trim() || null,
-        notes: notes?.trim() || null,
+        companyId: body.companyId || null,
+        contactId: body.contactId || null,
+        title: body.title?.trim() || null,
+        companyName: body.companyName?.trim() || companyName,
+        contactName: body.contactName?.trim() || null,
+        email: body.email?.trim() || null,
+        phone: body.phone?.trim() || null,
+        source: body.source?.trim() || null,
+        ...(body.type && { type: body.type as LeadType }),
+        status,
+        priority: body.priority || "Medium",
+        disqualificationReason: body.disqualificationReason?.trim() || null,
+        disqualificationNotes: body.disqualificationNotes?.trim() || null,
+        notes: body.notes?.trim() || null,
+        assignedTo: body.assignedTo?.trim() || null,
       },
     });
 
-    const leadLabel = companyName || "Lead";
-    await logAudit({ userId: session.id, branchId, action: "CREATE", entity: "lead", entityId: lead.id, details: { companyId: companyId || null, companyName, label: leadLabel } });
+    await logAudit({
+      userId: session.id,
+      branchId,
+      action: "CREATE",
+      entity: "lead",
+      entityId: lead.id,
+      details: {
+        companyId: body.companyId || null,
+        companyName: lead.companyName,
+        label: lead.title || lead.companyName || lead.contactName || "Lead",
+      },
+    });
 
-    return NextResponse.json(lead, { status: 201 });
+    return NextResponse.json({ ...lead, duplicates }, { status: 201 });
   } catch (error) {
     const denied = accessErrorResponse(error);
     if (denied) return denied;
@@ -129,4 +201,3 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to create lead" }, { status: 500 });
   }
 }
-

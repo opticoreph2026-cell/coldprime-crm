@@ -157,7 +157,8 @@ export async function buildWeeklyXlsx(report: WeeklyReport): Promise<Buffer> {
     const all: { kind: string; row: (typeof w.newCompanies)[number] }[] = [
       ...w.newCompanies.map((row) => ({ kind: "Company", row })),
       ...w.newContacts.map((row) => ({ kind: "Contact", row })),
-      ...w.newLeads.map((row) => ({ kind: "Lead", row })),
+      ...w.newLeads.map((row) => ({ kind: "Opportunity", row })),
+      ...w.newInquiries.map((row) => ({ kind: "Lead", row })),
     ];
     all.sort((x, y) => x.row.at.getTime() - y.row.at.getTime());
     for (const item of all) {
@@ -200,7 +201,7 @@ export async function buildWeeklyXlsx(report: WeeklyReport): Promise<Buffer> {
   let plRow = 4;
   const planRows = report.weeks.length > 0 ? report.weeks[report.weeks.length - 1].nextWeekPlan : [];
   for (const p of planRows) {
-    writeDataRow(plan, plRow++, [p.kind === "activity" ? "Activity" : "Lead", p.due, p.label]);
+    writeDataRow(plan, plRow++, [p.kind === "activity" ? "Activity" : "Opportunity", p.due, p.label]);
   }
   plan.getRow(3).height = 30;
   plan.columns = [{ width: 14 }, { width: 16 }, { width: 70 }];

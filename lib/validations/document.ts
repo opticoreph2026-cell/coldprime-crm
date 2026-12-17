@@ -7,7 +7,7 @@ export const documentCreateSchema = z.object({
   fileName: z.string().trim().min(1, "File name is required").max(300),
   fileUrl: z.string().trim().min(1, "File URL is required").max(2000),
   companyId: optId(),
-  leadId: optId(),
+  opportunityId: optId(),
   projectId: optId(),
   vendorId: optId(),
 });

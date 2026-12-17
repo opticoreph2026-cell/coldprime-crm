@@ -96,7 +96,8 @@ function weekSection(doc: jsPDF, w: WeekReport): void {
   const newRows: (string | number)[][] = [
     ...w.newCompanies.map((r) => ["Company", r.name, r.sub || "", r.userName || ""]),
     ...w.newContacts.map((r) => ["Contact", r.name, r.sub || "", r.userName || ""]),
-    ...w.newLeads.map((r) => ["Lead", r.name, r.sub || "", r.userName || ""]),
+    ...w.newLeads.map((r) => ["Opportunity", r.name, r.sub || "", r.userName || ""]),
+    ...w.newInquiries.map((r) => ["Lead", r.name, r.sub || "", r.userName || ""]),
   ];
   if (newRows.length > 0) {
     heading(doc, "New records", 11);

@@ -61,7 +61,16 @@ describe("capability-driven app and tab visibility", () => {
 
   it("filters quick-create actions by capability", () => {
     const staffActions = quickCreateForCapabilities(staff).map((action) => action.id);
-    expect(staffActions).toEqual(["company", "contact", "opportunity", "project", "activity", "email"]);
+    expect(staffActions).toEqual([
+      "lead",
+      "company",
+      "contact",
+      "opportunity",
+      "competitor",
+      "project",
+      "activity",
+      "email",
+    ]);
 
     const readOnly = new Set<Capability>(["crm.read"]);
     const readOnlyActions = quickCreateForCapabilities(readOnly).map((action) => action.id);

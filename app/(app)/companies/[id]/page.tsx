@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Mail, ExternalLink, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { DOCUMENT_CATEGORIES, COMPANY_TYPE_LABELS } from "@/lib/enums";
-import type { Company, Document, EmailLog } from "@/lib/types";
+import { DOCUMENT_CATEGORIES, COMPANY_TYPE_LABELS, ACCOUNT_RELATIONSHIP_ROLES } from "@/lib/enums";
+import type { AccountRelationship, Company, CompanyOption, Document, EmailLog } from "@/lib/types";
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
 import { RecordPath } from "@/components/crm/record-path";
 import { ActivityFeed } from "@/components/crm/activity-feed";
+import { EmailComposer } from "@/components/crm/email-composer";
 import {
   Badge,
   Button,
@@ -20,7 +21,7 @@ import {
   Table,
 } from "@/components/ui";
 
-type Tab = "overview" | "accreditation" | "contacts" | "opportunities" | "projects" | "activities" | "documents" | "emails";
+type Tab = "overview" | "accreditation" | "contacts" | "leads" | "opportunities" | "relationships" | "projects" | "activities" | "documents" | "emails";
 
 const TYPE_LABELS = COMPANY_TYPE_LABELS;
 
@@ -51,7 +52,9 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "accreditation", label: "Accreditation" },
   { key: "contacts", label: "Contacts" },
+  { key: "leads", label: "Leads" },
   { key: "opportunities", label: "Opportunities" },
+  { key: "relationships", label: "Relationships" },
   { key: "projects", label: "Projects" },
   { key: "activities", label: "Activities" },
   { key: "documents", label: "Documents" },
@@ -71,6 +74,32 @@ export default function CompanyDetailPage() {
   const [docError, setDocError] = useState("");
   const [emails, setEmails] = useState<EmailLog[]>([]);
   const [emailsLoaded, setEmailsLoaded] = useState(false);
+  const [companies, setCompanies] = useState<CompanyOption[]>([]);
+  const [relForm, setRelForm] = useState({
+    toCompanyId: "",
+    role: ACCOUNT_RELATIONSHIP_ROLES[0] as string,
+    notes: "",
+  });
+  const [relError, setRelError] = useState("");
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [duplicates, setDuplicates] = useState<
+    { id: string; name: string; email: string | null; reasons: string[] }[]
+  >([]);
+  const [mergeTarget, setMergeTarget] = useState<{ id: string; name: string } | null>(null);
+
+  const loadDuplicates = useCallback(async (companyId: string) => {
+    try {
+      const res = await fetch(`/api/companies/duplicates?companyId=${encodeURIComponent(companyId)}`);
+      if (!res.ok) {
+        setDuplicates([]);
+        return;
+      }
+      const data = await res.json();
+      setDuplicates(Array.isArray(data.data) ? data.data : []);
+    } catch {
+      setDuplicates([]);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -90,6 +119,41 @@ export default function CompanyDetailPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (company?.id) loadDuplicates(company.id);
+  }, [company?.id, loadDuplicates]);
+
+  const mergeDuplicate = async () => {
+    if (!company || !mergeTarget) return;
+    const target = mergeTarget;
+    setMergeTarget(null);
+    const res = await fetch("/api/companies/merge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ primaryId: company.id, duplicateId: target.id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(data.error || "Failed to merge accounts");
+      return;
+    }
+    toast.success(`Merged "${target.name}" into ${company.name}`);
+    await load();
+    await loadDuplicates(company.id);
+  };
+
+  useEffect(() => {
+    if (activeTab !== "relationships" || companies.length > 0) return;
+    fetch("/api/companies?limit=999")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.data)) {
+          setCompanies(d.data.map((c: CompanyOption) => ({ id: c.id, name: c.name })));
+        }
+      })
+      .catch(() => {});
+  }, [activeTab, companies.length]);
 
   useEffect(() => {
     if (activeTab !== "emails" || emailsLoaded || !company) return;
@@ -163,6 +227,45 @@ export default function CompanyDetailPage() {
     }
   };
 
+  const addRelationship = async () => {
+    if (!relForm.toCompanyId) {
+      setRelError("Select a related account.");
+      return;
+    }
+    setSaving(true);
+    setRelError("");
+    try {
+      const res = await fetch(`/api/companies/${id}/relationships`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(relForm),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setRelError(data.error || "Failed to add relationship");
+        return;
+      }
+      toast.success("Relationship added");
+      setRelForm({ toCompanyId: "", role: ACCOUNT_RELATIONSHIP_ROLES[0] as string, notes: "" });
+      await load();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeRelationship = async (relationshipId: string) => {
+    const res = await fetch(`/api/companies/${id}/relationships?relationshipId=${encodeURIComponent(relationshipId)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      toast.success("Relationship removed");
+      await load();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error || "Failed to remove relationship");
+    }
+  };
+
   const deleteDocument = async () => {
     if (!docDelete) return;
     const res = await fetch(`/api/documents/${docDelete.id}`, { method: "DELETE" });
@@ -232,12 +335,9 @@ export default function CompanyDetailPage() {
 
           <div className="flex items-center gap-2">
             {company.email && (
-              <Link
-                href={`/emails/compose?to=${encodeURIComponent(company.email)}&toName=${encodeURIComponent(company.name)}`}
-                className="btn btn-primary btn-sm"
-              >
+              <Button variant="primary" size="sm" onClick={() => setEmailOpen(true)}>
                 <Mail size={14} /> Compose Email
-              </Link>
+              </Button>
             )}
             <Link href="/companies" className="btn btn-secondary btn-sm">
               <ArrowLeft size={14} /> Companies
@@ -278,15 +378,19 @@ export default function CompanyDetailPage() {
             const count =
               t.key === "contacts"
                 ? company.contacts.length
-                : t.key === "opportunities"
+                : t.key === "leads"
                   ? company.leads.length
-                  : t.key === "projects"
-                    ? company.projects.length
-                    : t.key === "documents"
-                      ? company.documents.length
-                      : t.key === "activities"
-                        ? company.activities.length
-                        : 0;
+                  : t.key === "opportunities"
+                    ? (company.opportunities?.length ?? 0)
+                    : t.key === "relationships"
+                      ? (company.accountRelationshipsFrom?.length ?? 0) + (company.accountRelationshipsTo?.length ?? 0)
+                      : t.key === "projects"
+                        ? company.projects.length
+                        : t.key === "documents"
+                          ? (company.documents?.length ?? 0)
+                          : t.key === "activities"
+                            ? company.activities.length
+                            : 0;
             const active = activeTab === t.key;
             return (
               <button
@@ -346,6 +450,31 @@ export default function CompanyDetailPage() {
                 </>
               )}
             </div>
+          </div>
+        )}
+
+        {activeTab === "overview" && duplicates.length > 0 && (
+          <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-4">
+            <h2 className="mb-2 text-[13px] font-semibold text-amber-900">Possible duplicate accounts</h2>
+            <ul className="space-y-2">
+              {duplicates.map((duplicate) => (
+                <li key={duplicate.id} className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                  <span className="text-amber-900">
+                    <Link href={`/companies/${duplicate.id}`} className="font-semibold underline">
+                      {duplicate.name}
+                    </Link>
+                    {duplicate.email ? ` · ${duplicate.email}` : ""} · matched on {duplicate.reasons.join(", ")}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setMergeTarget({ id: duplicate.id, name: duplicate.name })}
+                  >
+                    Merge into this account
+                  </Button>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 
@@ -419,12 +548,43 @@ export default function CompanyDetailPage() {
           )
         )}
 
-        {activeTab === "opportunities" && (
+        {activeTab === "leads" && (
           company.leads.length === 0 ? (
+            <EmptyState message="No Lead (Inquiry) records for this company yet." />
+          ) : (
+            <Table columns={["Lead", "Contact", "Status", "Source", "Added", "Converted"]}>
+              {company.leads.map((l) => (
+                <tr key={l.id}>
+                  <td className="font-medium">
+                    <Link href="/leads" className="text-brand hover:underline">
+                      {l.title || "Open lead"}
+                    </Link>
+                  </td>
+                  <td className="whitespace-nowrap">{l.contactName || "—"}</td>
+                  <td className="whitespace-nowrap font-medium">{l.status}</td>
+                  <td className="whitespace-nowrap">{l.source || "—"}</td>
+                  <td className="whitespace-nowrap">{new Date(l.dateAdded).toLocaleDateString("en-PH")}</td>
+                  <td className="whitespace-nowrap">
+                    {l.convertedOpportunityId ? (
+                      <Link href={`/opportunities/${l.convertedOpportunityId}`} className="text-brand hover:underline">
+                        Converted
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          )
+        )}
+
+        {activeTab === "opportunities" && (
+          (company.opportunities?.length ?? 0) === 0 ? (
             <EmptyState message="No opportunities for this company yet." />
           ) : (
             <Table columns={["Opportunity", "Type", "Status", "Priority", "Est. Value", "Added"]}>
-              {company.leads.map((l) => (
+              {(company.opportunities ?? []).map((l) => (
                 <tr key={l.id}>
                   <td>
                     <Link href={`/opportunities/${l.id}`} className="text-brand hover:underline">
@@ -448,6 +608,90 @@ export default function CompanyDetailPage() {
               ))}
             </Table>
           )
+        )}
+
+        {activeTab === "relationships" && (
+          <div className="space-y-3">
+            <div className="rounded-md border border-line bg-white p-4">
+              <div className="grid grid-cols-1 items-end gap-2 text-[12px] sm:grid-cols-[1fr_170px_1fr_auto]">
+                <div>
+                  <label className="field-label">Related account</label>
+                  <select
+                    className="w-full"
+                    value={relForm.toCompanyId}
+                    onChange={(e) => setRelForm({ ...relForm, toCompanyId: e.target.value })}
+                  >
+                    <option value="">Select account…</option>
+                    {companies
+                      .filter((c) => c.id !== company.id)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="field-label">Role</label>
+                  <select
+                    className="w-full"
+                    value={relForm.role}
+                    onChange={(e) => setRelForm({ ...relForm, role: e.target.value })}
+                  >
+                    {ACCOUNT_RELATIONSHIP_ROLES.map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="field-label">Notes</label>
+                  <input
+                    className="w-full"
+                    value={relForm.notes}
+                    onChange={(e) => setRelForm({ ...relForm, notes: e.target.value })}
+                  />
+                </div>
+                <Button variant="primary" busy={saving} onClick={addRelationship}>
+                  Add Relationship
+                </Button>
+              </div>
+              <ErrorBanner message={relError} />
+            </div>
+            {[...(company.accountRelationshipsFrom ?? []), ...(company.accountRelationshipsTo ?? [])].length === 0 ? (
+              <EmptyState message="No account relationships recorded yet." />
+            ) : (
+              <Table columns={["Related account", "Role", "Notes", "Actions"]}>
+                {[...(company.accountRelationshipsFrom ?? []), ...(company.accountRelationshipsTo ?? [])].map(
+                  (rel: AccountRelationship) => {
+                    const related =
+                      rel.fromCompanyId === company.id ? rel.toCompany : rel.fromCompany;
+                    const relatedName = related?.name;
+                    const relatedId = rel.fromCompanyId === company.id ? rel.toCompanyId : rel.fromCompanyId;
+                    return (
+                      <tr key={rel.id}>
+                        <td className="font-medium">
+                          {relatedName ? (
+                            <Link href={`/companies/${relatedId}`} className="text-brand hover:underline">
+                              {relatedName}
+                            </Link>
+                          ) : (
+                            <Link href={`/companies/${relatedId}`} className="text-brand hover:underline">
+                              View account
+                            </Link>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap">{rel.role}</td>
+                        <td>{rel.notes || "—"}</td>
+                        <td>
+                          <Button variant="ghost" size="sm" className="text-danger" onClick={() => removeRelationship(rel.id)}>
+                            <Trash2 size={12} /> Remove
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  }
+                )}
+              </Table>
+            )}
+          </div>
         )}
 
         {activeTab === "projects" && (
@@ -518,11 +762,11 @@ export default function CompanyDetailPage() {
               <ErrorBanner message={docError} />
             </div>
 
-            {company.documents.length === 0 ? (
+            {(company.documents?.length ?? 0) === 0 ? (
               <EmptyState message="No documents attached yet." />
             ) : (
               <Table columns={["Category", "File", "Added", "Actions"]}>
-                {company.documents.map((d: Document) => (
+                {(company.documents ?? []).map((d: Document) => (
                   <tr key={d.id}>
                     <td>
                       <Badge color="gray">{d.category}</Badge>
@@ -604,6 +848,27 @@ export default function CompanyDetailPage() {
         message={`Delete "${docDelete?.name}"? This only removes the record — the linked file itself is not touched.`}
         onCancel={() => setDocDelete(null)}
         onConfirm={deleteDocument}
+      />
+
+      <ConfirmDialog
+        open={mergeTarget !== null}
+        title="Merge duplicate account"
+        message={`Merge "${mergeTarget?.name}" into "${company.name}"? Its contacts, opportunities, leads, activities, documents and relationships will move here, then the duplicate will be archived.`}
+        confirmLabel="Merge"
+        onCancel={() => setMergeTarget(null)}
+        onConfirm={mergeDuplicate}
+      />
+
+      <EmailComposer
+        open={emailOpen}
+        onClose={() => setEmailOpen(false)}
+        toEmail={company.email || ""}
+        toName={company.name}
+        companyName={company.name}
+        companyId={company.id}
+        onSent={() => {
+          load();
+        }}
       />
     </div>
   );

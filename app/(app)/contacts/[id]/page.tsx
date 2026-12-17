@@ -14,7 +14,7 @@ import {
   User,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Contact, Lead } from "@/lib/types";
+import type { Contact, Opportunity } from "@/lib/types";
 import { useCapabilities } from "@/components/shell/capabilities-context";
 import {
   Badge,
@@ -35,7 +35,7 @@ type ContactDetail = Contact & {
   company: { id: string; name: string; type?: string; status?: string };
 };
 
-type OpportunityRow = Lead;
+type OpportunityRow = Opportunity;
 
 const fmtDate = (value?: string | null) =>
   value ? new Date(value).toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" }) : "—";
@@ -86,7 +86,7 @@ export default function ContactDetailPage() {
 
   const loadOpportunities = useCallback(async () => {
     try {
-      const res = await fetch(`/api/leads?contactId=${encodeURIComponent(id)}&limit=50`);
+      const res = await fetch(`/api/opportunities?contactId=${encodeURIComponent(id)}&limit=50`);
       if (!res.ok) return;
       const data = await res.json();
       setOpportunities(Array.isArray(data.data) ? data.data : []);

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -8,10 +8,12 @@ import {
   Building2,
   CornerDownLeft,
   FolderKanban,
+  Inbox,
   Loader2,
   Search,
   ShoppingBag,
   Target,
+  Award,
   User,
 } from "lucide-react";
 import type { AppDefinition, QuickCreateAction } from "@/lib/apps";
@@ -33,6 +35,8 @@ const ENTITY_META: Record<
   company: { label: "Company", icon: Building2 },
   contact: { label: "Contact", icon: User },
   opportunity: { label: "Opportunity", icon: Target },
+  lead: { label: "Lead", icon: Inbox },
+  competitor: { label: "Competitor", icon: Award },
   project: { label: "Project", icon: FolderKanban },
   vendor: { label: "Vendor", icon: ShoppingBag },
 };
@@ -148,7 +152,7 @@ export function CommandPalette({
       <Command.List className="max-h-[420px] overflow-y-auto p-2">
         <Command.Empty className="px-3 py-8 text-center text-sm text-ink-muted">
           {searching
-            ? "Searching records…"
+            ? "Searching recordsâ€¦"
             : "No matches. Try a company, contact, or page name."}
         </Command.Empty>
 
@@ -227,3 +231,4 @@ function PaletteRow({
     </Command.Item>
   );
 }
+

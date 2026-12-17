@@ -22,6 +22,7 @@ async function requireAdmin(request: Request, method: string) {
 // Where each status type's records keep their value (branch-scoped cascade on rename)
 const RENAME_TARGETS: Record<string, [string, string]> = {
   company: ["companies", "status"],
+  opportunity: ["opportunities", "status"],
   lead: ["leads", "status"],
   project: ["projects", "status"],
   activity: ["activities", "type"],
@@ -37,8 +38,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
     const parsed = parseOr400(statusDefinitionUpdateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
-    const { name, isActive } = parsed.data;
-    if (name === undefined && isActive === undefined) {
+    const { name, isActive, semantic, probability, sortOrder } = parsed.data;
+    if (
+      name === undefined &&
+      isActive === undefined &&
+      semantic === undefined &&
+      probability === undefined &&
+      sortOrder === undefined
+    ) {
       return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
     }
 
@@ -71,7 +78,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
     const updated = await prisma.statusDefinition.update({
       where: { id },
-      data: { ...(name !== undefined && { name }), ...(isActive !== undefined && { isActive }) },
+      data: {
+        ...(name !== undefined && { name }),
+        ...(isActive !== undefined && { isActive }),
+        ...(semantic !== undefined && { semantic }),
+        ...(probability !== undefined && { probability }),
+        ...(sortOrder !== undefined && { sortOrder }),
+      },
     });
     await logAudit({
       userId: session.id,
@@ -79,7 +92,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       action: "UPDATE",
       entity: "status_definition",
       entityId: id,
-      details: { type: existing.type, previousName: existing.name, name: updated.name, isActive: updated.isActive },
+      details: {
+        type: existing.type,
+        previousName: existing.name,
+        name: updated.name,
+        isActive: updated.isActive,
+        semantic: updated.semantic,
+        probability: updated.probability,
+      },
     });
     return NextResponse.json(updated);
   } catch (error) {

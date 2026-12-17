@@ -7,7 +7,7 @@ import { accessErrorResponse } from "@/lib/api-errors";
 
 export interface SearchResultItem {
   id: string;
-  entity: "company" | "contact" | "opportunity" | "project" | "vendor";
+  entity: "company" | "contact" | "opportunity" | "lead" | "project" | "vendor" | "competitor";
   title: string;
   subtitle: string;
   href: string;
@@ -28,12 +28,12 @@ export async function GET(request: Request) {
       [field]: { contains: q, mode: Prisma.QueryMode.insensitive },
     });
 
-    const [companies, contacts, leads, projects, vendors] = await Promise.all([
+    const [companies, contacts, opportunities, leads, projects, vendors, competitors] = await Promise.all([
       prisma.company.findMany({
         where: {
           ...branchFilter,
           deletedAt: null,
-          OR: [ci("name"), ci("email"), ci("industry")],
+          OR: [ci("name"), ci("registeredName"), ci("tin"), ci("email"), ci("industry")],
         },
         select: { id: true, name: true, industry: true, status: true },
         orderBy: { name: "asc" },
@@ -55,7 +55,7 @@ export async function GET(request: Request) {
         orderBy: { firstName: "asc" },
         take: 5,
       }),
-      prisma.lead.findMany({
+      prisma.opportunity.findMany({
         where: {
           ...branchFilter,
           deletedAt: null,
@@ -63,6 +63,7 @@ export async function GET(request: Request) {
             ci("source"),
             ci("industry"),
             ci("status"),
+            ci("nextStep"),
             { company: { name: { contains: q, mode: Prisma.QueryMode.insensitive } } },
           ],
         },
@@ -71,6 +72,29 @@ export async function GET(request: Request) {
           status: true,
           type: true,
           company: { select: { name: true } },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 5,
+      }),
+      prisma.lead.findMany({
+        where: {
+          ...branchFilter,
+          deletedAt: null,
+          OR: [
+            ci("title"),
+            ci("companyName"),
+            ci("contactName"),
+            ci("email"),
+            ci("phone"),
+            ci("status"),
+          ],
+        },
+        select: {
+          id: true,
+          title: true,
+          companyName: true,
+          contactName: true,
+          status: true,
         },
         orderBy: { updatedAt: "desc" },
         take: 5,
@@ -103,6 +127,16 @@ export async function GET(request: Request) {
         orderBy: { name: "asc" },
         take: 5,
       }),
+      prisma.competitor.findMany({
+        where: {
+          ...branchFilter,
+          deletedAt: null,
+          OR: [ci("name"), ci("brandsCarried")],
+        },
+        select: { id: true, name: true, brandsCarried: true },
+        orderBy: { name: "asc" },
+        take: 5,
+      }),
     ]);
 
     const results: SearchResultItem[] = [
@@ -120,12 +154,19 @@ export async function GET(request: Request) {
         subtitle: [c.position, c.company?.name].filter(Boolean).join(" · ") || "Contact",
         href: `/contacts/${c.id}`,
       })),
-      ...leads.map((l) => ({
-        id: `opportunity-${l.id}`,
+      ...opportunities.map((o) => ({
+        id: `opportunity-${o.id}`,
         entity: "opportunity" as const,
-        title: l.company?.name || "Walk-in Opportunity",
-        subtitle: `${l.type.replace(/_/g, " ")} · ${l.status}`,
-        href: `/opportunities/${l.id}`,
+        title: o.company?.name || "Walk-in Opportunity",
+        subtitle: `${o.type.replace(/_/g, " ")} · ${o.status}`,
+        href: `/opportunities/${o.id}`,
+      })),
+      ...leads.map((l) => ({
+        id: `lead-${l.id}`,
+        entity: "lead" as const,
+        title: l.title || l.companyName || l.contactName || "Lead inquiry",
+        subtitle: `Lead · ${l.status}`,
+        href: `/leads?open=${l.id}`,
       })),
       ...projects.map((p) => ({
         id: `project-${p.id}`,
@@ -140,6 +181,13 @@ export async function GET(request: Request) {
         title: v.name,
         subtitle: `${v.category || "Vendor"} · ${v.status}`,
         href: `/vendors/${v.id}`,
+      })),
+      ...competitors.map((c) => ({
+        id: `competitor-${c.id}`,
+        entity: "competitor" as const,
+        title: c.name,
+        subtitle: c.brandsCarried || "Competitor",
+        href: "/competitors",
       })),
     ];
 
