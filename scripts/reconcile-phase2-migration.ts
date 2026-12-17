@@ -72,26 +72,31 @@ const EXPECTED_PROBABILITY: Record<string, number> = {
   Nurture: 15,
 };
 
+// Logical columns captured/compared across the rename. Pre-021 production
+// kept Prisma's legacy camelCase names for the two relation columns
+// (companyId/contactId); CI's rewound schema has company_id/contact_id. Read
+// whichever physical columns exist and normalize the selected names so the
+// baseline hashes are identical before and after 021.
 const LEGACY_LEAD_COLUMNS = [
-  "id",
-  "branch_id",
-  "company_id",
-  "contact_id",
-  "source",
-  "industry",
-  "type",
-  "status",
-  "priority",
-  "estimatedValue",
-  "lastContactDate",
-  "nextFollowUp",
-  "assignedTo",
-  "notes",
-  "version",
-  "deleted_at",
-  "date_added",
-  "created_at",
-  "updated_at",
+  { column: "id", aliases: ["id"] },
+  { column: "branch_id", aliases: ["branch_id"] },
+  { column: "company_id", aliases: ["company_id", "companyId"] },
+  { column: "contact_id", aliases: ["contact_id", "contactId"] },
+  { column: "source", aliases: ["source"] },
+  { column: "industry", aliases: ["industry"] },
+  { column: "type", aliases: ["type"] },
+  { column: "status", aliases: ["status"] },
+  { column: "priority", aliases: ["priority"] },
+  { column: "estimatedValue", aliases: ["estimatedValue"] },
+  { column: "lastContactDate", aliases: ["lastContactDate"] },
+  { column: "nextFollowUp", aliases: ["nextFollowUp"] },
+  { column: "assignedTo", aliases: ["assignedTo"] },
+  { column: "notes", aliases: ["notes"] },
+  { column: "version", aliases: ["version"] },
+  { column: "deleted_at", aliases: ["deleted_at"] },
+  { column: "date_added", aliases: ["date_added"] },
+  { column: "created_at", aliases: ["created_at"] },
+  { column: "updated_at", aliases: ["updated_at"] },
 ] as const;
 
 type LegacyLeadRow = {
@@ -218,10 +223,24 @@ async function readLegacyLeads(
   client: pg.Client,
   table: "leads" | "opportunities"
 ): Promise<LegacyLeadRow[]> {
-  const columns = LEGACY_LEAD_COLUMNS.map((column) => `"${column}"`).join(", ");
-  const res = await client.query(
-    `SELECT ${columns} FROM "${table}" ORDER BY "id" ASC`
+  const availableRes = await client.query(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = $1`,
+    [table]
   );
+  const available = new Set(
+    (availableRes.rows as { column_name: string }[]).map((row) => row.column_name)
+  );
+  const columns = LEGACY_LEAD_COLUMNS.map(({ column, aliases }) => {
+    const physical = aliases.find((alias) => available.has(alias));
+    if (!physical) {
+      throw new Error(
+        `legacy table "${table}" is missing column "${column}" (looked for ${aliases.join(", ")})`
+      );
+    }
+    return `"${physical}" AS "${column}"`;
+  }).join(", ");
+  const res = await client.query(`SELECT ${columns} FROM "${table}" ORDER BY "id" ASC`);
   return res.rows as LegacyLeadRow[];
 }
 

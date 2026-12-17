@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useRef } from "react";
-import { AlertCircle, CheckCircle2, Loader2, Search, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Search, X } from "lucide-react";
 import { useDialogFocus } from "@/lib/dialog-focus";
+import { IaqLoader } from "@/components/brand/iaq-loader";
 
 export function Modal({ open, title, onClose, children, footer, width = 560 }: {
   open: boolean;
@@ -103,10 +104,10 @@ export function PageHeader({ title, subtitle, actions }: {
 export function ErrorBanner({ message, children }: { message: string; children?: React.ReactNode }) {
   if (!message) return null;
   return (
-    <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded-md border border-[#f5c2c7] bg-[#fdecec] px-3.5 py-2.5 text-[13px] text-danger">
-      <div className="flex items-center gap-2">
+    <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#f5c2c7] bg-[#fdecec] px-3.5 py-2.5 text-[13px] text-danger">
+      <div className="flex min-w-0 items-center gap-2">
         <AlertCircle size={16} className="shrink-0" />
-        <span>{message}</span>
+        <span className="min-w-0 break-words">{message}</span>
       </div>
       {children}
     </div>
@@ -145,8 +146,8 @@ export function EmptyState({ message, action }: { message: string; action?: Reac
 
 export function LoadingState({ message = "Loading..." }: { message?: string }) {
   return (
-    <div role="status" aria-live="polite" className="flex items-center justify-center gap-2 p-10 text-[13px] text-ink-muted">
-      <Loader2 size={16} className="animate-spin text-brand" />
+    <div role="status" aria-live="polite" className="flex items-center justify-center gap-2.5 p-10 text-[13px] text-ink-muted">
+      <IaqLoader size={28} />
       <span>{message}</span>
     </div>
   );

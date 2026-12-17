@@ -71,7 +71,7 @@ function addTitle(ws: ExcelJS.Worksheet, colCount: number, subtitle: string) {
 
 export async function buildWeeklyXlsx(report: WeeklyReport): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Coldprime CRM";
+  wb.creator = "Coldprime IAQ CRM";
   wb.created = new Date();
 
   const person = report.scope.userName || "Everyone";

@@ -4,6 +4,8 @@ Created: 2026-12-17
 Applies to: `prisma/migrations/021_phase2_deal_spine.sql` (physical `Lead` → `Opportunity` rename + true `Lead` inquiry table + deal-spine tables/columns).
 Related: `docs/PHASE_REPORTS/phase-2.md`, `docs/RUNBOOK_BACKUP.md`, `docs/DECISIONS.md` (C-14, C-18, C-19).
 
+Production status (2026-12-17): `021` was applied forward to production (`--strict --transactional`, 52/52 statements) after verified backup #9 (`coldprime-backup-9`, run `50008658415`), with reconciliation verify, live schema audit (29 models / 57/57 FKs / 97/97 indexes / 0 drift) and smoke passing. No rollback was performed; backup #9 is the authoritative pre-021 restore point if rollback is ever required.
+
 ## What the migration changes
 
 - Renames the legacy `leads` table to `opportunities` (ids, audit rows, documents and import provenance are preserved).
@@ -28,7 +30,7 @@ Any of the following during rollout or immediately after deploy:
 The authoritative rollback is the fresh encrypted backup taken immediately before applying `021` (per C-19, `coldprime-backup-<N>` recorded in `docs/RUNBOOK_BACKUP.md` §8). Supabase PITR is not enabled (C-19).
 
 1. **Freeze writes and announce maintenance.** Ask staff to stop entering data; disable the new deployment if it is live.
-2. **Roll back the application first.** In Vercel, promote the previous Phase 1a production deployment `dpl_DTfStEmh5Skq2oxsPL62gGPL3kZy` back to `https://coldprime-crm.vercel.app` (or redeploy commit `0bccda4`). The Phase 1a build expects the pre-021 schema (`leads` as the opportunity model, `documents.lead_id`).
+2. **Roll back the application first.** In Vercel, promote the previous Phase 1a production deployment `dpl_8GLQ38kb9VBAaGTobPAaAJ6SkBS9` back to `https://coldprime-crm.vercel.app` (or redeploy commit `0bccda4`). The Phase 1a build expects the pre-021 schema (`leads` as the opportunity model, `documents.lead_id`).
 3. **Restore the pre-021 database backup.** Follow `docs/RUNBOOK_BACKUP.md` restore procedure (decrypt the pre-021 artifact, verify manifest/checksum, restore the `public` schema/data). Do not run the reverse SQL below against production unless backup restore is unavailable and Julius approves the data-loss trade-off.
 4. **Verify the restored schema and data.**
    - Run `npx prisma validate` and `npx tsx -r dotenv/config scripts/db-schema-audit.ts` against the restored database using the Phase 1a code/schema (expected pre-Phase 2 audit: **25 models, 40/40 FKs, 69/69 indexes, 0 drift**).
@@ -44,7 +46,7 @@ Only use this with Julius's explicit approval and only after taking a fresh snap
 
 Preconditions: no new-app writes accepted since cutover (`leads`, `competitors`, `account_relationships`, `opportunity_contact_roles` are empty or exported); the pre-021 baseline (`phase2-baseline.json`, gitignored) is available to compare counts/amounts and status definitions.
 
-1. Roll back the Vercel deployment to `dpl_DTfStEmh5Skq2oxsPL62gGPL3kZy` and block writes.
+1. Roll back the Vercel deployment to `dpl_8GLQ38kb9VBAaGTobPAaAJ6SkBS9` and block writes.
 2. Export/snapshot current tables (`opportunities`, `leads`, status definitions, audit logs) before any DDL.
 3. In a single transaction on the database:
    - `DROP TABLE IF EXISTS "opportunity_contact_roles", "account_relationships", "competitors", "leads" CASCADE;`
@@ -57,4 +59,4 @@ Preconditions: no new-app writes accepted since cutover (`leads`, `competitors`,
 
 ## Retrying the migration after a failed attempt
 
-`021_phase2_deal_spine.sql` is strict-mode safe, rewind-safe and double-apply idempotent (CI applies `014`–`021` twice against the ephemeral Postgres 16 database). If an individual statement fails during apply, stop, fix the cause, confirm the database is still in the expected partial state, then re-run the migration runner in `--strict` mode. The migration runner executes statements individually without a wrapping transaction; do not continue past a failed statement. Re-capture the baseline only if the database was restored or changed before the retry; otherwise re-run `--verify` against the original pre-021 baseline after the retry succeeds.
+`021_phase2_deal_spine.sql` is strict-mode safe, rewind-safe and double-apply idempotent (CI applies `014`–`021` twice against the ephemeral Postgres 16 database). The migration runner supports `--transactional` in strict mode; production applied `021` with `--strict --transactional` (single transaction, rollback on failure) and CI does the same. If an individual statement fails during a non-transactional apply, stop, fix the cause, confirm the database is still in the expected partial state, then re-run the migration runner in strict mode. Re-capture the baseline only if the database was restored or changed before the retry; otherwise re-run `--verify` against the original pre-021 baseline after the retry succeeds.

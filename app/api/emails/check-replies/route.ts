@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireViewer } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { checkReplies } from "@/lib/reply-check";
+import { classifyMailboxError } from "@/lib/mailbox-errors";
 import { isValidCronAuth } from "@/lib/cron-auth";
 import { logAudit } from "@/lib/audit";
 
@@ -45,6 +46,14 @@ async function handle(request: Request) {
     }
     return NextResponse.json({ success: true, ...result });
   } catch (error: unknown) {
+    const failure = classifyMailboxError(error);
+    if (failure) {
+      console.error(`Reply check error (${failure.code}):`, error);
+      return NextResponse.json(
+        { error: failure.message, code: failure.code },
+        { status: failure.status }
+      );
+    }
     const msg = error instanceof Error ? error.message : "Reply check failed";
     console.error("Reply check error:", error);
     return NextResponse.json({ error: msg }, { status: 500 });

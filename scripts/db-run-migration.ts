@@ -4,12 +4,16 @@ import path from "node:path";
 import pg from "pg";
 import { splitSqlStatements } from "../lib/sql-statements";
 
-// Usage: npx tsx -r dotenv/config scripts/db-run-migration.ts <sql-file-in-prisma/migrations> [--strict|--tolerant]
+// Usage: npx tsx -r dotenv/config scripts/db-run-migration.ts <sql-file-in-prisma/migrations> [--strict|--tolerant] [--transactional]
 //
 // Strict mode (default): stop at the first failed statement and exit non-zero.
 // Tolerant mode (explicit --tolerant): run every statement, report failures,
 // then exit non-zero. Tolerant mode is for diagnostics only; it is never a
 // success path. There is no way to exit zero with a failed statement.
+//
+// --transactional (strict mode only): wrap all statements in one transaction
+// and roll back on the first failure. Use for migrations whose statements are
+// all transaction-safe (for example 021_phase2_deal_spine.sql).
 function cfg() {
   const url = new URL(process.env.DATABASE_URL!);
   const sslmode = url.searchParams.get("sslmode");
@@ -29,9 +33,11 @@ async function main() {
   const file = args.find((arg) => !arg.startsWith("--"));
   const tolerant = args.includes("--tolerant");
   const explicitStrict = args.includes("--strict");
+  const transactional = args.includes("--transactional");
 
-  if (!file) throw new Error("usage: db-run-migration.ts <file.sql> [--strict|--tolerant]");
+  if (!file) throw new Error("usage: db-run-migration.ts <file.sql> [--strict|--tolerant] [--transactional]");
   if (tolerant && explicitStrict) throw new Error("choose either --strict or --tolerant, not both");
+  if (tolerant && transactional) throw new Error("--transactional cannot be combined with --tolerant");
 
   const sql = fs.readFileSync(path.join(__dirname, "..", "prisma", "migrations", file), "utf8");
   const statements = splitSqlStatements(sql);
@@ -45,6 +51,7 @@ async function main() {
   let aborted = false;
 
   try {
+    if (transactional) await client.query("BEGIN");
     for (const [index, statement] of statements.entries()) {
       try {
         await client.query(statement);
@@ -60,6 +67,24 @@ async function main() {
         }
       }
     }
+    if (transactional) {
+      if (failed === 0) {
+        await client.query("COMMIT");
+      } else {
+        await client.query("ROLLBACK");
+        applied = 0;
+      }
+    }
+  } catch (error) {
+    if (transactional) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        // Connection already aborted; surface the original error below.
+      }
+      applied = 0;
+    }
+    throw error;
   } finally {
     await client.end();
   }

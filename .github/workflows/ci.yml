@@ -88,8 +88,8 @@ jobs:
       - name: Capture Phase 2 migration baseline
         run: npx tsx -r dotenv/config scripts/reconcile-phase2-migration.ts --capture phase2-baseline.json
 
-      - name: Apply Phase 2 deal spine migration (strict)
-        run: npx tsx -r dotenv/config scripts/db-run-migration.ts 021_phase2_deal_spine.sql --strict
+      - name: Apply Phase 2 deal spine migration (strict, transactional)
+        run: npx tsx -r dotenv/config scripts/db-run-migration.ts 021_phase2_deal_spine.sql --strict --transactional
 
       - name: Verify Phase 2 migration reconciliation
         run: npx tsx -r dotenv/config scripts/reconcile-phase2-migration.ts --verify phase2-baseline.json

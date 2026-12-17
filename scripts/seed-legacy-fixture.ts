@@ -651,6 +651,30 @@ async function main() {
         await insertRow(client, "status_definitions", status);
       }
 
+      // Match production's pre-021 physical shape: the live database kept
+      // the earlier schema push's camelCase relation columns and legacy
+      // leads_* index names. 021 must normalize these during the rename.
+      await client.query(`ALTER TABLE "leads" RENAME COLUMN "company_id" TO "companyId"`);
+      await client.query(`ALTER TABLE "leads" RENAME COLUMN "contact_id" TO "contactId"`);
+      await client.query(`
+        DO $$
+        DECLARE r record;
+        BEGIN
+          FOR r IN
+            SELECT indexname FROM pg_indexes
+            WHERE schemaname = 'public' AND tablename = 'leads'
+              AND left(indexname, 14) = 'opportunities_'
+          LOOP
+            EXECUTE format(
+              'ALTER INDEX %I RENAME TO %I',
+              r.indexname,
+              'leads_' || substr(r.indexname, 15)
+            );
+          END LOOP;
+        END $$;
+      `);
+      await client.query(`ALTER INDEX "leads_company_id_idx" RENAME TO "idx_leads_company_id"`);
+
       await client.query("COMMIT");
       console.log(
         `Legacy fixture seeded: 2 branches, 3 companies, 2 contacts, ${leadRows.length} legacy leads, ` +

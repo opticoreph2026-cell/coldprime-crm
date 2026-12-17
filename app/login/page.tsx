@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
@@ -40,78 +41,107 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[linear-gradient(135deg,#014486_0%,#0176d3_55%,#0b827c_100%)] p-4">
-      <div className="w-full max-w-[400px] rounded-xl border border-white/20 bg-white p-8 shadow-[0_24px_48px_rgba(0,0,0,0.22)]">
-        <div className="mb-7 text-center">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-lg bg-brand text-base font-extrabold tracking-tight text-white shadow-sm">
-            CP
+    <div className="login-shell flex min-h-screen items-center justify-center p-4 sm:p-6">
+      <div className="login-card w-full max-w-[420px] overflow-hidden rounded-2xl border border-white/25 bg-white">
+        <div className="h-1.5 w-full bg-[linear-gradient(90deg,#0176d3_0%,#3d9bd8_45%,#6fb33f_100%)]" />
+        <div className="p-7 sm:p-8">
+          <div className="mb-7 text-center">
+            <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-2xl border border-line bg-white p-2.5 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
+              <Image
+                src="/brand/iaq-logo.svg"
+                alt="Coldprime IAQ logo"
+                width={64}
+                height={64}
+                unoptimized
+                priority
+                className="h-full w-full object-contain"
+              />
+            </div>
+            <h1 className="m-0 text-[22px] font-extrabold tracking-tight text-ink">
+              COLDPRIME <span className="text-brand">CRM</span>
+            </h1>
+            <div className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#1d6b34]">
+              Indoor Air Quality &amp; HVAC
+            </div>
+            <p className="mt-3 text-[13px] text-ink-muted">
+              Sign in to your Coldprime workspace
+            </p>
           </div>
-          <div className="text-xl font-extrabold tracking-tight text-ink">
-            COLDPRIME <span className="text-brand">CRM</span>
-          </div>
-          <div className="mt-1 text-xs text-ink-muted">
+
+          <form onSubmit={handleSubmit}>
+            <ErrorBanner message={error} />
+
+            <div className="mb-4">
+              <label htmlFor="login-email" className="field-label">
+                Email
+              </label>
+              <div className="relative">
+                <Mail
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
+                />
+                <input
+                  id="login-email"
+                  name="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  autoFocus
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full py-2.5 pl-9 pr-3 text-sm"
+                  placeholder="name@coldprime.ph"
+                />
+              </div>
+            </div>
+
+            <div className="mb-6">
+              <label htmlFor="login-password" className="field-label">
+                Password
+              </label>
+              <div className="relative">
+                <Lock
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
+                />
+                <input
+                  id="login-password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full py-2.5 pl-9 pr-10 text-sm"
+                  placeholder="Enter your password"
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-muted hover:bg-shell hover:text-ink"
+                >
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+            </div>
+
+            <Button
+              type="submit"
+              variant="primary"
+              busy={loading}
+              className="w-full py-2.5 text-sm"
+            >
+              {loading ? "Signing in..." : "Sign In"}
+            </Button>
+          </form>
+
+          <div className="mt-6 border-t border-line pt-4 text-center text-[11px] leading-relaxed text-ink-muted">
             Coldprime Enterprises Corporation
+            <br />
+            Cebu &amp; Manila branches
           </div>
-          <div className="mt-2 text-[13px] text-ink-muted">
-            Sign in to your workspace
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit}>
-          <ErrorBanner message={error} />
-
-          <div className="mb-4">
-            <label className="field-label">Email</label>
-            <div className="relative">
-              <Mail size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full py-2.5 pl-9 pr-3 text-sm"
-                placeholder="name@coldprime.ph"
-              />
-            </div>
-          </div>
-
-          <div className="mb-6">
-            <label className="field-label">Password</label>
-            <div className="relative">
-              <Lock size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-              <input
-                type={showPassword ? "text" : "password"}
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full py-2.5 pl-9 pr-10 text-sm"
-                placeholder="Enter your password"
-              />
-              <button
-                type="button"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-muted hover:bg-shell hover:text-ink"
-              >
-                {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
-            </div>
-          </div>
-
-          <Button
-            type="submit"
-            variant="primary"
-            busy={loading}
-            className="w-full py-2.5 text-sm"
-          >
-            {loading ? "Signing in..." : "Sign In"}
-          </Button>
-        </form>
-
-        <div className="mt-6 text-center text-[11px] text-ink-muted">
-          Coldprime CRM · Cebu &amp; Manila
         </div>
       </div>
     </div>

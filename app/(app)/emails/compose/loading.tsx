@@ -1,7 +1,9 @@
+import { LoadingState } from "@/components/ui";
+
 export default function Loading() {
   return (
-    <div className="text-center text-slate-400 p-10">
-      Loading composer...
+    <div className="flex h-full items-center justify-center">
+      <LoadingState message="Loading composer..." />
     </div>
   );
 }

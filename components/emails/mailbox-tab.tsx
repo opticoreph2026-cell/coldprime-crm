@@ -79,7 +79,13 @@ export function MailboxTab({
       </p>
 
       {mailListLoading && !mailList && <LoadingState message="Loading mailbox…" />}
-      <ErrorBanner message={mailListError} />
+      {mailListError && (
+        <ErrorBanner message={mailListError}>
+          <Button variant="secondary" size="sm" onClick={onRefresh}>
+            <RefreshCw size={13} /> Retry
+          </Button>
+        </ErrorBanner>
+      )}
 
       {shown &&
         (shown.length === 0 ? (

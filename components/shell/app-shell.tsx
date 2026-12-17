@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
@@ -209,8 +210,17 @@ export function AppShell({
 
         <Link
           href="/dashboard"
-          className="flex items-center gap-2 rounded px-1.5 py-1 no-underline hover:bg-shell"
+          title="Coldprime CRM home"
+          className="flex items-center gap-1.5 rounded px-1.5 py-1 no-underline hover:bg-shell"
         >
+          <Image
+            src="/brand/iaq-logo.svg"
+            alt=""
+            width={28}
+            height={28}
+            unoptimized
+            className="h-7 w-7 shrink-0 object-contain"
+          />
           <span className="text-[15px] font-bold tracking-tight text-ink">COLDPRIME</span>
           <span className="hidden rounded bg-brand-light px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-brand-dark sm:inline">
             CRM
@@ -368,7 +378,7 @@ export function AppShell({
             <button
               type="button"
               className="shell-icon-btn flex max-w-[140px] gap-1 sm:max-w-[190px] sm:gap-1.5"
-              aria-label="Switch branch"
+              aria-label={`Switch branch - ${activeBranchName}`}
               title={`Active branch: ${activeBranchName}`}
               aria-haspopup="menu"
               aria-expanded={menu === "branch"}
@@ -426,7 +436,7 @@ export function AppShell({
           <button
             type="button"
             className="flex h-8 items-center gap-1 rounded px-1 hover:bg-shell"
-            aria-label="User menu"
+            aria-label={`User menu - ${initials || "Account"}`}
             aria-haspopup="menu"
             aria-expanded={menu === "user"}
             onClick={() => toggleMenu("user")}

@@ -25,6 +25,32 @@ BEGIN
   END IF;
 END $$;
 
+-- Production's pre-021 table was created by an earlier schema push and kept
+-- the legacy camelCase names for these two columns. Normalize them to the
+-- Phase 2 schema names before creating or validating dependent indexes/FKs.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'opportunities' AND column_name = 'companyId'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'opportunities' AND column_name = 'company_id'
+  ) THEN
+    ALTER TABLE "opportunities" RENAME COLUMN "companyId" TO "company_id";
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'opportunities' AND column_name = 'contactId'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'opportunities' AND column_name = 'contact_id'
+  ) THEN
+    ALTER TABLE "opportunities" RENAME COLUMN "contactId" TO "contact_id";
+  END IF;
+END $$;
+
 -- Free the legacy leads_* index names so the new inquiry table can use them.
 DO $$
 DECLARE r record;

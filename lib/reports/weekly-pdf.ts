@@ -144,14 +144,24 @@ export function buildWeeklyPdf(report: WeeklyReport): jsPDF {
   const doc = new jsPDF({ unit: "pt", format: "a4" });
 
   // ---- Cover block ----
+  // Brand accent: blue + green rule above the organisation name.
+  doc.setFillColor(1, 118, 211);
+  doc.rect(42, 40, 170, 4, "F");
+  doc.setFillColor(111, 179, 63);
+  doc.rect(212, 40, 70, 4, "F");
+
   doc.setFont("helvetica", "bold");
   doc.setFontSize(16);
   doc.setTextColor(...DARK.fg);
-  doc.text(REPORT_ORG, 42, 56);
+  doc.text(REPORT_ORG, 42, 62);
   doc.setFontSize(13);
-  doc.text(REPORT_TITLE, 42, 78);
+  doc.text(REPORT_TITLE, 42, 84);
 
   doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(...DARK.muted);
+  doc.text("Indoor Air Quality & HVAC Solutions", 42, 98);
+
   doc.setFontSize(10);
   doc.setTextColor(0, 0, 0);
   const meta: string[] = [
@@ -160,7 +170,7 @@ export function buildWeeklyPdf(report: WeeklyReport): jsPDF {
     `Period: ${formatPH(startOfDayPH(report.range.from))} - ${formatPH(endOfDayPH(report.range.to))}`,
     `Generated: ${formatPH(report.generatedAt, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} (Asia/Manila)`,
   ];
-  let metaY = 100;
+  let metaY = 116;
   for (const line of meta) {
     doc.text(line, 42, metaY);
     metaY += 15;
@@ -204,7 +214,11 @@ export function buildWeeklyPdf(report: WeeklyReport): jsPDF {
     doc.text(`Page ${i} of ${pageCount}`, doc.internal.pageSize.getWidth() - 42, doc.internal.pageSize.getHeight() - 24, {
       align: "right",
     });
-    doc.text(`${report.scope.branchName} | ${report.scope.userName || "Everyone"}`, 42, doc.internal.pageSize.getHeight() - 24);
+    doc.text(
+      `Coldprime IAQ | ${report.scope.branchName} | ${report.scope.userName || "Everyone"}`,
+      42,
+      doc.internal.pageSize.getHeight() - 24
+    );
   }
 
   return doc;

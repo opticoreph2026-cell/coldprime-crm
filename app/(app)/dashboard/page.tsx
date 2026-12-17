@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
   Activity,
+  AlertTriangle,
   Bell,
   Briefcase,
   Building2,
@@ -18,6 +20,7 @@ import {
   MapPin,
   Phone,
   Pin,
+  RotateCcw,
   Target,
   TrendingUp,
   Users,
@@ -33,7 +36,7 @@ import {
   YAxis,
 } from "recharts";
 import type { DashboardStats } from "@/lib/types";
-import { Badge, Button, Card, EmptyState, ErrorBanner, LoadingState, PageHeader } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 
 const peso = (v: number) =>
   new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", maximumFractionDigits: 0 }).format(v);
@@ -122,7 +125,7 @@ function SetupChecklist({ stats }: { stats: DashboardStats }) {
             ) : (
               <Circle size={15} className="shrink-0 text-ink-muted" />
             )}
-            <span className={s.done ? "line-through opacity-75" : ""}>{s.label}</span>
+            <span className={s.done ? "line-through" : ""}>{s.label}</span>
           </Link>
         ))}
       </div>
@@ -130,45 +133,114 @@ function SetupChecklist({ stats }: { stats: DashboardStats }) {
   );
 }
 
+function DashboardSkeleton({ branchName }: { branchName: string }) {
+  return (
+    <div className="page" aria-busy="true">
+      <PageHeader
+        title="Dashboard"
+        subtitle={`Coldprime Enterprises Corporation - ${branchName}`}
+      />
+      <div className="page-scroll">
+        <p role="status" className="sr-only">
+          Loading dashboard
+        </p>
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 8 }, (_, index) => (
+            <Card key={index} padding={16} className="h-[106px] border-t-[3px] border-t-line">
+              <div className="flex items-start justify-between gap-2">
+                <div className="h-2.5 w-24 animate-pulse rounded bg-[#ecebea]" />
+                <div className="h-7 w-7 animate-pulse rounded bg-[#ecebea]" />
+              </div>
+              <div className="mt-3 h-6 w-28 animate-pulse rounded bg-[#ecebea]" />
+              <div className="mt-2 h-2.5 w-20 animate-pulse rounded bg-[#f3f3f3]" />
+            </Card>
+          ))}
+        </div>
+        <div className="mb-4 grid grid-cols-1 gap-3 lg:grid-cols-[2fr_1fr]">
+          <Card padding={16} className="h-[300px]">
+            <div className="h-full animate-pulse rounded bg-[#f7f7f6]" />
+          </Card>
+          <Card padding={16} className="h-[300px]">
+            <div className="h-full animate-pulse rounded bg-[#f7f7f6]" />
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const { data: session } = useSession();
+  const router = useRouter();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [error, setError] = useState("");
   const branchName = session?.user?.branchName || "All Branches";
 
-  const loadDashboard = () => {
+  const loadDashboard = useCallback(async () => {
     setError("");
-    fetch("/api/dashboard")
-      .then((r) => {
-        if (!r.ok) throw new Error("Failed to load dashboard");
-        return r.json();
-      })
-      .then(setStats)
-      .catch((e) => setError(e.message || "Failed to load dashboard"));
-  };
+    try {
+      const response = await fetch("/api/dashboard", { cache: "no-store" });
+      if (response.status === 401) {
+        router.push("/login");
+        return;
+      }
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        const serverMessage =
+          data && typeof data.error === "string" ? data.error.trim() : "";
+        throw new Error(
+          serverMessage && serverMessage !== "Failed"
+            ? serverMessage
+            : "The dashboard service is temporarily unavailable. Your data is safe - please try again."
+        );
+      }
+      setStats(data as DashboardStats);
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "The dashboard service is temporarily unavailable. Your data is safe - please try again."
+      );
+    }
+  }, [router]);
 
   useEffect(() => {
     loadDashboard();
-  }, []);
+  }, [loadDashboard]);
 
   if (error) {
     return (
       <div className="page">
-        <ErrorBanner message={error}>
-          <Button variant="primary" size="sm" onClick={loadDashboard}>
-            Retry
-          </Button>
-        </ErrorBanner>
+        <PageHeader
+          title="Dashboard"
+          subtitle={`Coldprime Enterprises Corporation - ${branchName}`}
+        />
+        <div className="page-scroll">
+          <Card padding={24} className="mx-auto mt-6 max-w-lg text-center">
+            <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#fdecec] text-danger">
+              <AlertTriangle size={24} />
+            </span>
+            <h2 className="m-0 text-lg font-bold text-ink">
+              We could not load your dashboard
+            </h2>
+            <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">{error}</p>
+            <p className="mt-2 text-[11px] text-ink-muted">
+              If this keeps happening, sign out and back in, then contact your
+              administrator with the time you saw this message.
+            </p>
+            <div className="mt-5 flex justify-center">
+              <Button variant="primary" onClick={loadDashboard}>
+                <RotateCcw size={14} /> Retry
+              </Button>
+            </div>
+          </Card>
+        </div>
       </div>
     );
   }
 
   if (!stats) {
-    return (
-      <div className="page page-scroll">
-        <LoadingState message="Loading dashboard…" />
-      </div>
-    );
+    return <DashboardSkeleton branchName={branchName} />;
   }
 
   const cards = [
