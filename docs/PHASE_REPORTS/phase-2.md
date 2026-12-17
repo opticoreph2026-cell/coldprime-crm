@@ -1,7 +1,7 @@
 # PHASE REPORT — Phase 2: Deal spine
 
 Release: R1 (Revenue spine) · Cut line: Phases 0–6
-Status: **CODE COMPLETE — GATE MET ON LOCAL + CI REHEARSAL (2026-12-17); PRODUCTION ROLLOUT PENDING JULIUS'S EXPLICIT COMMAND (C-18).** Phase 2 scope (S1–S5, S7, S8, S9, S11, S13 + legacy migration) is implemented behind local and CI verification. Production has not been migrated or deployed with Phase 2 by this work; `021_phase2_deal_spine.sql` must wait for Julius's explicit command, a fresh verified backup, and the production rollout sequence below.
+Status: **CODE COMPLETE — GATE MET ON LOCAL + CI REHEARSAL (2026-12-17; CI run `50004234775` on `ac37ad4` green); PRODUCTION ROLLOUT PENDING JULIUS'S EXPLICIT COMMAND (C-18).** Phase 2 scope (S1–S5, S7, S8, S9, S11, S13 + legacy migration) is implemented behind local and CI verification. Production has not been migrated or deployed with Phase 2 by this work; `021_phase2_deal_spine.sql` must wait for Julius's explicit command, a fresh verified backup, and the production rollout sequence below.
 Created: 2026-12-17 · Updated: 2026-12-17
 
 ## Delivered
@@ -60,7 +60,7 @@ Created: 2026-12-17 · Updated: 2026-12-17
 
 - Local verification on 2026-12-17 (final code state): `npx prisma validate` valid; `npm run db:check` **21 sequential migrations**; `npx tsc --noEmit --incremental false` clean; `npm run lint` **0 errors** (5 pre-existing warnings in `lib/outbox.test.ts` only); `npm test` **30 files / 248 tests passed, 0 skipped**; `npm run build` succeeds (**66 pages**, including `/leads`, `/opportunities`, `/competitors`, `/activities`, `/api/leads/[id]/convert`, `/api/opportunities/[id]/outcome`, `/api/companies/[id]/relationships`, `/api/cron/outbox`), run with `NEXTAUTH_URL=http://localhost:3000` and local ephemeral `DATABASE_URL`.
 - Ephemeral PostgreSQL 16 rehearsal: rewind → `014`–`020` strict → synthetic legacy fixture → capture → `021` strict (51/51) → verify OK (7 leads / 391001.50 / 4 docs / 23 untouched table counts / 36 status definitions) → second strict pass `014`–`021` → verify OK → schema audit **29 models, 57/57 FKs, 97/97 indexes, 0 drift** → `npm run seed` → `scripts/test-phase2-integration.ts` **169 assertions passed** → `scripts/test-restructure.ts` smoke OK.
-- CI: pending on the Phase 2 commit — workflow updated to run legacy fixture + capture + `021` strict + reconciliation verify, second-pass verify, schema audit, seed, and the DB-backed Phase 2 integration/Convert atomicity script. (Run id to be recorded on green.)
+- CI run **50004234775** on Phase 2 commit `ac37ad4` is green: both jobs (`Typecheck, lint, tests, build` and `Backup and restore-verification smoke test`). The main job ran the synthetic legacy fixture, baseline capture, strict `021` apply (51/51), reconciliation verify, strict second pass `014`–`021`, re-verify, schema audit (29 models, 57/57 FKs, 97/97 indexes, 0 drift), seed, DB-backed Phase 2 integration/Convert atomicity (`169 assertions passed`), typecheck, lint, 248/248 unit tests and production build.
 - Production rollout (pending Julius's explicit command under C-18): fresh encrypted backup verified → pre-021 baseline capture on production-shaped copy → apply `021_phase2_deal_spine.sql` strict → `--verify` reconciliation → live `db-schema-audit.ts` → Vercel production deploy → read-only smoke. Written rollback note: `docs/ROLLBACK_PHASE_2.md`.
 
 ## Residual notes
