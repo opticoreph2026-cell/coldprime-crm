@@ -27,13 +27,15 @@ async function main() {
   let fails = 0;
   const checks: [string, string, boolean][] = [];
 
+  // `class="page` also matches multi-class containers such as `class="page page-center"`.
+  // `/leads` renders its table (`page-scroll`) after the client fetch, so check the page shell and heading in SSR HTML.
   const pages: [string, string[]][] = [
-    ["/companies", ['class="page"', "page-scroll"]],
-    ["/leads", ['class="page"', "page-scroll"]],
-    ["/dashboard", ['class="page"']],
-    ["/admin/statuses", ['class="page"']],
-    ["/vendors", ['class="page"', "page-scroll"]],
-    ["/emails", ['class="page"']],
+    ["/companies", ['class="page', "page-scroll"]],
+    ["/leads", ['class="page', ">Leads<"]],
+    ["/dashboard", ['class="page']],
+    ["/admin/statuses", ['class="page']],
+    ["/vendors", ['class="page', "page-scroll"]],
+    ["/emails", ['class="page']],
   ];
   for (const [path, needles] of pages) {
     const html = await (await fetch(`${BASE}${path}`, { headers: { cookie } })).text();
