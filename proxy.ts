@@ -6,7 +6,7 @@ import { isValidCronAuth } from "@/lib/cron-auth";
 // This file is intentionally optimistic: it only checks for a session cookie and
 // rate-limits credential sign-in. Authorization still runs in every route handler.
 
-const publicPaths = ["/login", "/api/auth"];
+const publicPaths = ["/login", "/api/auth", "/manifest.webmanifest"];
 
 const LOGIN_LIMIT = { limit: 10, windowMs: 15 * 60 * 1000 };
 
