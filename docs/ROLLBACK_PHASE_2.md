@@ -4,7 +4,7 @@ Created: 2026-12-17
 Applies to: `prisma/migrations/021_phase2_deal_spine.sql` (physical `Lead` → `Opportunity` rename + true `Lead` inquiry table + deal-spine tables/columns).
 Related: `docs/PHASE_REPORTS/phase-2.md`, `docs/RUNBOOK_BACKUP.md`, `docs/DECISIONS.md` (C-14, C-18, C-19).
 
-Production status (2026-12-17): `021` was applied forward to production (`--strict --transactional`, 52/52 statements) after verified backup #9 (`coldprime-backup-9`, run `50008658415`), with reconciliation verify, live schema audit (29 models / 57/57 FKs / 97/97 indexes / 0 drift) and smoke passing. Current production deployment is `dpl_FgvP4kKqj4nSKjuisAEQnVcTX4Aw` (commit `546b659`). No rollback was performed; backup #9 is the authoritative pre-021 restore point if rollback is ever required.
+Production status (2026-12-17): `021` was applied forward to production (`--strict --transactional`, 52/52 statements) after verified backup #9 (`coldprime-backup-9`, run `50008658415`), with reconciliation verify, live schema audit (29 models / 57/57 FKs / 97/97 indexes / 0 drift) and smoke passing. Current production deployment is `dpl_DoScTrGN3vgswVn6m59X7xpVVm5r` (commit `67f36a6`, 2026-12-18). No rollback was performed; backup #9 is the authoritative pre-021 restore point if rollback is ever required.
 
 ## What the migration changes
 
