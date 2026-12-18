@@ -15,7 +15,7 @@ export default function GlobalError({
     <div className="iaq-splash flex min-h-[70vh] items-center justify-center p-6">
       <Card padding={24} className="w-full max-w-md text-center">
         <Image
-          src="/brand/iaq-logo.svg"
+          src="/brand/coldprime-logo.png"
           alt="Coldprime IAQ"
           width={52}
           height={52}

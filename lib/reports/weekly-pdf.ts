@@ -160,7 +160,7 @@ export function buildWeeklyPdf(report: WeeklyReport): jsPDF {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(...DARK.muted);
-  doc.text("Indoor Air Quality & HVAC Solutions", 42, 98);
+  doc.text("Engineered HVAC & Indoor Air Quality Solutions", 42, 98);
 
   doc.setFontSize(10);
   doc.setTextColor(0, 0, 0);

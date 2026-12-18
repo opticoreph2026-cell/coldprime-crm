@@ -404,18 +404,14 @@
     flex-shrink: 0;
   }
 
-  .iaq-loader-ring {
-    position: absolute;
-    inset: 0;
+  .iaq-loader-logo {
     width: 100%;
     height: 100%;
-    animation: iaq-spin 1.7s linear infinite;
-  }
-
-  .iaq-loader-logo {
-    width: 64%;
-    height: 64%;
     max-width: none;
+    padding: 2%;
+    border-radius: 9999px;
+    background: #ffffff;
+    box-shadow: 0 6px 18px rgba(1, 68, 134, 0.14);
     object-fit: contain;
     animation: iaq-pulse 1.8s ease-in-out infinite;
   }
@@ -426,30 +422,21 @@
   }
 }
 
-@keyframes iaq-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 @keyframes iaq-pulse {
   0%,
   100% {
-    transform: scale(0.94);
-    opacity: 0.82;
+    transform: scale(0.96);
+    opacity: 0.88;
   }
   50% {
-    transform: scale(1.04);
+    transform: scale(1.03);
     opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .iaq-loader-ring,
   .iaq-loader-logo {
     animation: none !important;
-  }
-  .iaq-loader-logo {
     transform: none;
     opacity: 1;
   }

@@ -4,15 +4,15 @@ import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Coldprime CRM — IAQ & HVAC Workspace",
+  title: "Coldprime CRM — Engineered HVAC & Indoor Air Quality Solutions",
   description:
-    "Customer Relationship Management — Coldprime Enterprises Corporation, indoor air quality and HVAC solutions.",
+    "Customer Relationship Management for Coldprime Enterprises Corporation — Engineered HVAC & Indoor Air Quality Solutions.",
   applicationName: "Coldprime CRM",
   icons: {
     icon: [
       { url: "/brand/iaq-icon-32.png", sizes: "32x32", type: "image/png" },
       { url: "/brand/iaq-icon-64.png", sizes: "64x64", type: "image/png" },
-      { url: "/brand/iaq-logo.svg", type: "image/svg+xml" },
+      { url: "/brand/iaq-icon-192.png", sizes: "192x192", type: "image/png" },
     ],
     shortcut: "/brand/iaq-icon-32.png",
     apple: "/brand/iaq-icon-180.png",

@@ -46,12 +46,12 @@ export default function LoginPage() {
         <div className="h-1.5 w-full bg-[linear-gradient(90deg,#0176d3_0%,#3d9bd8_45%,#6fb33f_100%)]" />
         <div className="p-7 sm:p-8">
           <div className="mb-7 text-center">
-            <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-2xl border border-line bg-white p-2.5 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
+            <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center rounded-2xl border border-line bg-white p-2 shadow-[0_2px_8px_rgba(1,68,134,0.10)]">
               <Image
-                src="/brand/iaq-logo.svg"
+                src="/brand/coldprime-logo.png"
                 alt="Coldprime IAQ logo"
-                width={64}
-                height={64}
+                width={512}
+                height={512}
                 unoptimized
                 priority
                 className="h-full w-full object-contain"
@@ -60,8 +60,8 @@ export default function LoginPage() {
             <h1 className="m-0 text-[22px] font-extrabold tracking-tight text-ink">
               COLDPRIME <span className="text-brand">CRM</span>
             </h1>
-            <div className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#1d6b34]">
-              Indoor Air Quality &amp; HVAC
+            <div className="mx-auto mt-1.5 max-w-[320px] text-[10px] font-bold uppercase leading-relaxed tracking-[0.08em] text-[#1d6b34] sm:text-[11px]">
+              Engineered HVAC &amp; Indoor Air Quality Solutions
             </div>
             <p className="mt-3 text-[13px] text-ink-muted">
               Sign in to your Coldprime workspace

@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Coldprime CRM — IAQ & HVAC Workspace",
+    name: "Coldprime CRM — Engineered HVAC & Indoor Air Quality Solutions",
     short_name: "Coldprime IAQ",
     description:
-      "Customer relationship management for Coldprime Enterprises Corporation — indoor air quality and HVAC solutions.",
+      "Customer relationship management for Coldprime Enterprises Corporation — Engineered HVAC & Indoor Air Quality Solutions.",
     start_url: "/dashboard",
     display: "standalone",
     background_color: "#f3f3f3",

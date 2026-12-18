@@ -214,12 +214,12 @@ export function AppShell({
           className="flex items-center gap-1.5 rounded px-1.5 py-1 no-underline hover:bg-shell"
         >
           <Image
-            src="/brand/iaq-logo.svg"
+            src="/brand/coldprime-logo.png"
             alt=""
-            width={28}
-            height={28}
+            width={512}
+            height={512}
             unoptimized
-            className="h-7 w-7 shrink-0 object-contain"
+            className="h-8 w-8 shrink-0 object-contain"
           />
           <span className="text-[15px] font-bold tracking-tight text-ink">COLDPRIME</span>
           <span className="hidden rounded bg-brand-light px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-brand-dark sm:inline">
