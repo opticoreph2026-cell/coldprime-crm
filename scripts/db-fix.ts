@@ -58,8 +58,9 @@ const DDL = [
 ];
 
 const VERIFY = [
-  `SELECT id, branch_id, name, subject, body, category, is_active, created_at, updated_at FROM email_templates LIMIT 1`,
-  `SELECT id, branch_id, template_id, from_user_id, to_email, to_name, subject, status, sent_at, error_code, metadata, created_at FROM email_logs LIMIT 1`,
+  `SELECT id, branch_id, name, status FROM vendors LIMIT 1`,
+  `SELECT id, vendor_id, "firstName" FROM vendor_contacts LIMIT 1`,
+  `SELECT id, vendor_id, "itemName", currency FROM vendor_materials LIMIT 1`,
 ];
 
 async function main() {

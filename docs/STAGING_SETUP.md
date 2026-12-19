@@ -65,7 +65,7 @@ Add these as **environment secrets**:
    - `AUTH_SECRET` → a **new** value, not the production one;
    - `AUTH_ADMIN_EMAIL` / `AUTH_ADMIN_PASSWORD` → a staging test account;
    - `CRON_SECRET` → a staging value.
-4. Leave Gmail/IMAP/SMTP variables unset unless you are deliberately testing email. `vercel.json` schedules `/api/emails/check-replies` daily; disable crons in the staging project or leave the email credentials unset so the job cannot send or mutate production mailboxes.
+4. Keep integration credentials unset. `vercel.json` only schedules `/api/cron/outbox`, which requires `CRON_SECRET`; disable crons in the staging project or leave the secret unset.
 5. Give the project a stable staging domain. Put that URL in `STAGING_APP_URL`.
 6. Create a **deploy hook** for the `main` branch and put the URL in `STAGING_DEPLOY_HOOK_URL`.
 7. Choose one trigger path:

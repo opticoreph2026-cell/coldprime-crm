@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { COMPANY_TYPES, ACCREDITATION_STATUSES } from "@/lib/enums";
+import { COMPANY_TYPES } from "@/lib/enums";
 import { optEmail, optId, optString } from "./index";
 
 export const companyCreateSchema = z.object({
@@ -8,7 +8,6 @@ export const companyCreateSchema = z.object({
   tin: optString(40),
   parentCompanyId: optId(),
   type: z.enum(COMPANY_TYPES).optional(),
-  accreditationStatus: z.enum(ACCREDITATION_STATUSES).optional(),
   industry: z.string().max(100).optional(),
   barangay: optString(120),
   city: optString(120),
@@ -32,8 +31,6 @@ export const companyCreateRequestSchema = companyCreateSchema.extend({
 });
 
 export const companyUpdateSchema = companyCreateSchema.partial().extend({
-  accreditationSubmittedAt: z.union([z.string().max(40), z.null()]).optional(),
-  accreditationDecisionAt: z.union([z.string().max(40), z.null()]).optional(),
   version: z.number().int().positive().optional(),
 });
 

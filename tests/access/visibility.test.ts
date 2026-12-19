@@ -37,7 +37,6 @@ describe("capability-driven app and tab visibility", () => {
     const setupTabs = tabIds(branchAdmin, "admin");
     expect(setupTabs).toContain("users");
     expect(setupTabs).toContain("statuses");
-    expect(setupTabs).toContain("templates");
     expect(setupTabs).not.toContain("permission-sets");
     expect(setupTabs).not.toContain("sequences");
   });
@@ -66,15 +65,15 @@ describe("capability-driven app and tab visibility", () => {
       "company",
       "contact",
       "opportunity",
+      "accreditation",
       "competitor",
       "project",
       "activity",
-      "email",
     ]);
 
     const readOnly = new Set<Capability>(["crm.read"]);
     const readOnlyActions = quickCreateForCapabilities(readOnly).map((action) => action.id);
     expect(readOnlyActions).not.toContain("company");
-    expect(readOnlyActions).toContain("email");
+    expect(readOnlyActions).not.toContain("accreditation");
   });
 });

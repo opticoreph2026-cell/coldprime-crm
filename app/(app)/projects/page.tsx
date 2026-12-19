@@ -51,6 +51,7 @@ export default function ProjectsPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [companyFilter, setCompanyFilter] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
@@ -64,10 +65,12 @@ export default function ProjectsPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const companyId = params.get("companyId") || "";
+    if (companyId) setCompanyFilter(companyId);
     if (params.get("new") === "1") {
       setShowForm(true);
       setEditingId(null);
-      setForm(emptyForm);
+      setForm({ ...emptyForm, companyId });
     }
   }, []);
 
@@ -96,6 +99,7 @@ export default function ProjectsPage() {
       const params = new URLSearchParams({ page: String(page), limit: "50" });
       if (debouncedSearch) params.set("search", debouncedSearch);
       if (statusFilter) params.set("status", statusFilter);
+      if (companyFilter) params.set("companyId", companyFilter);
       const res = await fetch(`/api/projects?${params}`);
       const data = await res.json();
       if (!res.ok) {
@@ -110,7 +114,7 @@ export default function ProjectsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch, statusFilter]);
+  }, [page, debouncedSearch, statusFilter, companyFilter]);
 
   useEffect(() => {
     fetchProjects();
@@ -223,7 +227,7 @@ export default function ProjectsPage() {
     }
   };
 
-  const hasFilters = Boolean(search || debouncedSearch || statusFilter);
+  const hasFilters = Boolean(search || debouncedSearch || statusFilter || companyFilter);
 
   const projectBulkActions = useMemo(
     () => [
@@ -353,6 +357,14 @@ export default function ProjectsPage() {
           <option value="">All Statuses</option>
           {statuses.map((s) => <option key={s}>{s}</option>)}
         </select>
+        <select value={companyFilter} onChange={(e) => { setCompanyFilter(e.target.value); setPage(1); }}>
+          <option value="">All Companies</option>
+          {companies.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="page-scroll">
@@ -370,7 +382,7 @@ export default function ProjectsPage() {
             </Button>
           }
           builtInViews={PROJECT_BUILT_IN_VIEWS}
-          activeFilters={{ search, statusFilter }}
+          activeFilters={{ search, statusFilter, companyFilter }}
           onApplyView={(view) => {
             const f = view.filters || {};
             setSearch(f.search || "");

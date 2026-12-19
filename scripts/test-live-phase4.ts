@@ -94,11 +94,11 @@ async function main() {
     ok(leadStatuses.status === 200 && leadDefs.some((s) => s.semantic === "converted"),
       "lead (inquiry) status definitions carry semantics");
 
-    // --- P4.7 accreditation filter ----------------------------------------
-    const accrOk = await j(admin, "/api/companies?accreditation=UNDER_REVIEW");
-    ok(accrOk.status === 200, "GET /api/companies?accreditation=UNDER_REVIEW 200", `status ${accrOk.status}`);
-    const accrBad = await j(admin, "/api/companies?accreditation=NOT_A_STATUS");
-    ok(accrBad.status === 200, "invalid accreditation value ignored (200, no 500)", `status ${accrBad.status}`);
+    // --- P4.7 accreditation filter (first-class Accreditations) -----------
+    const accrOk = await j(admin, "/api/accreditations?status=UNDER_REVIEW");
+    ok(accrOk.status === 200, "GET /api/accreditations?status=UNDER_REVIEW 200", `status ${accrOk.status}`);
+    const accrBad = await j(admin, "/api/accreditations?status=NOT_A_STATUS");
+    ok(accrBad.status === 200, "invalid accreditation status ignored (200, no 500)", `status ${accrBad.status}`);
     const typeBad = await j(admin, "/api/companies?type=BOGUS_TYPE");
     ok(typeBad.status === 200, "invalid type value ignored (200, no 500)", `status ${typeBad.status}`);
 

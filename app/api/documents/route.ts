@@ -9,7 +9,11 @@ import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 
 // Verify an optional parent reference exists in the caller's branch
-async function verifyParent(branchId: string, field: "companyId" | "opportunityId" | "projectId" | "vendorId", id: string) {
+async function verifyParent(
+  branchId: string,
+  field: "companyId" | "opportunityId" | "projectId" | "accreditationId" | "vendorId",
+  id: string
+) {
   if (field === "vendorId") {
     const rec = await prisma.vendor.findUnique({
       where: { id },
@@ -19,6 +23,7 @@ async function verifyParent(branchId: string, field: "companyId" | "opportunityI
   }
   const model = field === "companyId" ? prisma.company
     : field === "opportunityId" ? prisma.opportunity
+    : field === "accreditationId" ? prisma.accreditation
     : prisma.project;
   const rec = await (model as { findFirst: (args: object) => Promise<{ branchId: string } | null> }).findFirst({
     where: { id, deletedAt: null },
@@ -36,6 +41,7 @@ export async function GET(request: Request) {
     const companyId = searchParams.get("companyId") || undefined;
     const opportunityId = searchParams.get("opportunityId") || undefined;
     const projectId = searchParams.get("projectId") || undefined;
+    const accreditationId = searchParams.get("accreditationId") || undefined;
     const vendorId = searchParams.get("vendorId") || undefined;
     const category = searchParams.get("category") || undefined;
     const page = parseInt(searchParams.get("page") || "1");
@@ -47,6 +53,7 @@ export async function GET(request: Request) {
       ...(companyId && { companyId }),
       ...(opportunityId && { opportunityId }),
       ...(projectId && { projectId }),
+      ...(accreditationId && { accreditationId }),
       ...(vendorId && { vendorId }),
       ...(category && { category }),
     };
@@ -58,6 +65,7 @@ export async function GET(request: Request) {
           company: { select: { id: true, name: true } },
           opportunity: { select: { id: true, status: true, companyId: true } },
           project: { select: { id: true, projectName: true } },
+          accreditation: { select: { id: true, status: true, companyId: true } },
           vendor: { select: { id: true, name: true } },
         },
         orderBy: { createdAt: "desc" },
@@ -87,7 +95,7 @@ export async function POST(request: Request) {
     const parsed = parseOr400(documentCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
-    const { category, fileName, fileUrl, companyId, opportunityId, projectId, vendorId } = body;
+    const { category, fileName, fileUrl, companyId, opportunityId, projectId, accreditationId, vendorId } = body;
 
     if (companyId && !(await verifyParent(branchId, "companyId", companyId))) {
       return NextResponse.json({ error: "Company not found in your branch" }, { status: 400 });
@@ -97,6 +105,9 @@ export async function POST(request: Request) {
     }
     if (projectId && !(await verifyParent(branchId, "projectId", projectId))) {
       return NextResponse.json({ error: "Project not found in your branch" }, { status: 400 });
+    }
+    if (accreditationId && !(await verifyParent(branchId, "accreditationId", accreditationId))) {
+      return NextResponse.json({ error: "Accreditation not found in your branch" }, { status: 400 });
     }
     if (vendorId && !(await verifyParent(branchId, "vendorId", vendorId))) {
       return NextResponse.json({ error: "Vendor not found in your branch" }, { status: 400 });
@@ -111,6 +122,7 @@ export async function POST(request: Request) {
         companyId: companyId || null,
         opportunityId: opportunityId || null,
         projectId: projectId || null,
+        accreditationId: accreditationId || null,
         vendorId: vendorId || null,
       },
     });

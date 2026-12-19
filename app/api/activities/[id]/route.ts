@@ -24,6 +24,7 @@ export async function GET(
         contact: true,
         opportunity: { select: { id: true, status: true, companyId: true } },
         lead: { select: { id: true, title: true, companyName: true, status: true } },
+        accreditation: { select: { id: true, status: true, companyId: true } },
         performedByUser: { select: { id: true, name: true } },
         assignee: { select: { id: true, name: true } },
       },
@@ -57,6 +58,13 @@ export async function PUT(
       const assignee = await prisma.user.findFirst({ where: { id: body.assigneeId, isActive: true }, select: { id: true } });
       if (!assignee) return NextResponse.json({ error: "Assignee not found" }, { status: 404 });
     }
+    if (body.accreditationId) {
+      const accreditation = await prisma.accreditation.findFirst({
+        where: { id: body.accreditationId, branchId: existing.branchId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!accreditation) return NextResponse.json({ error: "Accreditation not found" }, { status: 404 });
+    }
 
     const nextStatus = body.status;
     const completedAt =
@@ -80,6 +88,7 @@ export async function PUT(
         ...(body.time !== undefined && { time: body.time || null }),
         ...(body.performedBy !== undefined && { performedBy: body.performedBy }),
         ...(body.assigneeId !== undefined && { assigneeId: body.assigneeId || null }),
+        ...(body.accreditationId !== undefined && { accreditationId: body.accreditationId || null }),
         ...(body.contactPerson !== undefined && { contactPerson: body.contactPerson }),
         ...(body.description !== undefined && { description: body.description }),
         ...(body.result !== undefined && { result: body.result }),

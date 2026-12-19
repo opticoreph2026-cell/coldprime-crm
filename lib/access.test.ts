@@ -25,26 +25,22 @@ describe("central access policy & capability matrix", () => {
     }
   });
 
-  it("grants BRANCH_ADMIN branch-level admin capabilities but not cross-branch, purge, or numbering", () => {
+  it("grants BRANCH_ADMIN branch-level admin capabilities but not cross-branch, user deletion, or numbering", () => {
     expect(hasCapability(BRANCH, "cost.view")).toBe(true);
     expect(hasCapability(BRANCH, "users.manage")).toBe(true);
     expect(hasCapability(BRANCH, "statuses.manage")).toBe(true);
-    expect(hasCapability(BRANCH, "mailbox.shared")).toBe(true);
-    expect(hasCapability(BRANCH, "emails.manage")).toBe(true);
     expect(hasCapability(BRANCH, "branch.switch")).toBe(false);
-    expect(hasCapability(BRANCH, "emails.purge")).toBe(false);
+    expect(hasCapability(BRANCH, "users.delete")).toBe(false);
     expect(hasCapability(BRANCH, "sequence.configure")).toBe(false);
   });
 
-  it("restricts STAFF from admin, shared mailbox, and cost/margin capabilities", () => {
+  it("restricts STAFF from admin and cost/margin capabilities", () => {
     expect(hasCapability(STAFF, "crm.read")).toBe(true);
     expect(hasCapability(STAFF, "crm.write")).toBe(true);
     expect(hasCapability(STAFF, "cost.view")).toBe(false);
     expect(hasCapability(STAFF, "margin.view")).toBe(false);
     expect(hasCapability(STAFF, "users.manage")).toBe(false);
     expect(hasCapability(STAFF, "statuses.manage")).toBe(false);
-    expect(hasCapability(STAFF, "mailbox.shared")).toBe(false);
-    expect(hasCapability(STAFF, "emails.manage")).toBe(false);
   });
 
   it("denies unknown or null roles", () => {
@@ -89,8 +85,9 @@ describe("central access policy & capability matrix", () => {
     expect(routeAccessFor("/api/users/abc", "GET")).toBe("users.manage");
     expect(routeAccessFor("/api/users/abc", "DELETE")).toBe("users.delete");
     expect(routeAccessFor("/api/permission-sets", "GET")).toBe("permission-sets.manage");
-    expect(routeAccessFor("/api/emails/templates", "GET")).toBe("authenticated");
-    expect(routeAccessFor("/api/emails/templates", "POST")).toBe("emails.manage");
+    expect(routeAccessFor("/api/accreditations", "GET")).toBe("crm.read");
+    expect(routeAccessFor("/api/accreditations", "POST")).toBe("crm.write");
+    expect(routeAccessFor("/api/accreditations/abc", "PUT")).toBe("crm.write");
     expect(routeAccessFor("/api/companies/abc", "DELETE")).toBe("crm.write");
     expect(routeAccessFor("/api/companies", "GET")).toBe("crm.read");
     expect(routeAccessFor("/api/companies", "PATCH")).toBeNull();

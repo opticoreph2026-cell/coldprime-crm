@@ -43,9 +43,6 @@ export interface Company {
   parentCompany?: EntityRef | null;
   childCompanies?: EntityRef[];
   type: string;
-  accreditationStatus: string;
-  accreditationSubmittedAt: string | null;
-  accreditationDecisionAt: string | null;
   industry: string;
   email: string | null;
   mobile1: string | null;
@@ -60,9 +57,6 @@ export interface Company {
   address: string | null;
   website: string | null;
   status: string;
-  outreachStatus: string | null;
-  lastEmailedAt: string | null;
-  lastRepliedAt: string | null;
   notes: string | null;
   source: string | null;
   version?: number;
@@ -76,8 +70,9 @@ export interface Company {
   leads: LeadRef[];
   accountRelationshipsFrom?: AccountRelationship[];
   accountRelationshipsTo?: AccountRelationship[];
+  accreditations?: Accreditation[];
   documents?: Document[];
-  _count: { activities: number; opportunities?: number; leads: number };
+  _count: { activities: number; opportunities?: number; leads: number; accreditations?: number };
 }
 
 /** Opportunity summary embedded on a company detail response. */
@@ -184,8 +179,15 @@ export interface Lead {
   probability?: number;
   version?: number;
   dateAdded: string;
-  company?: EntityRef | null;
-  contact?: { id: string; firstName: string; lastName: string | null } | null;
+  company?: (EntityRef & { type?: string; email?: string | null; mobile1?: string | null }) | null;
+  contact?: {
+    id: string;
+    firstName: string;
+    lastName: string | null;
+    email?: string | null;
+    mobile?: string | null;
+  } | null;
+  activities?: Activity[];
   convertedOpportunity?: { id: string; status: string; type: string; companyId: string | null; contactId: string | null } | null;
 }
 
@@ -229,20 +231,57 @@ export interface AccountRelationship {
   toCompany?: EntityRef;
 }
 
+export interface Accreditation {
+  id: string;
+  branchId?: string;
+  companyId: string;
+  status: string;
+  submittedAt: string | null;
+  decisionAt: string | null;
+  notes: string | null;
+  version?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  company?: EntityRef & { type?: string; email?: string | null; industry?: string | null; status?: string };
+  activities?: Activity[];
+  documents?: Document[];
+  _count?: { activities: number; documents: number };
+}
+
 export interface Project {
   id: string;
+  branchId?: string;
   projectName: string;
   projectLocation: string | null;
   projectType: string | null;
   status: string;
+  companyId?: string;
+  contactId?: string | null;
+  assignedTo?: string | null;
+  source?: string | null;
+  quotationDate?: string | null;
   startDate: string | null;
   targetCompletion: string | null;
+  actualCompletion?: string | null;
   installationStatus: string | null;
   testingStatus: string | null;
   commissioningStatus: string | null;
   remarks: string | null;
   version?: number;
-  company: EntityRef;
+  createdAt?: string;
+  updatedAt?: string;
+  company: EntityRef & { type?: string; industry?: string; status?: string; email?: string | null };
+  contact?: {
+    id: string;
+    firstName: string;
+    lastName: string | null;
+    position?: string | null;
+    email?: string | null;
+    mobile?: string | null;
+  } | null;
+  activities?: Activity[];
+  documents?: Document[];
+  _count?: { activities?: number; documents?: number };
 }
 
 export interface Contact {
@@ -256,8 +295,6 @@ export interface Contact {
   notes: string | null;
   status: string;
   version?: number;
-  emailOptOut?: boolean;
-  emailOptOutAt?: string | null;
   company: EntityRef;
 }
 
@@ -288,8 +325,10 @@ export interface Activity {
   notes?: string | null;
   opportunityId?: string | null;
   leadId?: string | null;
+  accreditationId?: string | null;
   opportunity?: { id: string; status: string; companyId?: string | null } | null;
   lead?: { id: string; title?: string | null; companyName?: string | null; status: string } | null;
+  accreditation?: { id: string; status: string; companyId?: string | null } | null;
   company: EntityRef | null;
   project: { id: string; projectName: string } | null;
 }
@@ -300,6 +339,7 @@ export interface Document {
   fileName: string;
   fileUrl: string;
   createdAt: string;
+  accreditationId?: string | null;
 }
 
 export interface VendorContact {
@@ -363,58 +403,6 @@ export interface Vendor {
   materials: VendorMaterial[];
 }
 
-export interface EmailTemplate {
-  id: string;
-  name: string;
-  subject: string;
-  body: string;
-  category: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface EmailLog {
-  id: string;
-  toEmail: string;
-  toName: string | null;
-  subject: string;
-  status: string;
-  sentAt: string;
-  errorCode: string | null;
-}
-
-export interface Recipient {
-  id?: string;
-  email: string;
-  name: string | null;
-  type: "contact" | "company";
-  companyName?: string;
-  industry?: string;
-}
-
-export interface MailSummary {
-  uid: number;
-  subject: string;
-  from: string;
-  to: string;
-  date: string | null;
-  matched: boolean;
-  company: EntityRef | null;
-}
-
-export interface MailDetail extends MailSummary {
-  html: string | null;
-  text: string | null;
-  cc: string;
-}
-
-export interface MailViewState {
-  key: string;
-  loading: boolean;
-  data: MailDetail | null;
-  error: string;
-}
-
 export interface User {
   id: string;
   email: string;
@@ -471,7 +459,7 @@ export interface DashboardStats {
   accreditationsPending: number;
   totalActivities: number;
   totalVendors: number;
-  totalEmailTemplates: number;
+  totalAccreditations?: number;
   pipelineTotal: number;
   weightedPipeline?: number;
   pipelineByStatus: { status: string; count: number; value: number; weightedValue?: number; probability?: number }[];

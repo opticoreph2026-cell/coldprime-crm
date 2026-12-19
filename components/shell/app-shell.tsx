@@ -351,7 +351,7 @@ export function AppShell({
                   )}
                   {alerts.accreditationsPending > 0 && (
                     <Link
-                      href="/companies?accreditation=UNDER_REVIEW"
+                      href="/accreditations?status=UNDER_REVIEW"
                       onClick={() => setMenu(null)}
                       className="shell-menu-item"
                     >

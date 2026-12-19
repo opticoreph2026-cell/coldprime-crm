@@ -156,14 +156,13 @@ describe("handler access enforcement", () => {
   it("ignores unknown filter values instead of trusting them in the query", async () => {
     signIn({ role: "STAFF", branchId: "cebu" });
     const response = await getCompanies(
-      request("/api/companies?type=NOT_A_TYPE&accreditation=NOT_A_STATUS&sortBy=passwordHash")
+      request("/api/companies?type=NOT_A_TYPE&status=NOT_A_STATUS&sortBy=passwordHash")
     );
     expect(response.status).toBe(200);
 
     const { prisma } = await import("@/lib/prisma");
     const where = vi.mocked(prisma.company.findMany).mock.calls[0][0]?.where as Record<string, unknown>;
     expect(where.type).toBeUndefined();
-    expect(where.accreditationStatus).toBeUndefined();
     expect(where.sortBy).toBeUndefined();
   });
 

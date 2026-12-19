@@ -10,6 +10,7 @@ export const activityCreateSchema = z.object({
   contactId: optId(),
   opportunityId: optId(),
   leadId: optId(),
+  accreditationId: optId(),
   type: z.string().trim().min(1, "Activity type is required").max(80),
   category: z.enum(ACTIVITY_CATEGORIES).optional(),
   status: z.enum(ACTIVITY_STATUSES).optional(),
@@ -33,6 +34,7 @@ export const activityCreateSchema = z.object({
 });
 
 export const activityUpdateSchema = z.object({
+  accreditationId: optId(),
   type: z.string().trim().min(1, "Activity type cannot be empty").max(80).optional(),
   category: z.enum(ACTIVITY_CATEGORIES).optional(),
   status: z.enum(ACTIVITY_STATUSES).optional(),

@@ -97,6 +97,7 @@ export async function GET(request: Request) {
           contact: { select: { id: true, firstName: true, lastName: true } },
           opportunity: { select: { id: true, status: true, companyId: true } },
           lead: { select: { id: true, title: true, companyName: true, status: true } },
+          accreditation: { select: { id: true, status: true, companyId: true } },
           performedByUser: { select: { id: true, name: true } },
           assignee: { select: { id: true, name: true } },
         },
@@ -155,6 +156,13 @@ export async function POST(request: Request) {
       const lead = await prisma.lead.findFirst({ where: { id: body.leadId, branchId, deletedAt: null }, select: { id: true } });
       if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     }
+    if (body.accreditationId) {
+      const accreditation = await prisma.accreditation.findFirst({
+        where: { id: body.accreditationId, branchId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!accreditation) return NextResponse.json({ error: "Accreditation not found" }, { status: 404 });
+    }
     if (body.assigneeId) {
       const assignee = await prisma.user.findFirst({ where: { id: body.assigneeId, isActive: true }, select: { id: true } });
       if (!assignee) return NextResponse.json({ error: "Assignee not found" }, { status: 404 });
@@ -192,6 +200,7 @@ export async function POST(request: Request) {
       contactId: body.contactId || null,
       opportunityId: body.opportunityId || null,
       leadId: body.leadId || null,
+      accreditationId: body.accreditationId || null,
       type: body.type,
       category,
       status,

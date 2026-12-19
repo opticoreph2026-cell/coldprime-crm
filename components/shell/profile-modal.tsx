@@ -16,7 +16,7 @@ export function ProfileModal({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [form, setForm] = useState({ name: "", email: "", phone: "", signatureEmail: "" });
+  const [form, setForm] = useState({ name: "", email: "", phone: "" });
 
   useEffect(() => {
     if (!open) return;
@@ -32,7 +32,6 @@ export function ProfileModal({
             name: data.name || "",
             email: data.email || "",
             phone: data.phone || "",
-            signatureEmail: data.signatureEmail || "",
           });
         }
       })
@@ -51,7 +50,6 @@ export function ProfileModal({
         body: JSON.stringify({
           name: form.name,
           phone: form.phone || null,
-          signatureEmail: form.signatureEmail || null,
         }),
       });
       const data = await res.json();
@@ -93,15 +91,6 @@ export function ProfileModal({
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
               placeholder="+63 917 000 0000"
-            />
-          </FormField>
-          <FormField label="Email Signature Address">
-            <input
-              type="email"
-              className="w-full"
-              value={form.signatureEmail}
-              onChange={(e) => setForm({ ...form, signatureEmail: e.target.value })}
-              placeholder="name@coldprimecorporation.com"
             />
           </FormField>
           <div className="flex justify-end gap-2 pt-2">

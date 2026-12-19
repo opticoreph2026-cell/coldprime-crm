@@ -54,7 +54,6 @@ export interface Kpis {
   projectsAdvanced: number;
   serviceTicketsOpened: number;
   serviceTicketsResolved: number;
-  emailsSent: number;
 }
 
 /** Order of KPI columns in tables/exports. */
@@ -78,7 +77,6 @@ export const KPI_KEYS: (keyof Kpis)[] = [
   "projectsAdvanced",
   "serviceTicketsOpened",
   "serviceTicketsResolved",
-  "emailsSent",
 ];
 
 export function emptyKpis(): Kpis {
@@ -108,7 +106,6 @@ export const KPI_LABELS: Record<keyof Kpis, string> = {
   projectsAdvanced: "Projects Advanced",
   serviceTicketsOpened: "Service Tickets Opened",
   serviceTicketsResolved: "Service Tickets Resolved",
-  emailsSent: "Emails Sent",
 };
 
 export function addKpis(target: Kpis, source: Kpis): Kpis {

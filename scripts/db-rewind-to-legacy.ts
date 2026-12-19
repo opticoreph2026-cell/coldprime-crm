@@ -3,9 +3,14 @@ import pg from "pg";
 
 /**
  * CI-only: rewind an ephemeral Postgres database from the current Prisma
- * schema to the shape it had before migrations 014-018. The migration
- * rehearsal then applies those patches from a legacy state instead of after
- * `prisma db push` (where every additive patch is a no-op).
+ * schema to the legacy shape migrations are rehearsed against.
+ *
+ * `prisma db push` creates the final schema, so for 014-021 this script removes
+ * the tables/columns added since 014. For the release B restructure (022) it
+ * also restores the pre-022 legacy shape that the final schema no longer has:
+ * the email subsystem tables/type, LeadType.ACCREDITATION, and the Company /
+ * Contact / User fields 022 removes. That way 022 is rehearsed from legacy
+ * state instead of as a no-op.
  *
  * This script is deliberately destructive. It refuses to run against a
  * non-local database unless ALLOW_DESTRUCTIVE_LEGACY_REWIND=1, and it refuses
@@ -27,8 +32,10 @@ const LEGACY_TABLES = [
   "opportunity_contact_roles",
   "account_relationships",
   "competitors",
+  // Release B (022) table; recreated by 022 from Company/legacy opportunities.
+  "accreditations",
 ];
-const DROP_TABLES = [...LEGACY_TABLES, "leads"];
+const DROP_TABLES = [...LEGACY_TABLES, "leads", "email_logs", "email_templates"];
 const LEGACY_COLUMNS: Record<string, string[]> = {
   companies: [
     "version",
@@ -80,7 +87,10 @@ const LEGACY_COLUMNS: Record<string, string[]> = {
     "recurrence_until",
     "recurrence_interval",
     "series_id",
+    // Release B (022) column.
+    "accreditation_id",
   ],
+  documents: ["accreditation_id"],
   status_definitions: ["semantic", "probability"],
 };
 const LEGACY_CONSTRAINTS: Record<string, string[]> = {
@@ -107,6 +117,79 @@ function cfg() {
     connectionString: url.toString(),
     ssl: sslmode === "disable" ? false : { rejectUnauthorized: false },
   };
+}
+
+async function createLegacyEmailTables(client: pg.Client) {
+  // The final schema dropped the email subsystem; recreate the pre-014 shape
+  // so migration 019 (FK/index repair) and 022 (email subsystem removal) are
+  // rehearsed for real.
+  await client.query(`
+    DO $$
+    BEGIN
+      CREATE TYPE "EmailStatus" AS ENUM ('SENT', 'FAILED', 'PENDING');
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END $$;
+  `);
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS "email_templates" (
+      "id" TEXT NOT NULL,
+      "branch_id" TEXT NOT NULL,
+      "name" TEXT NOT NULL,
+      "subject" TEXT NOT NULL,
+      "body" TEXT NOT NULL,
+      "category" TEXT,
+      "is_active" BOOLEAN NOT NULL DEFAULT true,
+      "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "email_templates_pkey" PRIMARY KEY ("id")
+    )
+  `);
+  await client.query(
+    `CREATE UNIQUE INDEX IF NOT EXISTS "email_templates_branch_id_name_key" ON "email_templates"("branch_id", "name")`
+  );
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS "email_logs" (
+      "id" TEXT NOT NULL,
+      "branch_id" TEXT NOT NULL,
+      "template_id" TEXT,
+      "from_user_id" TEXT NOT NULL,
+      "to_email" TEXT NOT NULL,
+      "to_name" TEXT,
+      "subject" TEXT NOT NULL,
+      "status" "EmailStatus" NOT NULL DEFAULT 'PENDING',
+      "sent_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "deleted_at" TIMESTAMP(3),
+      "error_code" TEXT,
+      "metadata" JSONB,
+      "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "email_logs_pkey" PRIMARY KEY ("id")
+    )
+  `);
+}
+
+async function restoreRemovedLegacySchema(client: pg.Client) {
+  // Columns and enum value removed from prisma/schema.prisma by release B but
+  // still present on the pre-022 production database.
+  await client.query(`ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "signature_email" TEXT`);
+  await client.query(`
+    ALTER TABLE "companies"
+      ADD COLUMN IF NOT EXISTS "accreditation_status" "AccreditationStatus" NOT NULL DEFAULT 'NOT_STARTED',
+      ADD COLUMN IF NOT EXISTS "accreditation_submitted_at" TIMESTAMP(3),
+      ADD COLUMN IF NOT EXISTS "accreditation_decision_at" TIMESTAMP(3),
+      ADD COLUMN IF NOT EXISTS "outreach_status" TEXT,
+      ADD COLUMN IF NOT EXISTS "last_emailed_at" TIMESTAMP(3),
+      ADD COLUMN IF NOT EXISTS "last_replied_at" TIMESTAMP(3)
+  `);
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS "companies_branch_id_outreach_status_idx" ON "companies"("branch_id", "outreach_status")`
+  );
+  await client.query(`
+    ALTER TABLE "contacts"
+      ADD COLUMN IF NOT EXISTS "email_opt_out" BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS "email_opt_out_at" TIMESTAMP(3)
+  `);
+  // Must run outside a transaction block; each query is autocommitted.
+  await client.query(`ALTER TYPE "LeadType" ADD VALUE IF NOT EXISTS 'ACCREDITATION'`);
 }
 
 async function main() {
@@ -154,6 +237,8 @@ async function main() {
       await client.query(`ALTER TABLE "documents" RENAME COLUMN "opportunity_id" TO "lead_id"`);
     }
 
+    await createLegacyEmailTables(client);
+
     for (const [table, constraints] of Object.entries(LEGACY_CONSTRAINTS)) {
       for (const constraint of constraints) {
         await client.query(`ALTER TABLE "${table}" DROP CONSTRAINT IF EXISTS "${constraint}"`);
@@ -168,6 +253,8 @@ async function main() {
       const drops = columns.map((column) => `DROP COLUMN IF EXISTS "${column}"`).join(", ");
       await client.query(`ALTER TABLE "${table}" ${drops}`);
     }
+
+    await restoreRemovedLegacySchema(client);
 
     const tables = await client.query(
       `SELECT table_name FROM information_schema.tables
@@ -186,7 +273,7 @@ async function main() {
         [table, columns]
       );
       for (const row of res.rows as { column_name: string }[]) {
-        leftoverColumns.push(`${table}.${row.column_name}`);
+        if (columns.includes(row.column_name)) leftoverColumns.push(`${table}.${row.column_name}`);
       }
     }
     if (leftoverColumns.length > 0) {
@@ -214,11 +301,29 @@ async function main() {
       );
     }
 
+    const restored = await client.query(
+      `SELECT
+         EXISTS (SELECT 1 FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid
+                 WHERE t.typname = 'LeadType' AND e.enumlabel = 'ACCREDITATION') AS has_accreditation_enum,
+         EXISTS (SELECT 1 FROM information_schema.tables
+                 WHERE table_schema = 'public' AND table_name = 'email_templates') AS has_email_templates,
+         EXISTS (SELECT 1 FROM information_schema.tables
+                 WHERE table_schema = 'public' AND table_name = 'email_logs') AS has_email_logs,
+         EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'companies'
+                   AND column_name = 'accreditation_status') AS has_company_accreditation`
+    );
+    const state = restored.rows[0] as Record<string, boolean>;
+    if (!state?.has_accreditation_enum || !state.has_email_templates || !state.has_email_logs || !state.has_company_accreditation) {
+      throw new Error(`legacy rewind failed; legacy pre-022 shape incomplete: ${JSON.stringify(state)}`);
+    }
+
     console.log(
-      `Legacy rewind OK: dropped ${LEGACY_TABLES.length} tables, ` +
+      `Legacy rewind OK: dropped ${DROP_TABLES.length} tables, ` +
         `${Object.values(LEGACY_COLUMNS).flat().length} column definitions, ` +
         `${Object.values(LEGACY_CONSTRAINTS).flat().length} constraints, ` +
-        `${LEGACY_INDEXES.length} indexes`
+        `${LEGACY_INDEXES.length} indexes; restored legacy email tables, ` +
+        `LeadType.ACCREDITATION and pre-022 business columns`
     );
   } finally {
     await client.end();

@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   Building2,
   CalendarClock,
-  Mail,
   Pencil,
   Target,
   Trash2,
@@ -27,7 +26,6 @@ import {
 import type { CompanyOption, Competitor, Opportunity, OpportunityContactRole } from "@/lib/types";
 import { bidDeadlineCountdown } from "@/lib/bid-deadline";
 import { RecordPath } from "@/components/crm/record-path";
-import { EmailComposer } from "@/components/crm/email-composer";
 import {
   Badge,
   Button,
@@ -115,7 +113,6 @@ export default function OpportunityDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editOpen, setEditOpen] = useState(false);
-  const [emailOpen, setEmailOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
@@ -489,12 +486,6 @@ export default function OpportunityDetailPage() {
         : DISQUALIFICATION_REASONS;
 
   const bidCountdown = bidDeadlineCountdown(opportunity.bidDeadline);
-  const emailRecipient = {
-    email: opportunity.contact?.email || opportunity.company?.email || "",
-    name: opportunity.contact
-      ? `${opportunity.contact.firstName} ${opportunity.contact.lastName || ""}`.trim()
-      : opportunity.company?.name || "",
-  };
 
   return (
     <div className="page">
@@ -548,11 +539,6 @@ export default function OpportunityDetailPage() {
         </Badge>
         {typeof opportunity.probability === "number" && (
           <Badge color="gray">{opportunity.probability}% probability</Badge>
-        )}
-        {emailRecipient.email && (
-          <Button variant="secondary" size="sm" onClick={() => setEmailOpen(true)}>
-            <Mail size={13} /> Email
-          </Button>
         )}
         {bidCountdown && <Badge color={bidCountdown.tone}>{bidCountdown.label}</Badge>}
       </div>
@@ -1054,20 +1040,6 @@ export default function OpportunityDetailPage() {
           </div>
         </form>
       </Modal>
-
-      <EmailComposer
-        open={emailOpen}
-        onClose={() => setEmailOpen(false)}
-        toEmail={emailRecipient.email}
-        toName={emailRecipient.name}
-        companyName={opportunity.company?.name || ""}
-        companyId={opportunity.company?.id}
-        opportunityId={opportunity.id}
-        contactPerson={emailRecipient.name}
-        onSent={() => {
-          load();
-        }}
-      />
 
       <ConfirmDialog
         open={deleteOpen}

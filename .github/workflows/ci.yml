@@ -99,7 +99,7 @@ jobs:
           for file in prisma/migrations/*.sql; do
             base="$(basename "$file")"
             number="${base%%_*}"
-            if [ "$((10#$number))" -lt 14 ]; then
+            if [ "$((10#$number))" -lt 14 ] || [ "$((10#$number))" -gt 21 ]; then
               continue
             fi
             echo "Applying $base"
@@ -109,6 +109,22 @@ jobs:
       - name: Re-verify Phase 2 migration reconciliation after second pass
         run: npx tsx -r dotenv/config scripts/reconcile-phase2-migration.ts --verify phase2-baseline.json
 
+      - name: Apply Salesforce restructure migration 022 (strict, transactional)
+        run: npx tsx -r dotenv/config scripts/db-run-migration.ts 022_salesforce_restructure.sql --strict --transactional
+
+      - name: Verify Salesforce restructure migration against legacy fixture
+        run: npx tsx -r dotenv/config scripts/verify-restructure-migration.ts
+
+      - name: Apply business-data reset migration 023 (strict, transactional)
+        run: npx tsx -r dotenv/config scripts/db-run-migration.ts 023_reset_business_data.sql --strict --transactional
+
+      - name: Rehearse 022 + 023 second pass (strict, transactional, idempotence)
+        run: |
+          for base in 022_salesforce_restructure.sql 023_reset_business_data.sql; do
+            echo "Re-applying $base"
+            npx tsx -r dotenv/config scripts/db-run-migration.ts "$base" --strict --transactional
+          done
+
       - name: Audit schema vs CI Postgres (columns, FKs, indexes)
         run: npx tsx -r dotenv/config scripts/db-schema-audit.ts
 
@@ -116,6 +132,9 @@ jobs:
         env:
           SEED_ADMIN_PASSWORD: ci-only-seed-password-123
         run: npm run seed
+
+      - name: Verify restructure smoke (Accreditation CRUD/document link)
+        run: npx tsx -r dotenv/config scripts/test-restructure.ts
 
       - name: Verify Phase 2 integration and Convert atomicity (DB-backed)
         run: npx tsx -r dotenv/config scripts/test-phase2-integration.ts

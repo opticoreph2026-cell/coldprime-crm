@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { Prisma, CompanyType, AccreditationStatus } from "@/lib/prisma/client/client";
+import { Prisma, CompanyType } from "@/lib/prisma/client/client";
 import { getBranchFilter, requireBranchId } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { isValidStatus } from "@/lib/status";
-import { isCompanyType, isAccreditationStatus } from "@/lib/enums";
+import { isCompanyType } from "@/lib/enums";
 import { findCompanyDuplicates } from "@/lib/duplicates";
 import { parseOr400, readJson } from "@/lib/validations";
 import { companyCreateRequestSchema } from "@/lib/validations/company";
@@ -19,11 +19,9 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search") || "";
     const status = searchParams.get("status") || "";
-    const outreach = searchParams.get("outreach") || "";
     const industry = searchParams.get("industry") || "";
     const source = searchParams.get("source") || "";
     const type = searchParams.get("type") || "";
-    const accreditation = searchParams.get("accreditation") || "";
     const page = parseInt(searchParams.get("page") || "1");
     const limit = parseInt(searchParams.get("limit") || "50");
     const offset = (page - 1) * limit;
@@ -49,12 +47,9 @@ export async function GET(request: Request) {
     }
 
     if (status) where.status = status;
-    if (outreach === "NONE") where.outreachStatus = null;
-    else if (outreach) where.outreachStatus = outreach;
     if (industry) where.industry = industry;
     if (source) where.source = source;
     if (type && isCompanyType(type)) where.type = type as CompanyType;
-    if (accreditation && isAccreditationStatus(accreditation)) where.accreditationStatus = accreditation as AccreditationStatus;
 
     const [companies, total] = await Promise.all([
       prisma.company.findMany({
@@ -103,16 +98,13 @@ export async function POST(request: Request) {
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
     const {
-      name, registeredName, tin, parentCompanyId, industry, type, accreditationStatus,
+      name, registeredName, tin, parentCompanyId, industry, type,
       barangay, city, province, address, website, email, mobile1, mobile2, mobile3,
       landline1, landline2, landline3, status, notes, source, confirmDuplicate,
     } = body;
 
     if (type !== undefined && !isCompanyType(type)) {
       return NextResponse.json({ error: `Invalid company type: ${type}` }, { status: 400 });
-    }
-    if (accreditationStatus !== undefined && !isAccreditationStatus(accreditationStatus)) {
-      return NextResponse.json({ error: `Invalid accreditation status: ${accreditationStatus}` }, { status: 400 });
     }
 
     if (status && !(await isValidStatus(branchId, "company", status))) {
@@ -174,7 +166,6 @@ export async function POST(request: Request) {
         landline2: landline2?.trim() || null,
         landline3: landline3?.trim() || null,
         status: status || "Active",
-        ...(accreditationStatus && { accreditationStatus: accreditationStatus as AccreditationStatus }),
         notes: notes?.trim() || null,
         source: source?.trim() || null,
       },

@@ -9,5 +9,6 @@ export const documentCreateSchema = z.object({
   companyId: optId(),
   opportunityId: optId(),
   projectId: optId(),
+  accreditationId: optId(),
   vendorId: optId(),
 });

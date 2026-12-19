@@ -21,6 +21,7 @@ declare module "lucide-react" {
   export const ArrowRight: IconComponent;
   export const ArrowUp: IconComponent;
   export const Award: IconComponent;
+  export const BadgeCheck: IconComponent;
   export const Ban: IconComponent;
   export const Bell: IconComponent;
   export const Briefcase: IconComponent;

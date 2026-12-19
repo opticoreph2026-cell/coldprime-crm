@@ -1,5 +1,5 @@
 // Weekly accomplishment report builder (master instructions 1.5, Phase 2 deal spine).
-// Combines Activities (performedById), the AuditLog event ledger, EmailLogs and
+// Combines Activities (performedById), the AuditLog event ledger and
 // WeeklyReportNotes into a Monday-Sunday week-by-week structure.
 // Status semantics (won / lost) are resolved from StatusDefinition, never by
 // matching literal status names.
@@ -30,7 +30,7 @@ import {
 
 export interface ReportInput {
   branchFilter: { branchId?: string };
-  /** When set (STAFF or admin person filter), activities/emails are theirs only. */
+  /** When set (STAFF or admin person filter), activities/records are theirs only. */
   userId?: string | null;
   /** The signed-in user (used for the editable weekly note, even when viewing Everyone). */
   viewerUserId?: string | null;
@@ -99,7 +99,6 @@ export interface WeekReport {
   newInquiries: EntityRow[];
   projectsAdvanced: PipelineMove[];
   serviceTickets: unknown[];
-  emailsSent: number;
   nextWeekPlan: PlanRow[];
   note: WeeklyNote | null;
 }
@@ -184,7 +183,6 @@ export async function buildWeeklyReport({
   const [
     activities,
     audits,
-    emailLogs,
     notes,
     companies,
     contacts,
@@ -213,14 +211,10 @@ export async function buildWeeklyReport({
         action: { in: ["CREATE", "STATUS_CHANGE"] },
         // "lead" remains in the list for historical audit rows written before
         // the physical Lead -> Opportunity rename.
-        entity: { in: ["company", "contact", "opportunity", "lead", "project"] },
+        entity: { in: ["company", "contact", "opportunity", "lead", "project", "accreditation"] },
       },
       include: { user: { select: { name: true } } },
       orderBy: { createdAt: "asc" },
-    }),
-    prisma.emailLog.findMany({
-      where: { ...branchFilter, status: "SENT", sentAt: dateFilter, ...(uid ? { fromUserId: uid } : {}) },
-      select: { id: true, sentAt: true },
     }),
     prisma.weeklyReportNote.findMany({
       where: {
@@ -379,7 +373,11 @@ export async function buildWeeklyReport({
     .filter(
       (a) =>
         a.action === "STATUS_CHANGE" &&
-        (a.entity === "opportunity" || a.entity === "lead" || a.entity === "project" || a.entity === "company") &&
+        (a.entity === "opportunity" ||
+          a.entity === "lead" ||
+          a.entity === "project" ||
+          a.entity === "company" ||
+          a.entity === "accreditation") &&
         (!uid || a.userId === uid),
     )
     .map((a) => ({
@@ -429,8 +427,8 @@ export async function buildWeeklyReport({
         if (m.semantic === "won") kpis.leadsWon += 1;
         if (m.semantic === "lost") kpis.leadsLost += 1;
       }
-      if (m.entity === "company" && ACCREDITATION_SUBMITTED.includes(m.to)) kpis.accreditationsSubmitted += 1;
-      if (m.entity === "company" && ACCREDITATION_APPROVED.includes(m.to)) kpis.accreditationsApproved += 1;
+      if (m.entity === "accreditation" && ACCREDITATION_SUBMITTED.includes(m.to)) kpis.accreditationsSubmitted += 1;
+      if (m.entity === "accreditation" && ACCREDITATION_APPROVED.includes(m.to)) kpis.accreditationsApproved += 1;
     }
     const weekProjectsAdvanced = weekMoves.filter((m) => m.entity === "project");
     kpis.projectsAdvanced = weekProjectsAdvanced.length;
@@ -438,8 +436,6 @@ export async function buildWeeklyReport({
     // Service tickets: zero until the module exists (REPORT_LIMITATIONS).
     kpis.serviceTicketsOpened = 0;
     kpis.serviceTicketsResolved = 0;
-
-    kpis.emailsSent = emailLogs.filter((e) => inWeek(w, e.sentAt)).length;
 
     const weekNote = notes.find((n) => n.weekStart >= w.weekStart && n.weekStart <= w.weekEnd);
 
@@ -456,7 +452,6 @@ export async function buildWeeklyReport({
       newInquiries: weekInquiries,
       projectsAdvanced: weekProjectsAdvanced,
       serviceTickets: [],
-      emailsSent: kpis.emailsSent,
       nextWeekPlan: planRows,
       note: weekNote
         ? { weekStart: weekNote.weekStart, highlights: weekNote.highlights, blockers: weekNote.blockers, userName: weekNote.user?.name || null }

@@ -24,7 +24,7 @@ async function main() {
 
   const dash = await fetch(`${BASE}/api/dashboard`, { headers: { cookie } });
   const d = await dash.json();
-  const required = ["pipelineTotal", "pipelineByStatus", "followUpsDueToday", "accreditationsPending", "recentActivities", "totalVendors", "totalEmailTemplates", "totalActivities"];
+  const required = ["pipelineTotal", "pipelineByStatus", "followUpsDueToday", "accreditationsPending", "recentActivities", "totalVendors", "totalOpportunities", "totalInquiries", "totalActivities"];
   let fail = 0;
   for (const k of required) {
     const ok = d[k] !== undefined;
@@ -32,7 +32,7 @@ async function main() {
     console.log(`${ok ? "OK  " : "FAIL"} dashboard.${k} = ${JSON.stringify(d[k])?.slice(0, 80)}`);
   }
 
-  for (const path of ["/dashboard", "/admin/statuses", "/vendors", "/companies", "/leads", "/contacts", "/projects", "/activities", "/users", "/email-templates", "/emails", "/import-export"]) {
+  for (const path of ["/dashboard", "/admin/statuses", "/vendors", "/companies", "/opportunities", "/leads", "/contacts", "/projects", "/accreditations", "/activities", "/users", "/import-export"]) {
     const r = await fetch(`${BASE}${path}`, { headers: { cookie }, redirect: "manual" });
     const ok = r.status === 200;
     if (!ok) fail++;

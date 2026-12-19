@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Contact, Opportunity } from "@/lib/types";
-import { useCapabilities } from "@/components/shell/capabilities-context";
 import {
   Badge,
   Button,
@@ -29,11 +28,7 @@ import {
   Table,
 } from "@/components/ui";
 
-type ContactDetail = Contact & {
-  emailOptOut?: boolean;
-  emailOptOutAt?: string | null;
-  company: { id: string; name: string; type?: string; status?: string };
-};
+type ContactDetail = Contact;
 
 type OpportunityRow = Opportunity;
 
@@ -48,8 +43,6 @@ const fmtMoney = (value?: number | null) =>
 export default function ContactDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const caps = useCapabilities();
-  const canManageEmails = caps.has("emails.manage");
   const [contact, setContact] = useState<ContactDetail | null>(null);
   const [opportunities, setOpportunities] = useState<OpportunityRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -144,22 +137,6 @@ export default function ContactDetailPage() {
     }
   };
 
-  const toggleOptOut = async () => {
-    if (!contact?.email) return;
-    const res = await fetch("/api/emails/opt-out", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: contact.email, undo: contact.emailOptOut || undefined }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      toast.error(data.error || "Failed to update opt-out");
-      return;
-    }
-    toast.success(contact.emailOptOut ? "Opt-out removed" : "Marked as opted out");
-    await load();
-  };
-
   const remove = async () => {
     if (!contact) return;
     setDeleteOpen(false);
@@ -227,7 +204,6 @@ export default function ContactDetailPage() {
               <dd className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-ink">
                 <Mail size={14} className="text-ink-muted" />
                 <span>{contact.email || "—"}</span>
-                {contact.emailOptOut && <Badge color="red">OPTED OUT</Badge>}
               </dd>
             </div>
             <div>
@@ -271,25 +247,6 @@ export default function ContactDetailPage() {
             </div>
           </section>
 
-          <section className="rounded-md border border-line bg-white p-4">
-            <h2 className="mb-3 text-[13px] font-semibold text-ink">Email consent</h2>
-            {contact.email ? (
-              <>
-                <p className="mb-2 text-[12px] text-ink-muted">
-                  {contact.emailOptOut
-                    ? `Opted out${contact.emailOptOutAt ? ` on ${fmtDate(contact.emailOptOutAt)}` : ""}. Bulk sends skip this address.`
-                    : "Not opted out. This address can receive bulk outreach."}
-                </p>
-                {(!contact.emailOptOut || canManageEmails) && (
-                  <Button variant="secondary" size="sm" onClick={toggleOptOut}>
-                    {contact.emailOptOut ? "Undo opt-out" : "Mark as opted out"}
-                  </Button>
-                )}
-              </>
-            ) : (
-              <p className="text-[12px] text-ink-muted">Add an email address to manage consent.</p>
-            )}
-          </section>
         </aside>
       </div>
 

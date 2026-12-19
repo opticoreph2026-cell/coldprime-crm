@@ -23,6 +23,7 @@ export async function GET(
         company: true,
         contact: true,
         activities: { orderBy: { date: "desc" } },
+        documents: { orderBy: { createdAt: "desc" } },
       },
     });
     if (!project) return NextResponse.json({ error: "Not found" }, { status: 404 });

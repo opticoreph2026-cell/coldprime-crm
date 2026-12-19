@@ -60,7 +60,8 @@ async function main() {
   await call("POST", "/api/contacts", { companyId: "", firstName: "" }, 400);
   await call("POST", "/api/projects", { projectName: "No Company" }, 400);
   await call("POST", "/api/vendors", { name: "" }, 400);
-  await call("POST", "/api/emails/send", { toEmail: "not-an-email", body: "hi" }, 400);
+  await call("POST", "/api/accreditations", { companyId: "", status: "BOGUS" }, 400);
+  await call("POST", "/api/accreditations", { companyId: "missing-company", status: "NOT_STARTED" }, 400);
 
   console.log("-- create + FK delete flow --");
   const created = await call("POST", "/api/companies", { name: "__validation_probe__", type: "OTHER", industry: "Other", status: "Active" }, 201);

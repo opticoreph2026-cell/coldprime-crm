@@ -32,7 +32,6 @@ export interface OutboxEvent {
 /** Whitelist of automation actions the outbox worker may execute. */
 export const ALLOWED_AUTOMATION_ACTIONS = new Set([
   "audit.log",
-  "email.send_single",
   "activity.record",
 ]);
 

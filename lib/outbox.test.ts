@@ -77,7 +77,7 @@ function fakePrisma(): {
 describe("isAutomationActionAllowed", () => {
   it("allows whitelisted actions", () => {
     expect(isAutomationActionAllowed("audit.log")).toBe(true);
-    expect(isAutomationActionAllowed("email.send_single")).toBe(true);
+    expect(isAutomationActionAllowed("email.send_single")).toBe(false);
     expect(isAutomationActionAllowed("activity.record")).toBe(true);
   });
 

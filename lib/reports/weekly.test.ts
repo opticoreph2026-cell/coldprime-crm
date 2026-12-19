@@ -4,7 +4,6 @@ vi.mock("@/lib/prisma", () => {
   const prisma = {
     activity: { findMany: vi.fn() },
     auditLog: { findMany: vi.fn() },
-    emailLog: { findMany: vi.fn() },
     weeklyReportNote: { findMany: vi.fn() },
     company: { findMany: vi.fn() },
     contact: { findMany: vi.fn() },
@@ -26,7 +25,6 @@ const m = prisma as unknown as Record<string, { findMany: Mock; findUnique: Mock
 type Seed = {
   activity: unknown[];
   auditLog: unknown[];
-  emailLog: unknown[];
   weeklyReportNote: unknown[];
   company: unknown[];
   contact: unknown[];
@@ -51,7 +49,6 @@ const OPP_DEFS = [
 const EMPTY: Seed = {
   activity: [],
   auditLog: [],
-  emailLog: [],
   weeklyReportNote: [],
   company: [],
   contact: [],
@@ -67,7 +64,6 @@ function seedMock(overrides: Partial<typeof EMPTY> = {}) {
   const data = { ...EMPTY, ...overrides };
   m.activity.findMany.mockResolvedValue(data.activity);
   m.auditLog.findMany.mockResolvedValue(data.auditLog);
-  m.emailLog.findMany.mockResolvedValue(data.emailLog);
   m.weeklyReportNote.findMany.mockResolvedValue(data.weeklyReportNote);
   m.company.findMany.mockResolvedValue(data.company);
   m.contact.findMany.mockResolvedValue(data.contact);
@@ -413,14 +409,5 @@ describe("buildWeeklyReport", () => {
     const report = await buildWeeklyReport({ branchFilter: {} });
     expect(report.weeks).toHaveLength(1);
     expect(report.range.from <= report.range.to).toBe(true);
-  });
-
-  it("counts SENT email logs per week", async () => {
-    const emailLog = vi.fn().mockResolvedValue([{ id: "m1", sentAt: new Date("2026-09-29T09:00:00+08:00") }]);
-    m.emailLog.findMany = emailLog;
-    const report = await buildWeeklyReport({ branchFilter: {}, from: "2026-09-28", to: "2026-10-04" });
-    expect(report.totals.emailsSent).toBe(1);
-    const where = emailLog.mock.calls[0][0].where;
-    expect(where.status).toBe("SENT");
   });
 });

@@ -48,12 +48,13 @@ async function main() {
   console.log(`  lead status definitions: ${leadCount}`);
 
   await get("/api/companies?type=GENERAL_CONTRACTOR&limit=5", cookie, 200);
-  await get("/api/opportunities?type=ACCREDITATION&limit=5", cookie, 200);
+  await get("/api/accreditations?limit=5", cookie, 200);
+  await get("/api/accreditations?status=UNDER_REVIEW&limit=5", cookie, 200);
+  await get("/api/opportunities?type=PROJECT_BID&limit=5", cookie, 200);
   await get("/api/leads?limit=5", cookie, 200);
   await get("/api/competitors?limit=5", cookie, 200);
   await get("/api/documents?limit=5", cookie, 200);
-  await get("/api/emails/templates", cookie, 200);
-  await get("/email-templates", cookie, 200);
+  await get("/accreditations", cookie, 200);
   await get("/companies", cookie, 200);
   await get("/leads", cookie, 200);
   await get("/opportunities", cookie, 200);

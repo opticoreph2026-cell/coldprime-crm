@@ -29,12 +29,20 @@ const DEFAULT_ACTIVITY_TYPES = [
 
 export function ActivityFeed({
   companyId,
+  projectId,
+  accreditationId,
+  leadId,
   activities,
   onCreated,
+  emptyMessage = "No activities logged yet.",
 }: {
-  companyId: string;
+  companyId?: string;
+  projectId?: string;
+  accreditationId?: string;
+  leadId?: string;
   activities: ActivityFeedItem[];
   onCreated?: () => void;
+  emptyMessage?: string;
 }) {
   const [types, setTypes] = useState<string[]>(DEFAULT_ACTIVITY_TYPES);
   const [type, setType] = useState("Phone Call");
@@ -72,7 +80,10 @@ export function ActivityFeed({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          companyId,
+          ...(companyId ? { companyId } : {}),
+          ...(projectId ? { projectId } : {}),
+          ...(accreditationId ? { accreditationId } : {}),
+          ...(leadId ? { leadId } : {}),
           type,
           contactPerson: contactPerson.trim() || undefined,
           description: description.trim() || undefined,
@@ -156,7 +167,7 @@ export function ActivityFeed({
 
       {/* Chronological Feed */}
       {activities.length === 0 ? (
-        <EmptyState message="No activities logged for this company yet." />
+        <EmptyState message={emptyMessage} />
       ) : (
         <div className="rounded-md border border-line bg-white px-4">
           {activities.map((a, idx) => (

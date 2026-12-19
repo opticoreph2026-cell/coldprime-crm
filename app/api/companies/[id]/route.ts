@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { CompanyType, AccreditationStatus, Prisma } from "@/lib/prisma/client/client";
+import { CompanyType, Prisma } from "@/lib/prisma/client/client";
 import { getBranchFilter } from "@/lib/branch";
 import { isValidStatus } from "@/lib/status";
-import { isCompanyType, isAccreditationStatus } from "@/lib/enums";
+import { isCompanyType } from "@/lib/enums";
 import { parseOr400, readJson } from "@/lib/validations";
 import { companyUpdateSchema } from "@/lib/validations/company";
 import { conflictResponse } from "@/lib/concurrency";
@@ -38,12 +38,14 @@ export async function GET(
         },
         parentCompany: { select: { id: true, name: true } },
         childCompanies: { where: { deletedAt: null }, select: { id: true, name: true } },
+        accreditations: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
         documents: { orderBy: { createdAt: "desc" } },
         _count: {
           select: {
             activities: true,
             opportunities: { where: { deletedAt: null } },
             leads: { where: { deletedAt: null } },
+            accreditations: { where: { deletedAt: null } },
           },
         },
       },
@@ -75,8 +77,8 @@ export async function PUT(
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
     const {
-      name, registeredName, tin, parentCompanyId, industry, type, accreditationStatus,
-      accreditationSubmittedAt, accreditationDecisionAt, barangay, city, province,
+      name, registeredName, tin, parentCompanyId, industry, type,
+      barangay, city, province,
       address, website, email, mobile1, mobile2, mobile3, landline1, landline2, landline3,
       status, notes, source, version,
     } = body;
@@ -87,9 +89,6 @@ export async function PUT(
     if (type !== undefined && !isCompanyType(type)) {
       return NextResponse.json({ error: `Invalid company type: ${type}` }, { status: 400 });
     }
-    if (accreditationStatus !== undefined && !isAccreditationStatus(accreditationStatus)) {
-      return NextResponse.json({ error: `Invalid accreditation status: ${accreditationStatus}` }, { status: 400 });
-    }
     if (parentCompanyId) {
       if (parentCompanyId === id) {
         return NextResponse.json({ error: "A company cannot be its own parent" }, { status: 400 });
@@ -99,22 +98,6 @@ export async function PUT(
         select: { id: true },
       });
       if (!parent) return NextResponse.json({ error: "Parent company not found in your branch" }, { status: 400 });
-    }
-
-    let submittedAt = existing.accreditationSubmittedAt;
-    let decisionAt = existing.accreditationDecisionAt;
-    if (accreditationStatus !== undefined && accreditationStatus !== existing.accreditationStatus) {
-      const now = new Date();
-      if ((accreditationStatus === "DOCUMENTS_SUBMITTED" || accreditationStatus === "UNDER_REVIEW") && !submittedAt) {
-        submittedAt = now;
-      }
-      if (accreditationStatus === "ACCREDITED" || accreditationStatus === "REJECTED") {
-        decisionAt = now;
-      }
-      if (accreditationStatus === "NOT_STARTED") {
-        submittedAt = null;
-        decisionAt = null;
-      }
     }
 
     if (status !== undefined && status && !(await isValidStatus(existing.branchId, "company", status))) {
@@ -130,11 +113,6 @@ export async function PUT(
       ...(tin !== undefined && { tin: tin?.trim() || null }),
       ...(parentCompanyId !== undefined && { parentCompanyId: parentCompanyId || null }),
       ...(type !== undefined && { type: type as CompanyType }),
-      ...(accreditationStatus !== undefined && { accreditationStatus: accreditationStatus as AccreditationStatus }),
-      ...(accreditationStatus !== undefined && {
-        accreditationSubmittedAt: accreditationSubmittedAt !== undefined ? (accreditationSubmittedAt ? new Date(accreditationSubmittedAt) : null) : submittedAt,
-        accreditationDecisionAt: accreditationDecisionAt !== undefined ? (accreditationDecisionAt ? new Date(accreditationDecisionAt) : null) : decisionAt,
-      }),
       ...(industry !== undefined && { industry }),
       ...(barangay !== undefined && { barangay: barangay?.trim() || null }),
       ...(city !== undefined && { city: city?.trim() || null }),
@@ -168,9 +146,6 @@ export async function PUT(
 
     const label = company.name;
     await logAudit({ userId: session.id, branchId: existing.branchId, action: "UPDATE", entity: "company", entityId: id, details: { companyId: id, companyName: company.name, label, version: company.version } });
-    if (accreditationStatus !== undefined && accreditationStatus !== existing.accreditationStatus) {
-      await logAudit({ userId: session.id, branchId: existing.branchId, action: "STATUS_CHANGE", entity: "company", entityId: id, details: { from: existing.accreditationStatus, to: accreditationStatus, companyId: id, companyName: existing.name, label: "Accreditation status" } });
-    }
 
     return NextResponse.json(company);
   } catch (error) {
@@ -200,6 +175,7 @@ export async function DELETE(
       prisma.opportunity.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
       prisma.lead.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
       prisma.project.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
+      prisma.accreditation.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
     ]);
 
     await logAudit({ userId: session.id, branchId: existing.branchId, action: "SOFT_DELETE", entity: "company", entityId: id, details: { companyId: id, companyName: existing.name, label: existing.name } });

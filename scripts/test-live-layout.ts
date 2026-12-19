@@ -35,7 +35,7 @@ async function main() {
     ["/dashboard", ['class="page']],
     ["/admin/statuses", ['class="page']],
     ["/vendors", ['class="page', "page-scroll"]],
-    ["/emails", ['class="page']],
+    ["/accreditations", ['class="page']],
   ];
   for (const [path, needles] of pages) {
     const html = await (await fetch(`${BASE}${path}`, { headers: { cookie } })).text();

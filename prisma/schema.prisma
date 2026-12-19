@@ -39,7 +39,6 @@ enum AccreditationStatus {
 }
 
 enum LeadType {
-  ACCREDITATION
   PROJECT_BID
   DESIGN_PARTNERSHIP
 }
@@ -65,11 +64,10 @@ model Branch {
   statusDefinitions       StatusDefinition[]
   importBatches           ImportBatch[]
   auditLogs               AuditLog[]
-  emailTemplates          EmailTemplate[]
-  emailLogs               EmailLog[]
   vendors                 Vendor[]
   products                Product[]
   documents               Document[]
+  accreditations          Accreditation[]
   weeklyReportNotes       WeeklyReportNote[]
   documentSequences       DocumentSequence[]
   savedViews              SavedView[]
@@ -87,13 +85,11 @@ model User {
   branch         Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
   activeBranchId String?  @map("active_branch_id")
   phone          String?
-  signatureEmail String?  @map("signature_email")
   isActive       Boolean  @default(true) @map("is_active")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   auditLogs            AuditLog[]
-  emailLogs            EmailLog[]
   activities           Activity[]         @relation("ActivityPerformedBy")
   assignedActivities   Activity[]         @relation("ActivityAssignee")
   ownedOpportunities   Opportunity[]      @relation("OpportunityOwner")
@@ -151,9 +147,6 @@ model Company {
   name                     String
   type                     CompanyType         @default(OTHER)
   industry                 String              @default("Other")
-  accreditationStatus      AccreditationStatus @default(NOT_STARTED) @map("accreditation_status")
-  accreditationSubmittedAt DateTime?           @map("accreditation_submitted_at")
-  accreditationDecisionAt  DateTime?           @map("accreditation_decision_at")
   registeredName           String?             @map("registered_name")
   tin                      String?
   parentCompanyId          String?             @map("parent_company_id")
@@ -172,9 +165,6 @@ model Company {
   landline2                String?
   landline3                String?
   status                   String              @default("Active")
-  outreachStatus           String?             @map("outreach_status")
-  lastEmailedAt            DateTime?           @map("last_emailed_at")
-  lastRepliedAt            DateTime?           @map("last_replied_at")
   notes                    String?
   source                   String?
   version                  Int                 @default(1)
@@ -189,16 +179,40 @@ model Company {
   accountRelationshipsFrom AccountRelationship[] @relation("AccountRelationshipFrom")
   accountRelationshipsTo   AccountRelationship[] @relation("AccountRelationshipTo")
   documents                Document[]
+  accreditations           Accreditation[]
 
   @@index([branchId])
   @@index([branchId, deletedAt])
   @@index([branchId, type])
   @@index([branchId, name])
   @@index([branchId, status])
-  @@index([branchId, outreachStatus])
   @@index([branchId, tin])
   @@index([parentCompanyId])
   @@map("companies")
+}
+
+model Accreditation {
+  id         String              @id @default(cuid())
+  branchId   String              @map("branch_id")
+  branch     Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  companyId  String              @map("company_id")
+  company    Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  status     AccreditationStatus @default(NOT_STARTED)
+  submittedAt DateTime?          @map("submitted_at")
+  decisionAt DateTime?           @map("decision_at")
+  notes      String?
+  version    Int                 @default(1)
+  deletedAt  DateTime?           @map("deleted_at")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  updatedAt  DateTime            @updatedAt @map("updated_at")
+  activities Activity[]
+  documents  Document[]
+
+  @@index([branchId])
+  @@index([branchId, deletedAt])
+  @@index([branchId, status])
+  @@index([companyId])
+  @@map("accreditations")
 }
 
 model Contact {
@@ -214,8 +228,6 @@ model Contact {
   mobile            String?
   landline          String?
   contactPreference String?
-  emailOptOut       Boolean    @default(false) @map("email_opt_out")
-  emailOptOutAt     DateTime?  @map("email_opt_out_at")
   status            String     @default("Active")
   notes             String?
   version           Int        @default(1)
@@ -458,6 +470,8 @@ model Activity {
   opportunity     Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
   leadId          String?   @map("lead_id")
   lead            Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  accreditationId String?   @map("accreditation_id")
+  accreditation   Accreditation? @relation(fields: [accreditationId], references: [id], onDelete: SetNull)
   type            String
   category        String    @default("call")
   status          String    @default("Completed")
@@ -492,6 +506,7 @@ model Activity {
   @@index([contactId])
   @@index([opportunityId])
   @@index([leadId])
+  @@index([accreditationId])
   @@index([assigneeId])
   @@index([dueDate])
   @@index([nextFollowUp])
@@ -572,54 +587,6 @@ model WeeklyReportNote {
   @@unique([userId, weekStart])
   @@index([branchId, weekStart])
   @@map("weekly_report_notes")
-}
-
-enum EmailStatus {
-  SENT
-  FAILED
-  PENDING
-}
-
-model EmailTemplate {
-  id        String     @id @default(cuid())
-  branchId  String     @map("branch_id")
-  branch    Branch     @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  name      String
-  subject   String
-  body      String
-  category  String?
-  isActive  Boolean    @default(true) @map("is_active")
-  createdAt DateTime   @default(now()) @map("created_at")
-  updatedAt DateTime   @updatedAt @map("updated_at")
-  emailLogs EmailLog[]
-
-  @@unique([branchId, name])
-  @@index([branchId])
-  @@map("email_templates")
-}
-
-model EmailLog {
-  id         String         @id @default(cuid())
-  branchId   String         @map("branch_id")
-  branch     Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  templateId String?        @map("template_id")
-  template   EmailTemplate? @relation(fields: [templateId], references: [id])
-  fromUserId String         @map("from_user_id")
-  fromUser   User           @relation(fields: [fromUserId], references: [id])
-  toEmail    String         @map("to_email")
-  toName     String?        @map("to_name")
-  subject    String
-  status     EmailStatus    @default(PENDING)
-  sentAt     DateTime       @default(now()) @map("sent_at")
-  deletedAt  DateTime?      @map("deleted_at")
-  errorCode  String?        @map("error_code")
-  metadata   Json?
-  createdAt  DateTime       @default(now()) @map("created_at")
-
-  @@index([branchId])
-  @@index([fromUserId])
-  @@index([status])
-  @@map("email_logs")
 }
 
 model Vendor {
@@ -725,6 +692,8 @@ model Document {
   opportunity   Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
   projectId String?  @map("project_id")
   project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  accreditationId String? @map("accreditation_id")
+  accreditation   Accreditation? @relation(fields: [accreditationId], references: [id], onDelete: SetNull)
   vendorId  String?  @map("vendor_id")
   vendor    Vendor?  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category  String
@@ -736,6 +705,7 @@ model Document {
   @@index([companyId])
   @@index([opportunityId])
   @@index([projectId])
+  @@index([accreditationId])
   @@index([vendorId])
   @@map("documents")
 }

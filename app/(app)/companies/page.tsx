@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
-import { Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { COMPANY_TYPES, COMPANY_TYPE_LABELS } from "@/lib/enums";
 import type { Company } from "@/lib/types";
@@ -16,7 +16,6 @@ import {
   ErrorBanner,
   FormField,
   Modal,
-  NoticeBanner,
   PageHeader,
   Pagination,
   SearchInput,
@@ -31,25 +30,9 @@ const emptyForm = {
 
 const TYPE_LABELS = COMPANY_TYPE_LABELS;
 
-const ACCREDITATION_LABELS: Record<string, string> = {
-  DOCUMENTS_SUBMITTED: "Docs Submitted",
-  UNDER_REVIEW: "Under Review",
-  ACCREDITED: "Accredited",
-  REJECTED: "Rejected",
-};
-
-const ACCREDITATION_BADGE: Record<string, string> = {
-  DOCUMENTS_SUBMITTED: "blue",
-  UNDER_REVIEW: "yellow",
-  ACCREDITED: "green",
-  REJECTED: "red",
-};
-
 const COMPANY_BUILT_IN_VIEWS: SavedListView[] = [
   { id: "all", name: "All Companies", filters: {} },
-  { id: "accredited", name: "Accredited", filters: { accrFilter: "ACCREDITED" } },
-  { id: "replied", name: "Outreach Replied", filters: { outreachFilter: "REPLIED" } },
-  { id: "not_emailed", name: "Not Emailed", filters: { outreachFilter: "NONE" } },
+  { id: "active", name: "Active", filters: { statusFilter: "Active" } },
 ];
 
 function phoneLabel(c: Company): string {
@@ -91,8 +74,6 @@ export default function CompaniesPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
-  const [accrFilter, setAccrFilter] = useState("");
-  const [outreachFilter, setOutreachFilter] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
@@ -106,8 +87,6 @@ export default function CompaniesPage() {
 
   const [mobiles, setMobiles] = useState([""]);
   const [landlines, setLandlines] = useState([""]);
-  const [checkingReplies, setCheckingReplies] = useState(false);
-  const [replyMsg, setReplyMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [statuses, setStatuses] = useState<string[]>(fallbackStatuses);
   const [industryList, setIndustryList] = useState<string[]>(industries);
 
@@ -118,8 +97,6 @@ export default function CompaniesPage() {
       setEditingId(null);
       setForm(emptyForm);
     }
-    const accr = params.get("accreditation");
-    if (accr) setAccrFilter(accr);
   }, []);
 
   useEffect(() => {
@@ -160,8 +137,6 @@ export default function CompaniesPage() {
       if (debouncedSearch) params.set("search", debouncedSearch);
       if (statusFilter) params.set("status", statusFilter);
       if (typeFilter) params.set("type", typeFilter);
-      if (accrFilter) params.set("accreditation", accrFilter);
-      if (outreachFilter) params.set("outreach", outreachFilter);
       const res = await fetch(`/api/companies?${params}`);
       const data = await res.json();
       if (!res.ok || data.error) {
@@ -177,7 +152,7 @@ export default function CompaniesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch, statusFilter, outreachFilter, typeFilter, accrFilter]);
+  }, [page, debouncedSearch, statusFilter, typeFilter]);
 
   useEffect(() => {
     fetchCompanies();
@@ -264,29 +239,7 @@ export default function CompaniesPage() {
     }
   };
 
-  const handleCheckReplies = async () => {
-    setCheckingReplies(true);
-    setReplyMsg(null);
-    try {
-      const res = await fetch("/api/emails/check-replies", { method: "POST" });
-      const data = await res.json();
-      if (res.ok) {
-        setReplyMsg({
-          ok: true,
-          text: `Checked ${data.checked} inbox messages — ${data.repliesFound} replies matched${data.companies?.length ? `: ${data.companies.join(", ")}` : ""}.`,
-        });
-        fetchCompanies();
-      } else {
-        setReplyMsg({ ok: false, text: data.error || "Reply check failed" });
-      }
-    } catch {
-      setReplyMsg({ ok: false, text: "Reply check failed" });
-    } finally {
-      setCheckingReplies(false);
-    }
-  };
-
-  const hasFilters = Boolean(search || debouncedSearch || statusFilter || typeFilter || accrFilter || outreachFilter);
+  const hasFilters = Boolean(search || debouncedSearch || statusFilter || typeFilter);
 
   const companyBulkActions = useMemo(
     () => [
@@ -295,7 +248,7 @@ export default function CompaniesPage() {
         label: "Export Selected CSV",
         variant: "secondary" as const,
         onClick: (selected: Company[]) => {
-          const headers = ["Name", "Type", "Industry", "Email", "Mobile", "Landline", "Status", "Accreditation", "Outreach", "Contacts", "Projects"];
+          const headers = ["Name", "Type", "Industry", "Email", "Mobile", "Landline", "Status", "Contacts", "Projects"];
           exportRowsToCsv(
             "companies-selected",
             headers,
@@ -307,8 +260,6 @@ export default function CompaniesPage() {
               phoneLabel(c),
               landlineLabel(c),
               c.status,
-              c.accreditationStatus || "NOT_STARTED",
-              c.outreachStatus || "NONE",
               c.contacts.length,
               c.projects.length,
             ])
@@ -326,28 +277,21 @@ export default function CompaniesPage() {
         title="Companies"
         subtitle={`${total} potential clients total`}
         actions={
-          <>
-            <Button variant="secondary" onClick={handleCheckReplies} busy={checkingReplies}>
-              <RefreshCw size={14} /> Check replies
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setShowForm(true);
-                setEditingId(null);
-                setFormError("");
-                setForm(emptyForm);
-                setMobiles([""]);
-                setLandlines([""]);
-              }}
-            >
-              <Plus size={14} /> Add Company
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setShowForm(true);
+              setEditingId(null);
+              setFormError("");
+              setForm(emptyForm);
+              setMobiles([""]);
+              setLandlines([""]);
+            }}
+          >
+            <Plus size={14} /> Add Company
+          </Button>
         }
       />
-
-      {replyMsg && (replyMsg.ok ? <NoticeBanner message={replyMsg.text} /> : <ErrorBanner message={replyMsg.text} />)}
 
       {apiError && (
         <ErrorBanner message={`${apiError} — Ensure an active branch is selected in the top bar.`}>
@@ -449,20 +393,9 @@ export default function CompaniesPage() {
           <option value="">All Types</option>
           {COMPANY_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABELS[t] || t}</option>)}
         </select>
-        <select value={accrFilter} onChange={(e) => { setAccrFilter(e.target.value); setPage(1); }} title="Accreditation status">
-          <option value="">All Accreditation</option>
-          <option value="NOT_STARTED">Not started</option>
-          {Object.keys(ACCREDITATION_LABELS).map((k) => <option key={k} value={k}>{ACCREDITATION_LABELS[k]}</option>)}
-        </select>
         <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
           <option value="">All Statuses</option>
           {statuses.map((s) => <option key={s}>{s}</option>)}
-        </select>
-        <select value={outreachFilter} onChange={(e) => { setOutreachFilter(e.target.value); setPage(1); }}>
-          <option value="">All Outreach</option>
-          <option value="NONE">Not emailed</option>
-          <option value="EMAILED">Emailed</option>
-          <option value="REPLIED">Replied</option>
         </select>
         {hasFilters && (
           <Button
@@ -471,9 +404,7 @@ export default function CompaniesPage() {
             onClick={() => {
               setSearch("");
               setTypeFilter("");
-              setAccrFilter("");
               setStatusFilter("");
-              setOutreachFilter("");
               setPage(1);
             }}
           >
@@ -503,17 +434,13 @@ export default function CompaniesPage() {
             activeFilters={{
               search,
               typeFilter,
-              accrFilter,
               statusFilter,
-              outreachFilter,
             }}
             onApplyView={(view) => {
               const f = view.filters || {};
               setSearch(f.search || "");
               setTypeFilter(f.typeFilter || "");
-              setAccrFilter(f.accrFilter || "");
               setStatusFilter(f.statusFilter || "");
-              setOutreachFilter(f.outreachFilter || "");
               setPage(1);
             }}
             bulkActions={companyBulkActions}
@@ -575,43 +502,6 @@ export default function CompaniesPage() {
                     {c.status}
                   </Badge>
                 ),
-              },
-              {
-                key: "accreditation",
-                label: "Accreditation",
-                sortable: true,
-                sortValue: (c) => c.accreditationStatus || "NOT_STARTED",
-                render: (c) =>
-                  c.accreditationStatus && c.accreditationStatus !== "NOT_STARTED" ? (
-                    <Badge color={ACCREDITATION_BADGE[c.accreditationStatus] || "gray"}>
-                      {ACCREDITATION_LABELS[c.accreditationStatus] || c.accreditationStatus}
-                    </Badge>
-                  ) : (
-                    <span className="text-ink-muted">—</span>
-                  ),
-              },
-              {
-                key: "outreach",
-                label: "Outreach",
-                sortable: true,
-                sortValue: (c) => c.outreachStatus || "",
-                render: (c) =>
-                  c.outreachStatus ? (
-                    <Badge
-                      color={c.outreachStatus === "REPLIED" ? "green" : "blue"}
-                      title={
-                        c.outreachStatus === "REPLIED" && c.lastRepliedAt
-                          ? `Replied: ${new Date(c.lastRepliedAt).toLocaleString()}`
-                          : c.lastEmailedAt
-                            ? `Emailed: ${new Date(c.lastEmailedAt).toLocaleString()}`
-                            : ""
-                      }
-                    >
-                      {c.outreachStatus}
-                    </Badge>
-                  ) : (
-                    <span className="text-ink-muted">—</span>
-                  ),
               },
               {
                 key: "contacts",

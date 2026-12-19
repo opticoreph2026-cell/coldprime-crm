@@ -32,7 +32,6 @@ const OPPORTUNITY_BUILT_IN_VIEWS: SavedListView[] = [
   { id: "all", name: "All Opportunities", filters: {}, viewMode: "table" },
   { id: "board", name: "Pipeline Board", filters: {}, viewMode: "kanban" },
   { id: "project_bids", name: "Project Bids", filters: { typeFilter: "PROJECT_BID" } },
-  { id: "accreditation", name: "Accreditation", filters: { typeFilter: "ACCREDITATION" } },
 ];
 
 const PRIORITIES = ["Low", "Medium", "High"];
@@ -82,6 +81,7 @@ export default function OpportunitiesPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [semanticFilter, setSemanticFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
+  const [companyFilter, setCompanyFilter] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
@@ -104,10 +104,12 @@ export default function OpportunitiesPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const companyId = params.get("companyId") || "";
+    if (companyId) setCompanyFilter(companyId);
     if (params.get("new") === "1") {
       setShowForm(true);
       setEditingId(null);
-      setForm(emptyForm);
+      setForm({ ...emptyForm, companyId });
     }
   }, []);
 
@@ -148,6 +150,7 @@ export default function OpportunitiesPage() {
       if (statusFilter) params.set("status", statusFilter);
       if (semanticFilter) params.set("semantic", semanticFilter);
       if (typeFilter) params.set("type", typeFilter);
+      if (companyFilter) params.set("companyId", companyFilter);
       const res = await fetch(`/api/opportunities?${params}`);
       const data = await res.json();
       if (!res.ok) {
@@ -162,7 +165,7 @@ export default function OpportunitiesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch, statusFilter, semanticFilter, typeFilter]);
+  }, [page, debouncedSearch, statusFilter, semanticFilter, typeFilter, companyFilter]);
 
   useEffect(() => {
     fetchOpportunities();
@@ -298,7 +301,9 @@ export default function OpportunitiesPage() {
     }
   };
 
-  const hasFilters = Boolean(search || debouncedSearch || statusFilter || semanticFilter || typeFilter);
+  const hasFilters = Boolean(
+    search || debouncedSearch || statusFilter || semanticFilter || typeFilter || companyFilter
+  );
 
   const bulkActions = useMemo(
     () => [
@@ -587,6 +592,20 @@ export default function OpportunitiesPage() {
             <option key={s}>{s}</option>
           ))}
         </select>
+        <select
+          value={companyFilter}
+          onChange={(e) => {
+            setCompanyFilter(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">All Companies</option>
+          {companies.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="page-scroll">
@@ -604,7 +623,7 @@ export default function OpportunitiesPage() {
             </Button>
           }
           builtInViews={OPPORTUNITY_BUILT_IN_VIEWS}
-          activeFilters={{ search, typeFilter, statusFilter, semanticFilter }}
+          activeFilters={{ search, typeFilter, statusFilter, semanticFilter, companyFilter }}
           onApplyView={(view) => {
             const f = view.filters || {};
             setSearch(f.search || "");

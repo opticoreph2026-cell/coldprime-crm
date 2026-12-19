@@ -85,7 +85,6 @@ function SetupChecklist({ stats }: { stats: DashboardStats }) {
     { label: "Add contacts to your companies", href: "/contacts", done: stats.totalContacts > 0 },
     { label: "Create an opportunity to start your pipeline", href: "/opportunities", done: stats.totalLeads > 0 },
     { label: "Log an activity or follow-up", href: "/activities", done: stats.totalActivities > 0 },
-    { label: "Create an email template", href: "/email-templates", done: stats.totalEmailTemplates > 0 },
     { label: "Add an HVAC/IAQ vendor", href: "/vendors", done: stats.totalVendors > 0 },
   ];
   const doneCount = steps.filter((s) => s.done).length;
@@ -265,7 +264,7 @@ export default function DashboardPage() {
       label: "Accreditations Pending",
       value: stats.accreditationsPending.toLocaleString(),
       sub: "docs submitted / under review",
-      href: "/companies?accreditation=UNDER_REVIEW",
+      href: "/accreditations?status=UNDER_REVIEW",
       icon: FileCheck2,
     },
     {

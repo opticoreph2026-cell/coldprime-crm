@@ -9,8 +9,7 @@ async function main() {
   const { prisma } = await import("../lib/prisma");
 
   await prisma.$executeRawUnsafe(`ALTER TABLE users ADD COLUMN IF NOT EXISTS phone varchar`);
-  await prisma.$executeRawUnsafe(`ALTER TABLE users ADD COLUMN IF NOT EXISTS signature_email varchar`);
-  console.log("users.phone + users.signature_email ensured");
+  console.log("users.phone ensured");
 
   await prisma.$disconnect();
   console.log("DONE");

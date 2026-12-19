@@ -36,9 +36,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Vercel cron calls the reply-check endpoint with a Bearer secret, no session cookie
+  // Vercel cron calls the outbox endpoint with a Bearer secret, no session cookie
   const authHeader = request.headers.get("authorization") || "";
-  if (pathname === "/api/emails/check-replies" && isValidCronAuth(authHeader, process.env.CRON_SECRET)) {
+  if (pathname === "/api/cron/outbox" && isValidCronAuth(authHeader, process.env.CRON_SECRET)) {
     return NextResponse.next();
   }
 

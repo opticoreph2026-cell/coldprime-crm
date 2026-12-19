@@ -5,11 +5,9 @@ import Link from "next/link";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Contact, CompanyOption } from "@/lib/types";
-import { useCapabilities } from "@/components/shell/capabilities-context";
 import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
 import { ListView } from "@/components/crm/list-view";
 import {
-  Badge,
   Button,
   ConfirmDialog,
   ErrorBanner,
@@ -36,13 +34,12 @@ const emptyForm = {
 };
 
 export default function ContactsPage() {
-  const caps = useCapabilities();
-  const canManageEmails = caps.has("emails.manage");
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [companyFilter, setCompanyFilter] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
@@ -56,10 +53,12 @@ export default function ContactsPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const companyId = params.get("companyId") || "";
+    if (companyId) setCompanyFilter(companyId);
     if (params.get("new") === "1") {
       setShowForm(true);
       setEditingId(null);
-      setForm(emptyForm);
+      setForm({ ...emptyForm, companyId });
     }
   }, []);
 
@@ -73,6 +72,7 @@ export default function ContactsPage() {
       setError("");
       const params = new URLSearchParams({ page: String(page), limit: "50" });
       if (debouncedSearch) params.set("search", debouncedSearch);
+      if (companyFilter) params.set("companyId", companyFilter);
       const res = await fetch(`/api/contacts?${params}`);
       const data = await res.json();
       if (!res.ok) {
@@ -87,7 +87,7 @@ export default function ContactsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch]);
+  }, [page, debouncedSearch, companyFilter]);
 
   useEffect(() => {
     fetchContacts();
@@ -164,27 +164,6 @@ export default function ContactsPage() {
     }
   };
 
-  const handleOptOut = async (c: Contact) => {
-    if (!c.email) return;
-    setError("");
-    try {
-      const res = await fetch("/api/emails/opt-out", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: c.email, undo: c.emailOptOut || undefined }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "Failed to update opt-out");
-        return;
-      }
-      toast.success(c.emailOptOut ? "Opt-out removed" : "Marked as opted out");
-      fetchContacts();
-    } catch {
-      toast.error("Failed to update opt-out");
-    }
-  };
-
   const contactBulkActions = useMemo(
     () => [
       {
@@ -194,13 +173,12 @@ export default function ContactsPage() {
         onClick: (selected: Contact[]) => {
           exportRowsToCsv(
             "contacts-selected",
-            ["Name", "Company", "Position", "Email", "Opted Out", "Mobile", "Landline"],
+            ["Name", "Company", "Position", "Email", "Mobile", "Landline"],
             selected.map((c) => [
               `${c.firstName} ${c.lastName || ""}`.trim(),
               c.company.name,
               c.position || "",
               c.email || "",
-              c.emailOptOut ? "Yes" : "No",
               c.mobile || "",
               c.landline || "",
             ])
@@ -224,7 +202,7 @@ export default function ContactsPage() {
               setShowForm(true);
               setEditingId(null);
               setFormError("");
-              setForm(emptyForm);
+              setForm({ ...emptyForm, companyId: companyFilter });
             }}
           >
             <Plus size={14} /> Add Contact
@@ -283,6 +261,20 @@ export default function ContactsPage() {
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <SearchInput placeholder="Search contacts..." width={360} value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+        <select
+          value={companyFilter}
+          onChange={(e) => {
+            setCompanyFilter(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">All Companies</option>
+          {companies.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="page-scroll">
@@ -291,7 +283,7 @@ export default function ContactsPage() {
           rows={contacts}
           getRowId={(c) => c.id}
           loading={loading}
-          hasActiveFilters={Boolean(search || debouncedSearch || error)}
+          hasActiveFilters={Boolean(search || debouncedSearch || companyFilter || error)}
           emptyMessage="No contacts yet — add your first contact."
           emptyFilteredMessage="No contacts found"
           emptyAction={
@@ -300,7 +292,7 @@ export default function ContactsPage() {
             </Button>
           }
           builtInViews={CONTACT_BUILT_IN_VIEWS}
-          activeFilters={{ search }}
+          activeFilters={{ search, companyFilter }}
           onApplyView={(view) => {
             setSearch(view.filters?.search || "");
             setPage(1);
@@ -344,19 +336,7 @@ export default function ContactsPage() {
               label: "Email",
               sortable: true,
               sortValue: (c) => c.email || "",
-              render: (c) => (
-                <span className="inline-flex items-center gap-1.5">
-                  <span>{c.email || "—"}</span>
-                  {c.emailOptOut && (
-                    <Badge
-                      color="red"
-                      title={`Opted out ${c.emailOptOutAt ? new Date(c.emailOptOutAt).toLocaleString() : ""}`}
-                    >
-                      OPTED OUT
-                    </Badge>
-                  )}
-                </span>
-              ),
+              render: (c) => c.email || "—",
             },
             {
               key: "mobile",
@@ -380,17 +360,6 @@ export default function ContactsPage() {
                   <Button variant="ghost" size="sm" onClick={() => handleEdit(c)}>
                     <Pencil size={12} /> Edit
                   </Button>
-                  {(!c.emailOptOut || canManageEmails) && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleOptOut(c)}
-                      disabled={!c.email}
-                      title={c.email ? (c.emailOptOut ? "Undo opt-out" : `Mark ${c.email} as opted out`) : "No email address"}
-                    >
-                      {c.emailOptOut ? "Undo opt-out" : "Opt out"}
-                    </Button>
-                  )}
                   <Button
                     variant="ghost"
                     size="sm"

@@ -1,91 +1,179 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { ArrowLeft, Mail, ExternalLink, Trash2 } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  BadgeCheck,
+  Building2,
+  ExternalLink,
+  FolderKanban,
+  Mail,
+  Pencil,
+  Plus,
+  Target,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { toast } from "sonner";
-import { DOCUMENT_CATEGORIES, COMPANY_TYPE_LABELS, ACCOUNT_RELATIONSHIP_ROLES } from "@/lib/enums";
-import type { AccountRelationship, Company, CompanyOption, Document, EmailLog } from "@/lib/types";
+import {
+  ACCOUNT_RELATIONSHIP_ROLES,
+  ACCREDITATION_STATUS_LABELS,
+  COMPANY_TYPES,
+  COMPANY_TYPE_LABELS,
+  LEAD_TYPE_LABELS,
+} from "@/lib/enums";
+import type {
+  AccountRelationship,
+  Accreditation,
+  Company,
+  CompanyOption,
+  OpportunityRef,
+} from "@/lib/types";
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
-import { RecordPath } from "@/components/crm/record-path";
 import { ActivityFeed } from "@/components/crm/activity-feed";
-import { EmailComposer } from "@/components/crm/email-composer";
+import { DocumentsPanel } from "@/components/crm/documents-panel";
 import {
   Badge,
   Button,
   ConfirmDialog,
-  EmptyState,
   ErrorBanner,
+  FormField,
   LoadingState,
+  Modal,
+  PageHeader,
   Table,
 } from "@/components/ui";
 
-type Tab = "overview" | "accreditation" | "contacts" | "leads" | "opportunities" | "relationships" | "projects" | "activities" | "documents" | "emails";
-
 const TYPE_LABELS = COMPANY_TYPE_LABELS;
-
-const ACCREDITATION_LABELS: Record<string, string> = {
-  NOT_STARTED: "Not Started",
-  DOCUMENTS_SUBMITTED: "Documents Submitted",
-  UNDER_REVIEW: "Under Review",
-  ACCREDITED: "Accredited",
-  REJECTED: "Rejected",
-};
-
-const ACCREDITATION_STEPS: string[] = [
-  "NOT_STARTED",
-  "DOCUMENTS_SUBMITTED",
-  "UNDER_REVIEW",
-  "ACCREDITED",
+const FALLBACK_STATUSES = ["Active", "Inactive", "Pending", "Prospect", "Archived"];
+const FALLBACK_INDUSTRIES = [
+  "General Contractor",
+  "Architectural",
+  "Construction",
+  "Business Process Outsourcing (BPO)",
+  "Security Systems",
+  "Hotel",
+  "Hospital",
+  "Restaurant",
+  "Retail",
+  "Government",
+  "Manufacturing",
+  "Real Estate",
+  "Education",
+  "IT / Technology",
+  "Healthcare",
+  "Other",
 ];
 
-const ACCREDITATION_ACTIONS: { to: string; label: string; variant?: "primary" | "secondary" | "danger"; confirm?: string }[] = [
-  { to: "DOCUMENTS_SUBMITTED", label: "Submit Documents", variant: "primary" },
-  { to: "UNDER_REVIEW", label: "Mark Under Review", variant: "secondary" },
-  { to: "ACCREDITED", label: "Accredit", variant: "primary", confirm: "Mark this company as ACCREDITED?" },
-  { to: "REJECTED", label: "Reject", variant: "danger", confirm: "Mark this company as REJECTED?" },
-  { to: "NOT_STARTED", label: "Reset", variant: "secondary", confirm: "Reset accreditation progress?" },
-];
+const fmtDate = (value?: string | null) =>
+  value
+    ? new Date(value).toLocaleDateString("en-PH", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })
+    : "—";
 
-const TABS: { key: Tab; label: string }[] = [
-  { key: "overview", label: "Overview" },
-  { key: "accreditation", label: "Accreditation" },
-  { key: "contacts", label: "Contacts" },
-  { key: "leads", label: "Leads" },
-  { key: "opportunities", label: "Opportunities" },
-  { key: "relationships", label: "Relationships" },
-  { key: "projects", label: "Projects" },
-  { key: "activities", label: "Activities" },
-  { key: "documents", label: "Documents" },
-  { key: "emails", label: "Emails" },
-];
+const fmtMoney = (value?: number | string | null) =>
+  value === null || value === undefined
+    ? "—"
+    : new Intl.NumberFormat("en-PH", {
+        style: "currency",
+        currency: "PHP",
+        maximumFractionDigits: 0,
+      }).format(Number(value));
+
+function accreditationColor(status: string): "green" | "red" | "yellow" | "blue" | "gray" {
+  if (status === "ACCREDITED") return "green";
+  if (status === "REJECTED") return "red";
+  if (status === "UNDER_REVIEW") return "yellow";
+  if (status === "DOCUMENTS_SUBMITTED") return "blue";
+  return "gray";
+}
+
+function emptyEditForm(company?: Company | null) {
+  return {
+    name: company?.name || "",
+    registeredName: company?.registeredName || "",
+    tin: company?.tin || "",
+    parentCompanyId: company?.parentCompanyId || "",
+    type: company?.type || "OTHER",
+    industry: company?.industry || "Other",
+    email: company?.email || "",
+    website: company?.website || "",
+    status: company?.status || "Active",
+    address: company?.address || "",
+    barangay: company?.barangay || "",
+    city: company?.city || "",
+    province: company?.province || "",
+    mobile1: company?.mobile1 || "",
+    mobile2: company?.mobile2 || "",
+    mobile3: company?.mobile3 || "",
+    landline1: company?.landline1 || "",
+    landline2: company?.landline2 || "",
+    landline3: company?.landline3 || "",
+    source: company?.source || "",
+    notes: company?.notes || "",
+  };
+}
+
+function opportunityLabel(type: string) {
+  return (
+    LEAD_TYPE_LABELS[type] ||
+    type
+      .replace(/_/g, " ")
+      .toLowerCase()
+      .replace(/\b\w/g, (char) => char.toUpperCase())
+  );
+}
 
 export default function CompanyDetailPage() {
-  const { id } = useParams();
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const [company, setCompany] = useState<Company | null>(null);
-  const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [docForm, setDocForm] = useState({ category: "Company Profile", fileName: "", fileUrl: "" });
   const [saving, setSaving] = useState(false);
-  const [accredConfirm, setAccredConfirm] = useState<{ status: string; message: string } | null>(null);
-  const [docDelete, setDocDelete] = useState<{ id: string; name: string } | null>(null);
-  const [docError, setDocError] = useState("");
-  const [emails, setEmails] = useState<EmailLog[]>([]);
-  const [emailsLoaded, setEmailsLoaded] = useState(false);
+
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
+  const [statuses, setStatuses] = useState<string[]>(FALLBACK_STATUSES);
+  const [industries, setIndustries] = useState<string[]>(FALLBACK_INDUSTRIES);
+  const [duplicates, setDuplicates] = useState<
+    { id: string; name: string; email: string | null; reasons: string[] }[]
+  >([]);
+  const [mergeTarget, setMergeTarget] = useState<{ id: string; name: string } | null>(null);
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [editVersion, setEditVersion] = useState<number | undefined>(undefined);
+  const [editForm, setEditForm] = useState(emptyEditForm());
+  const [editError, setEditError] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
   const [relForm, setRelForm] = useState({
     toCompanyId: "",
     role: ACCOUNT_RELATIONSHIP_ROLES[0] as string,
     notes: "",
   });
   const [relError, setRelError] = useState("");
-  const [emailOpen, setEmailOpen] = useState(false);
-  const [duplicates, setDuplicates] = useState<
-    { id: string; name: string; email: string | null; reasons: string[] }[]
-  >([]);
-  const [mergeTarget, setMergeTarget] = useState<{ id: string; name: string } | null>(null);
+  const [relSaving, setRelSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setError("");
+      const res = await fetch(`/api/companies/${id}`);
+      if (!res.ok) {
+        setError("Company not found");
+        return;
+      }
+      setCompany((await res.json()) as Company);
+    } catch {
+      setError("Failed to load company");
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
 
   const loadDuplicates = useCallback(async (companyId: string) => {
     try {
@@ -101,21 +189,6 @@ export default function CompanyDetailPage() {
     }
   }, []);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/companies/${id}`);
-      if (!res.ok) {
-        setError("Company not found");
-        return;
-      }
-      setCompany(await res.json());
-    } catch {
-      setError("Failed to load company");
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
   useEffect(() => {
     load();
   }, [load]);
@@ -123,6 +196,99 @@ export default function CompanyDetailPage() {
   useEffect(() => {
     if (company?.id) loadDuplicates(company.id);
   }, [company?.id, loadDuplicates]);
+
+  useEffect(() => {
+    fetch("/api/companies?limit=999")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.data)) {
+          setCompanies(data.data.map((c: CompanyOption) => ({ id: c.id, name: c.name })));
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/status-definitions")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!Array.isArray(data)) return;
+        const companyStatuses = data
+          .filter((row: { type?: string }) => row.type === "company")
+          .map((row: { name: string }) => row.name);
+        if (companyStatuses.length > 0) setStatuses(companyStatuses);
+      })
+      .catch(() => {});
+
+    fetch("/api/status-definitions?type=industry")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!Array.isArray(data)) return;
+        const names = data.map((row: { name: string }) => row.name);
+        if (names.length > 0) setIndustries(names);
+      })
+      .catch(() => {});
+  }, []);
+
+  const openEdit = () => {
+    if (!company) return;
+    setEditError("");
+    setEditForm(emptyEditForm(company));
+    setEditVersion(company.version);
+    setEditOpen(true);
+  };
+
+  const saveEdit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!company) return;
+    setSaving(true);
+    setEditError("");
+    try {
+      const res = await fetch(`/api/companies/${company.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...editForm,
+          parentCompanyId: editForm.parentCompanyId || null,
+          ...(editVersion !== undefined ? { version: editVersion } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 409 && data.code === "CONFLICT") {
+          setEditError(data.error || "This company was updated by another user. Reloading latest data.");
+          await load();
+          return;
+        }
+        const firstField = data.fields ? Object.values(data.fields)[0] : null;
+        setEditError(String(firstField || data.error || "Failed to save company"));
+        return;
+      }
+      toast.success("Company updated");
+      setEditOpen(false);
+      await load();
+    } catch {
+      setEditError("Network error while saving company");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteCompany = async () => {
+    if (!company) return;
+    setDeleteOpen(false);
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/companies/${company.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error || "Failed to delete company");
+        return;
+      }
+      toast.success("Company deleted");
+      router.push("/companies");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const mergeDuplicate = async () => {
     if (!company || !mergeTarget) return;
@@ -138,104 +304,21 @@ export default function CompanyDetailPage() {
       toast.error(data.error || "Failed to merge accounts");
       return;
     }
-    toast.success(`Merged "${target.name}" into ${company.name}`);
+    toast.success(`Merged "${target.name}" into "${company.name}"`);
     await load();
     await loadDuplicates(company.id);
   };
 
-  useEffect(() => {
-    if (activeTab !== "relationships" || companies.length > 0) return;
-    fetch("/api/companies?limit=999")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (Array.isArray(d?.data)) {
-          setCompanies(d.data.map((c: CompanyOption) => ({ id: c.id, name: c.name })));
-        }
-      })
-      .catch(() => {});
-  }, [activeTab, companies.length]);
-
-  useEffect(() => {
-    if (activeTab !== "emails" || emailsLoaded || !company) return;
-    const set = new Set<string>();
-    if (company.email) set.add(company.email.toLowerCase());
-    for (const c of company.contacts) if (c.email) set.add(c.email.toLowerCase());
-    if (set.size === 0) {
-      setEmailsLoaded(true);
-      return;
-    }
-    fetch(`/api/emails/logs?to=${[...set].map(encodeURIComponent).join(",")}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (Array.isArray(d?.data)) setEmails(d.data);
-      })
-      .catch(() => {})
-      .finally(() => setEmailsLoaded(true));
-  }, [activeTab, emailsLoaded, company]);
-
-  const setAccreditation = async (status: string) => {
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/companies/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          accreditationStatus: status,
-          ...(company?.version !== undefined ? { version: company.version } : {}),
-        }),
-      });
-      if (res.ok) {
-        setCompany(await res.json());
-        toast.success(`Accreditation updated to ${ACCREDITATION_LABELS[status] || status}`);
-      } else {
-        const d = await res.json().catch(() => ({}));
-        if (res.status === 409) {
-          toast.error(d.error || "Company was modified by another user. Reloading latest data.");
-          await load();
-        } else {
-          toast.error(d.error || "Failed to update accreditation");
-        }
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const addDocument = async () => {
-    if (!docForm.fileName.trim() || !docForm.fileUrl.trim()) {
-      setDocError("File name and URL are required.");
-      return;
-    }
-    setSaving(true);
-    try {
-      const res = await fetch("/api/documents", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...docForm, companyId: id }),
-      });
-      if (res.ok) {
-        setDocForm({ category: "Company Profile", fileName: "", fileUrl: "" });
-        setDocError("");
-        toast.success("Document added");
-        await load();
-      } else {
-        const d = await res.json();
-        setDocError(d.error || "Failed to add document");
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const addRelationship = async () => {
+    if (!company) return;
     if (!relForm.toCompanyId) {
       setRelError("Select a related account.");
       return;
     }
-    setSaving(true);
+    setRelSaving(true);
     setRelError("");
     try {
-      const res = await fetch(`/api/companies/${id}/relationships`, {
+      const res = await fetch(`/api/companies/${company.id}/relationships`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(relForm),
@@ -249,14 +332,16 @@ export default function CompanyDetailPage() {
       setRelForm({ toCompanyId: "", role: ACCOUNT_RELATIONSHIP_ROLES[0] as string, notes: "" });
       await load();
     } finally {
-      setSaving(false);
+      setRelSaving(false);
     }
   };
 
   const removeRelationship = async (relationshipId: string) => {
-    const res = await fetch(`/api/companies/${id}/relationships?relationshipId=${encodeURIComponent(relationshipId)}`, {
-      method: "DELETE",
-    });
+    if (!company) return;
+    const res = await fetch(
+      `/api/companies/${company.id}/relationships?relationshipId=${encodeURIComponent(relationshipId)}`,
+      { method: "DELETE" }
+    );
     if (res.ok) {
       toast.success("Relationship removed");
       await load();
@@ -266,17 +351,13 @@ export default function CompanyDetailPage() {
     }
   };
 
-  const deleteDocument = async () => {
-    if (!docDelete) return;
-    const res = await fetch(`/api/documents/${docDelete.id}`, { method: "DELETE" });
-    setDocDelete(null);
-    if (res.ok) {
-      toast.success("Document removed");
-      await load();
-    } else {
-      toast.error("Failed to remove document");
-    }
-  };
+  const relationships = useMemo(() => {
+    if (!company) return [];
+    return [
+      ...(company.accountRelationshipsFrom ?? []),
+      ...(company.accountRelationshipsTo ?? []),
+    ];
+  }, [company]);
 
   if (loading) {
     return (
@@ -285,10 +366,11 @@ export default function CompanyDetailPage() {
       </div>
     );
   }
-  if (error) {
+
+  if (error || !company) {
     return (
       <div className="page page-center">
-        <ErrorBanner message={error}>
+        <ErrorBanner message={error || "Company not found"}>
           <Link href="/companies" className="btn btn-secondary btn-sm">
             Back to Companies
           </Link>
@@ -296,326 +378,429 @@ export default function CompanyDetailPage() {
       </div>
     );
   }
-  if (!company) return null;
 
-  const isRejected = company.accreditationStatus === "REJECTED";
+  const accreditations: Accreditation[] = company.accreditations ?? [];
+  const contacts = company.contacts ?? [];
+  const opportunities: OpportunityRef[] = company.opportunities ?? [];
+  const projects = company.projects ?? [];
+  const documents = company.documents ?? [];
+  const mobiles = [company.mobile1, company.mobile2, company.mobile3].filter(Boolean);
+  const landlines = [company.landline1, company.landline2, company.landline3].filter(Boolean);
+  const addressParts = [
+    company.address,
+    company.barangay,
+    company.city,
+    company.province,
+  ].filter(Boolean);
+  const industryOptions = industries.includes(company.industry)
+    ? industries
+    : [company.industry, ...industries].filter(Boolean);
+  const statusOptions = statuses.includes(company.status)
+    ? statuses
+    : [company.status, ...statuses];
 
   return (
-    <div className="page page-center">
-      <div className="mb-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand text-white shadow-sm">
-              <span className="text-[14px] font-bold">{company.name.charAt(0).toUpperCase()}</span>
-            </div>
-            <div className="min-w-0">
-              <div className="mb-1 flex flex-wrap items-center gap-2">
-                <h1 className="m-0 text-xl font-bold text-ink">{company.name}</h1>
-                <Badge color="gray">{TYPE_LABELS[company.type] || company.type}</Badge>
-                {company.accreditationStatus !== "NOT_STARTED" && (
-                  <Badge
-                    color={
-                      company.accreditationStatus === "ACCREDITED"
-                        ? "green"
-                        : company.accreditationStatus === "REJECTED"
-                          ? "red"
-                          : "blue"
-                    }
-                  >
-                    {ACCREDITATION_LABELS[company.accreditationStatus]}
-                  </Badge>
-                )}
-              </div>
-              <p className="text-[13px] text-ink-muted">
-                {company.industry} · {company.status}
-                {company.outreachStatus ? ` · Outreach: ${company.outreachStatus}` : ""}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {company.email && (
-              <Button variant="primary" size="sm" onClick={() => setEmailOpen(true)}>
-                <Mail size={14} /> Compose Email
-              </Button>
-            )}
-            <Link href="/companies" className="btn btn-secondary btn-sm">
-              <ArrowLeft size={14} /> Companies
-            </Link>
-          </div>
-        </div>
-
-        <HighlightsPanel
-          items={[
-            { label: "Client type", value: TYPE_LABELS[company.type] || company.type },
-            { label: "Industry", value: company.industry },
-            {
-              label: "Status",
-              value: company.status,
-              valueClassName: company.status === "Active" ? "text-success" : "text-ink-muted",
-            },
-            { label: "Email", value: company.email || "—" },
-          ]}
-        />
+    <div className="page">
+      <div className="mb-2">
+        <Link
+          href="/companies"
+          className="inline-flex items-center gap-1 text-[12px] text-brand hover:underline"
+        >
+          <ArrowLeft size={13} /> Companies
+        </Link>
       </div>
 
-      {company.accreditationStatus !== "NOT_STARTED" && (
-        <RecordPath
-          title="Accreditation Path"
-          stages={ACCREDITATION_STEPS.map((stage) => ({
-            key: stage,
-            label: ACCREDITATION_LABELS[stage] || stage,
-          }))}
-          currentStageKey={company.accreditationStatus ?? "NOT_STARTED"}
-          terminalBadge={isRejected ? { label: "Rejected", color: "red" } : null}
-        />
+      <PageHeader
+        title={company.name}
+        subtitle={`${TYPE_LABELS[company.type] || company.type} · ${company.industry} · ${company.status}`}
+        actions={
+          <>
+            <Button variant="secondary" size="sm" onClick={openEdit}>
+              <Pencil size={13} /> Edit
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-danger"
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 size={13} /> Delete
+            </Button>
+          </>
+        }
+      />
+
+      <ErrorBanner message={error} />
+
+      <HighlightsPanel
+        items={[
+          { label: "Client type", value: TYPE_LABELS[company.type] || company.type },
+          { label: "Industry", value: company.industry },
+          {
+            label: "Status",
+            value: company.status,
+            valueClassName: company.status === "Active" ? "text-success" : "text-ink-muted",
+          },
+          { label: "Email", value: company.email || "—" },
+        ]}
+      />
+
+      {duplicates.length > 0 && (
+        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-4">
+          <h2 className="mb-2 text-[13px] font-semibold text-amber-900">
+            Possible duplicate accounts
+          </h2>
+          <ul className="space-y-2">
+            {duplicates.map((duplicate) => (
+              <li
+                key={duplicate.id}
+                className="flex flex-wrap items-center justify-between gap-2 text-[12px]"
+              >
+                <span className="text-amber-900">
+                  <Link href={`/companies/${duplicate.id}`} className="font-semibold underline">
+                    {duplicate.name}
+                  </Link>
+                  {duplicate.email ? ` · ${duplicate.email}` : ""} · matched on{" "}
+                  {duplicate.reasons.join(", ")}
+                </span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setMergeTarget({ id: duplicate.id, name: duplicate.name })}
+                >
+                  Merge into this account
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
-      {/* Tabs */}
-      <div className="mb-3 border-b border-line">
-        <div className="no-scrollbar -mb-px flex gap-1 overflow-x-auto">
-          {TABS.map((t) => {
-            const count =
-              t.key === "contacts"
-                ? company.contacts.length
-                : t.key === "leads"
-                  ? company.leads.length
-                  : t.key === "opportunities"
-                    ? (company.opportunities?.length ?? 0)
-                    : t.key === "relationships"
-                      ? (company.accountRelationshipsFrom?.length ?? 0) + (company.accountRelationshipsTo?.length ?? 0)
-                      : t.key === "projects"
-                        ? company.projects.length
-                        : t.key === "documents"
-                          ? (company.documents?.length ?? 0)
-                          : t.key === "activities"
-                            ? company.activities.length
-                            : 0;
-            const active = activeTab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveTab(t.key)}
-                className={`whitespace-nowrap border-b-2 px-3.5 py-2.5 text-[13px] transition-colors ${
-                  active
-                    ? "border-brand font-semibold text-brand"
-                    : "border-transparent text-ink-muted hover:border-line hover:text-ink"
-                }`}
-              >
-                {t.label}
-                {count > 0 && (
-                  <span className="ml-1.5 rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
-                    {count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="page-scroll">
-        {activeTab === "overview" && (
-          <div className="rounded-md border border-line bg-white p-5">
-            <div className="grid grid-cols-1 gap-y-2.5 text-[13px] sm:grid-cols-[170px_1fr]">
-              <span className="text-ink-muted">Client type</span>
-              <span className="font-medium text-ink">{TYPE_LABELS[company.type] || company.type}</span>
-              <span className="text-ink-muted">Industry</span>
-              <span className="font-medium text-ink">{company.industry}</span>
-              <span className="text-ink-muted">Email</span>
-              <span className="truncate font-medium text-ink">{company.email || "—"}</span>
-              <span className="text-ink-muted">Mobile</span>
-              <span className="font-medium text-ink">
-                {[company.mobile1, company.mobile2, company.mobile3].filter(Boolean).join(", ") || "—"}
-              </span>
-              <span className="text-ink-muted">Landline</span>
-              <span className="font-medium text-ink">
-                {[company.landline1, company.landline2, company.landline3].filter(Boolean).join(", ") || "—"}
-              </span>
-              <span className="text-ink-muted">Address</span>
-              <span className="font-medium text-ink">{company.address || "—"}</span>
-              <span className="text-ink-muted">Website</span>
-              <span className="font-medium text-ink">{company.website || "—"}</span>
-              <span className="text-ink-muted">Source</span>
-              <span className="font-medium text-ink">{company.source || "—"}</span>
-              <span className="text-ink-muted">Status</span>
-              <span className="font-medium text-ink">{company.status}</span>
-              <span className="text-ink-muted">Created</span>
-              <span className="font-medium text-ink">{new Date(company.createdAt).toLocaleDateString("en-PH")}</span>
-              {company.notes && (
-                <>
-                  <span className="text-ink-muted">Notes</span>
-                  <span className="whitespace-pre-wrap break-words font-medium text-ink">{company.notes}</span>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {activeTab === "overview" && duplicates.length > 0 && (
-          <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-4">
-            <h2 className="mb-2 text-[13px] font-semibold text-amber-900">Possible duplicate accounts</h2>
-            <ul className="space-y-2">
-              {duplicates.map((duplicate) => (
-                <li key={duplicate.id} className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                  <span className="text-amber-900">
-                    <Link href={`/companies/${duplicate.id}`} className="font-semibold underline">
-                      {duplicate.name}
+      <div className="page-scroll mt-4">
+        <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <section className="rounded-md border border-line bg-white p-4 lg:col-span-2">
+            <h2 className="mb-3 text-[13px] font-semibold text-ink">Company details</h2>
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2">
+              <div>
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Registered name
+                </dt>
+                <dd className="mt-0.5 font-medium text-ink">{company.registeredName || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">TIN</dt>
+                <dd className="mt-0.5 font-medium text-ink">{company.tin || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Parent company
+                </dt>
+                <dd className="mt-0.5 font-medium text-ink">
+                  {company.parentCompany ? (
+                    <Link
+                      href={`/companies/${company.parentCompany.id}`}
+                      className="inline-flex items-center gap-1 text-brand hover:underline"
+                    >
+                      <Building2 size={13} /> {company.parentCompany.name}
                     </Link>
-                    {duplicate.email ? ` · ${duplicate.email}` : ""} · matched on {duplicate.reasons.join(", ")}
-                  </span>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setMergeTarget({ id: duplicate.id, name: duplicate.name })}
-                  >
-                    Merge into this account
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {activeTab === "accreditation" && (
-          <div className="rounded-md border border-line bg-white p-5">
-            <div className="mb-4 flex flex-wrap items-center gap-3">
-              <Badge
-                color={
-                  company.accreditationStatus === "ACCREDITED"
-                    ? "green"
-                    : company.accreditationStatus === "REJECTED"
-                      ? "red"
-                      : company.accreditationStatus === "UNDER_REVIEW"
-                        ? "yellow"
-                        : "gray"
-                }
-              >
-                {ACCREDITATION_LABELS[company.accreditationStatus] || company.accreditationStatus}
-              </Badge>
-              <span className="text-[13px] text-ink-muted">
-                {company.accreditationSubmittedAt &&
-                  `Submitted ${new Date(company.accreditationSubmittedAt).toLocaleDateString("en-PH")}`}
-                {company.accreditationSubmittedAt && company.accreditationDecisionAt && " · "}
-                {company.accreditationDecisionAt &&
-                  `Decided ${new Date(company.accreditationDecisionAt).toLocaleDateString("en-PH")}`}
-              </span>
-            </div>
-            <div className="mb-4 flex flex-wrap gap-2">
-              {ACCREDITATION_ACTIONS.filter((a) => a.to !== company.accreditationStatus).map((a) => (
-                <Button
-                  key={a.to}
-                  variant={a.variant ?? "secondary"}
-                  onClick={() =>
-                    a.confirm
-                      ? setAccredConfirm({ status: a.to, message: a.confirm })
-                      : setAccreditation(a.to)
-                  }
-                  disabled={saving}
-                >
-                  {a.label}
-                </Button>
-              ))}
-            </div>
-            <p className="text-[12px] text-ink-muted">
-              Progression: Not Started → Documents Submitted → Under Review → Accredited / Rejected. Timestamps are recorded automatically.
-            </p>
-          </div>
-        )}
-
-        {activeTab === "contacts" && (
-          company.contacts.length === 0 ? (
-            <EmptyState message="No contacts linked to this company yet." />
-          ) : (
-            <div className="rounded-md border border-line bg-white px-4">
-              {company.contacts.map((c, idx) => (
-                <div key={c.id} className={`py-3 ${idx > 0 ? "border-t border-[#ecebea]" : ""}`}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-ink">
-                      <Link href={`/contacts/${c.id}`} className="text-brand hover:underline">
-                        {c.firstName} {c.lastName || ""}
+                  ) : (
+                    "—"
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Source
+                </dt>
+                <dd className="mt-0.5 font-medium text-ink">{company.source || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Email
+                </dt>
+                <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
+                  <Mail size={14} className="shrink-0 text-ink-muted" />
+                  <span className="truncate">{company.email || "—"}</span>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Website
+                </dt>
+                <dd className="mt-0.5 font-medium text-ink">
+                  {company.website ? (
+                    <a
+                      href={company.website}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-brand hover:underline"
+                    >
+                      {company.website} <ExternalLink size={12} />
+                    </a>
+                  ) : (
+                    "—"
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Mobile
+                </dt>
+                <dd className="mt-0.5 font-medium text-ink">
+                  {mobiles.length > 0 ? mobiles.join(", ") : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Landline
+                </dt>
+                <dd className="mt-0.5 font-medium text-ink">
+                  {landlines.length > 0 ? landlines.join(", ") : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Address
+                </dt>
+                <dd className="mt-0.5 font-medium text-ink">
+                  {addressParts.length > 0 ? addressParts.join(", ") : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Created
+                </dt>
+                <dd className="mt-0.5 font-medium text-ink">{fmtDate(company.createdAt)}</dd>
+              </div>
+              {(company.childCompanies?.length ?? 0) > 0 && (
+                <div className="sm:col-span-2">
+                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                    Child companies
+                  </dt>
+                  <dd className="mt-1 flex flex-wrap gap-2">
+                    {(company.childCompanies ?? []).map((child) => (
+                      <Link
+                        key={child.id}
+                        href={`/companies/${child.id}`}
+                        className="rounded border border-line bg-shell px-2 py-0.5 text-[12px] text-brand hover:underline"
+                      >
+                        {child.name}
                       </Link>
-                    </span>
-                    {c.position && <Badge color="gray">{c.position}</Badge>}
-                  </div>
-                  <div className="mt-0.5 text-[12px] text-ink-muted">
-                    {c.email || "—"} · {c.mobile || "—"}
-                  </div>
+                    ))}
+                  </dd>
                 </div>
-              ))}
+              )}
+              <div className="sm:col-span-2">
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Notes
+                </dt>
+                <dd className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
+                  {company.notes || "No notes yet."}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="rounded-md border border-line bg-white p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                <BadgeCheck size={15} className="text-brand" /> Accreditations
+                <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
+                  {accreditations.length}
+                </span>
+              </h2>
+              <div className="flex items-center gap-2 text-[12px]">
+                <Link
+                  href={`/accreditations?new=1&companyId=${encodeURIComponent(company.id)}`}
+                  className="text-brand hover:underline"
+                >
+                  + Add
+                </Link>
+                <Link
+                  href={`/accreditations?companyId=${encodeURIComponent(company.id)}`}
+                  className="text-brand hover:underline"
+                >
+                  View all
+                </Link>
+              </div>
             </div>
-          )
-        )}
-
-        {activeTab === "leads" && (
-          company.leads.length === 0 ? (
-            <EmptyState message="No Lead (Inquiry) records for this company yet." />
-          ) : (
-            <Table columns={["Lead", "Contact", "Status", "Source", "Added", "Converted"]}>
-              {company.leads.map((l) => (
-                <tr key={l.id}>
-                  <td className="font-medium">
-                    <Link href="/leads" className="text-brand hover:underline">
-                      {l.title || "Open lead"}
+            {accreditations.length === 0 ? (
+              <p className="text-[12px] text-ink-muted">
+                No accreditations recorded for this account yet.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {accreditations.slice(0, 5).map((accreditation) => (
+                  <li
+                    key={accreditation.id}
+                    className="rounded-md border border-line p-2.5 transition-colors hover:bg-shell"
+                  >
+                    <Link href={`/accreditations/${accreditation.id}`} className="block no-underline">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge color={accreditationColor(accreditation.status)}>
+                          {ACCREDITATION_STATUS_LABELS[accreditation.status] || accreditation.status}
+                        </Badge>
+                        <span className="text-[11px] text-ink-muted">
+                          {fmtDate(accreditation.updatedAt)}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 text-[12px] text-ink-muted">
+                        {accreditation.submittedAt
+                          ? `Submitted ${fmtDate(accreditation.submittedAt)}`
+                          : "Not submitted"}
+                        {accreditation.decisionAt
+                          ? ` · Decided ${fmtDate(accreditation.decisionAt)}`
+                          : ""}
+                      </div>
+                      {accreditation.notes && (
+                        <p className="mt-1 line-clamp-2 text-[12px] text-ink">
+                          {accreditation.notes}
+                        </p>
+                      )}
                     </Link>
-                  </td>
-                  <td className="whitespace-nowrap">{l.contactName || "—"}</td>
-                  <td className="whitespace-nowrap font-medium">{l.status}</td>
-                  <td className="whitespace-nowrap">{l.source || "—"}</td>
-                  <td className="whitespace-nowrap">{new Date(l.dateAdded).toLocaleDateString("en-PH")}</td>
-                  <td className="whitespace-nowrap">
-                    {l.convertedOpportunityId ? (
-                      <Link href={`/opportunities/${l.convertedOpportunityId}`} className="text-brand hover:underline">
-                        Converted
-                      </Link>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </Table>
-          )
-        )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
 
-        {activeTab === "opportunities" && (
-          (company.opportunities?.length ?? 0) === 0 ? (
-            <EmptyState message="No opportunities for this company yet." />
-          ) : (
-            <Table columns={["Opportunity", "Type", "Status", "Priority", "Est. Value", "Added"]}>
-              {(company.opportunities ?? []).map((l) => (
-                <tr key={l.id}>
-                  <td>
-                    <Link href={`/opportunities/${l.id}`} className="text-brand hover:underline">
-                      Open opportunity
+        <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+          <section className="rounded-md border border-line bg-white p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                <Users size={14} className="text-brand" /> Contacts
+                <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
+                  {contacts.length}
+                </span>
+              </h2>
+              <Link
+                href={`/contacts?companyId=${encodeURIComponent(company.id)}`}
+                className="text-[12px] text-brand hover:underline"
+              >
+                View all
+              </Link>
+            </div>
+            {contacts.length === 0 ? (
+              <p className="text-[12px] text-ink-muted">No contacts linked yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {contacts.slice(0, 5).map((contact) => (
+                  <li key={contact.id} className="text-[12px]">
+                    <Link
+                      href={`/contacts/${contact.id}`}
+                      className="font-medium text-brand hover:underline"
+                    >
+                      {contact.firstName} {contact.lastName || ""}
                     </Link>
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {l.type.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase())}
-                  </td>
-                  <td className="whitespace-nowrap font-medium">{l.status}</td>
-                  <td className="whitespace-nowrap">
-                    <Badge color={l.priority === "High" ? "red" : l.priority === "Low" ? "gray" : "blue"}>
-                      {l.priority}
-                    </Badge>
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {l.estimatedValue ? `₱${Number(l.estimatedValue).toLocaleString()}` : "—"}
-                  </td>
-                  <td className="whitespace-nowrap">{new Date(l.dateAdded).toLocaleDateString("en-PH")}</td>
-                </tr>
-              ))}
-            </Table>
-          )
-        )}
+                    <div className="text-ink-muted">
+                      {[contact.position, contact.email || contact.mobile]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
-        {activeTab === "relationships" && (
-          <div className="space-y-3">
-            <div className="rounded-md border border-line bg-white p-4">
+          <section className="rounded-md border border-line bg-white p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                <Target size={14} className="text-brand" /> Opportunities
+                <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
+                  {company._count?.opportunities ?? opportunities.length}
+                </span>
+              </h2>
+              <Link
+                href={`/opportunities?companyId=${encodeURIComponent(company.id)}`}
+                className="text-[12px] text-brand hover:underline"
+              >
+                View all
+              </Link>
+            </div>
+            {opportunities.length === 0 ? (
+              <p className="text-[12px] text-ink-muted">No opportunities for this account yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {opportunities.slice(0, 5).map((opportunity) => (
+                  <li key={opportunity.id} className="text-[12px]">
+                    <Link
+                      href={`/opportunities/${opportunity.id}`}
+                      className="font-medium text-brand hover:underline"
+                    >
+                      {opportunityLabel(opportunity.type)} · {opportunity.status}
+                    </Link>
+                    <div className="text-ink-muted">
+                      {fmtMoney(opportunity.estimatedValue)} · {opportunity.priority} priority
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="rounded-md border border-line bg-white p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                <FolderKanban size={14} className="text-brand" /> Projects
+                <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
+                  {projects.length}
+                </span>
+              </h2>
+              <Link
+                href={`/projects?companyId=${encodeURIComponent(company.id)}`}
+                className="text-[12px] text-brand hover:underline"
+              >
+                View all
+              </Link>
+            </div>
+            {projects.length === 0 ? (
+              <p className="text-[12px] text-ink-muted">No projects for this account yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {projects.slice(0, 5).map((project) => (
+                  <li key={project.id} className="text-[12px]">
+                    <Link
+                      href={`/projects/${project.id}`}
+                      className="font-medium text-brand hover:underline"
+                    >
+                      {project.projectName || "Untitled project"}
+                    </Link>
+                    <div className="text-ink-muted">
+                      {project.status}
+                      {project.projectLocation ? ` · ${project.projectLocation}` : ""}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+
+        <section className="mb-4 rounded-md border border-line bg-white p-4">
+          <h2 className="mb-3 text-[13px] font-semibold text-ink">Activity timeline</h2>
+          <ActivityFeed
+            companyId={company.id}
+            activities={company.activities}
+            onCreated={load}
+            emptyMessage="No activities logged for this company yet."
+          />
+        </section>
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <DocumentsPanel
+            documents={documents}
+            filters={{ companyId: company.id }}
+            onChanged={load}
+            emptyMessage="No documents attached to this company yet."
+          />
+
+          <section className="rounded-md border border-line bg-white p-4">
+            <h2 className="mb-3 text-[13px] font-semibold text-ink">Relationships</h2>
+            <div className="rounded-md border border-line bg-[#fafaf9] p-3">
               <div className="grid grid-cols-1 items-end gap-2 text-[12px] sm:grid-cols-[1fr_170px_1fr_auto]">
-                <div>
-                  <label className="field-label">Related account</label>
+                <FormField label="Related account">
                   <select
                     className="w-full"
                     value={relForm.toCompanyId}
@@ -625,229 +810,282 @@ export default function CompanyDetailPage() {
                     {companies
                       .filter((c) => c.id !== company.id)
                       .map((c) => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
                       ))}
                   </select>
-                </div>
-                <div>
-                  <label className="field-label">Role</label>
+                </FormField>
+                <FormField label="Role">
                   <select
                     className="w-full"
                     value={relForm.role}
                     onChange={(e) => setRelForm({ ...relForm, role: e.target.value })}
                   >
-                    {ACCOUNT_RELATIONSHIP_ROLES.map((r) => (
-                      <option key={r}>{r}</option>
+                    {ACCOUNT_RELATIONSHIP_ROLES.map((role) => (
+                      <option key={role}>{role}</option>
                     ))}
                   </select>
-                </div>
-                <div>
-                  <label className="field-label">Notes</label>
+                </FormField>
+                <FormField label="Notes">
                   <input
                     className="w-full"
                     value={relForm.notes}
                     onChange={(e) => setRelForm({ ...relForm, notes: e.target.value })}
                   />
-                </div>
-                <Button variant="primary" busy={saving} onClick={addRelationship}>
-                  Add Relationship
+                </FormField>
+                <Button variant="primary" size="sm" busy={relSaving} onClick={addRelationship}>
+                  <Plus size={12} /> Add
                 </Button>
               </div>
               <ErrorBanner message={relError} />
             </div>
-            {[...(company.accountRelationshipsFrom ?? []), ...(company.accountRelationshipsTo ?? [])].length === 0 ? (
-              <EmptyState message="No account relationships recorded yet." />
+
+            {relationships.length === 0 ? (
+              <p className="mt-3 text-[12px] text-ink-muted">
+                No account relationships recorded yet.
+              </p>
             ) : (
-              <Table columns={["Related account", "Role", "Notes", "Actions"]}>
-                {[...(company.accountRelationshipsFrom ?? []), ...(company.accountRelationshipsTo ?? [])].map(
-                  (rel: AccountRelationship) => {
-                    const related =
-                      rel.fromCompanyId === company.id ? rel.toCompany : rel.fromCompany;
-                    const relatedName = related?.name;
-                    const relatedId = rel.fromCompanyId === company.id ? rel.toCompanyId : rel.fromCompanyId;
+              <div className="mt-3">
+                <Table columns={["Related account", "Role", "Notes", "Actions"]}>
+                  {relationships.map((rel: AccountRelationship) => {
+                    const fromThis = rel.fromCompanyId === company.id;
+                    const related = fromThis ? rel.toCompany : rel.fromCompany;
+                    const relatedId = fromThis ? rel.toCompanyId : rel.fromCompanyId;
                     return (
                       <tr key={rel.id}>
                         <td className="font-medium">
-                          {relatedName ? (
-                            <Link href={`/companies/${relatedId}`} className="text-brand hover:underline">
-                              {relatedName}
-                            </Link>
-                          ) : (
-                            <Link href={`/companies/${relatedId}`} className="text-brand hover:underline">
-                              View account
-                            </Link>
-                          )}
+                          <Link
+                            href={`/companies/${relatedId}`}
+                            className="text-brand hover:underline"
+                          >
+                            {related?.name || "View account"}
+                          </Link>
                         </td>
                         <td className="whitespace-nowrap">{rel.role}</td>
                         <td>{rel.notes || "—"}</td>
-                        <td>
-                          <Button variant="ghost" size="sm" className="text-danger" onClick={() => removeRelationship(rel.id)}>
+                        <td className="whitespace-nowrap">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-danger"
+                            onClick={() => removeRelationship(rel.id)}
+                          >
                             <Trash2 size={12} /> Remove
                           </Button>
                         </td>
                       </tr>
                     );
-                  }
-                )}
-              </Table>
-            )}
-          </div>
-        )}
-
-        {activeTab === "projects" && (
-          company.projects.length === 0 ? (
-            <EmptyState message="No projects for this company yet." />
-          ) : (
-            <Table columns={["Project", "Location", "Status", "Created"]}>
-              {company.projects.map((p) => (
-                <tr key={p.id}>
-                  <td className="font-medium">{p.projectName}</td>
-                  <td className="whitespace-nowrap">{p.projectLocation || "—"}</td>
-                  <td className="font-medium">{p.status}</td>
-                  <td className="whitespace-nowrap">
-                    {p.createdAt ? new Date(p.createdAt).toLocaleDateString("en-PH") : "—"}
-                  </td>
-                </tr>
-              ))}
-            </Table>
-          )
-        )}
-
-        {activeTab === "activities" && (
-          <ActivityFeed
-            companyId={company.id}
-            activities={company.activities}
-            onCreated={load}
-          />
-        )}
-
-        {activeTab === "documents" && (
-          <div className="space-y-3">
-            <div className="rounded-md border border-line bg-white p-4">
-              <div className="grid grid-cols-1 items-end gap-2 text-[12px] sm:grid-cols-[170px_1fr_1fr_auto]">
-                <div>
-                  <label className="field-label">Category</label>
-                  <select
-                    className="w-full"
-                    value={docForm.category}
-                    onChange={(e) => setDocForm({ ...docForm, category: e.target.value })}
-                  >
-                    {DOCUMENT_CATEGORIES.map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="field-label">File Name</label>
-                  <input
-                    className="w-full"
-                    value={docForm.fileName}
-                    onChange={(e) => setDocForm({ ...docForm, fileName: e.target.value })}
-                    placeholder="Company-Profile-2026.pdf"
-                  />
-                </div>
-                <div>
-                  <label className="field-label">File URL</label>
-                  <input
-                    className="w-full"
-                    value={docForm.fileUrl}
-                    onChange={(e) => setDocForm({ ...docForm, fileUrl: e.target.value })}
-                    placeholder="https://..."
-                  />
-                </div>
-                <Button variant="primary" busy={saving} onClick={addDocument}>
-                  Add Document
-                </Button>
+                  })}
+                </Table>
               </div>
-              <ErrorBanner message={docError} />
-            </div>
-
-            {(company.documents?.length ?? 0) === 0 ? (
-              <EmptyState message="No documents attached yet." />
-            ) : (
-              <Table columns={["Category", "File", "Added", "Actions"]}>
-                {(company.documents ?? []).map((d: Document) => (
-                  <tr key={d.id}>
-                    <td>
-                      <Badge color="gray">{d.category}</Badge>
-                    </td>
-                    <td className="whitespace-nowrap">
-                      <a
-                        href={d.fileUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-brand hover:underline"
-                      >
-                        {d.fileName}
-                        <ExternalLink size={12} />
-                      </a>
-                    </td>
-                    <td className="whitespace-nowrap">{new Date(d.createdAt).toLocaleDateString("en-PH")}</td>
-                    <td>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-danger"
-                        onClick={() => setDocDelete({ id: d.id, name: d.fileName })}
-                      >
-                        <Trash2 size={13} /> Delete
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </Table>
             )}
-          </div>
-        )}
-
-        {activeTab === "emails" && (
-          !emailsLoaded ? (
-            <LoadingState message="Loading emails…" />
-          ) : emails.length === 0 ? (
-            <EmptyState message="No emails sent to this company or its contacts yet." />
-          ) : (
-            <Table columns={["Sent", "To", "Subject", "Status"]}>
-              {emails.map((m) => (
-                <tr key={m.id}>
-                  <td className="whitespace-nowrap">{new Date(m.sentAt).toLocaleDateString("en-PH")}</td>
-                  <td className="whitespace-nowrap">
-                    {m.toName ? `${m.toName} · ` : ""}
-                    {m.toEmail}
-                  </td>
-                  <td>{m.subject}</td>
-                  <td>
-                    <Badge color={m.status === "SENT" ? "green" : m.status === "FAILED" ? "red" : "yellow"}>
-                      {m.status}
-                    </Badge>
-                  </td>
-                </tr>
-              ))}
-            </Table>
-          )
-        )}
+          </section>
+        </div>
       </div>
 
-      <ConfirmDialog
-        open={accredConfirm !== null}
-        title="Confirm accreditation change"
-        message={accredConfirm?.message || ""}
-        confirmLabel="Continue"
-        cancelLabel="Cancel"
-        danger={accredConfirm?.status === "REJECTED"}
-        busy={saving}
-        onCancel={() => setAccredConfirm(null)}
-        onConfirm={async () => {
-          if (accredConfirm) await setAccreditation(accredConfirm.status);
-          setAccredConfirm(null);
-        }}
-      />
+      <Modal
+        open={editOpen}
+        title="Edit Company"
+        onClose={() => setEditOpen(false)}
+        width={720}
+      >
+        <form onSubmit={saveEdit}>
+          <ErrorBanner message={editError} />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="Company Name" required>
+              <input
+                required
+                className="w-full"
+                value={editForm.name}
+                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Client Type">
+              <select
+                className="w-full"
+                value={editForm.type}
+                onChange={(e) => setEditForm({ ...editForm, type: e.target.value })}
+              >
+                {COMPANY_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {TYPE_LABELS[t] || t}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Registered Name">
+              <input
+                className="w-full"
+                value={editForm.registeredName}
+                onChange={(e) => setEditForm({ ...editForm, registeredName: e.target.value })}
+              />
+            </FormField>
+            <FormField label="TIN">
+              <input
+                className="w-full"
+                value={editForm.tin}
+                onChange={(e) => setEditForm({ ...editForm, tin: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Parent Company">
+              <select
+                className="w-full"
+                value={editForm.parentCompanyId}
+                onChange={(e) => setEditForm({ ...editForm, parentCompanyId: e.target.value })}
+              >
+                <option value="">None</option>
+                {companies
+                  .filter((c) => c.id !== company.id)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </FormField>
+            <FormField label="Industry">
+              <select
+                className="w-full"
+                value={editForm.industry}
+                onChange={(e) => setEditForm({ ...editForm, industry: e.target.value })}
+              >
+                {industryOptions.map((industry) => (
+                  <option key={industry}>{industry}</option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Email">
+              <input
+                type="email"
+                className="w-full"
+                value={editForm.email}
+                onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Website">
+              <input
+                className="w-full"
+                value={editForm.website}
+                onChange={(e) => setEditForm({ ...editForm, website: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Status">
+              <select
+                className="w-full"
+                value={editForm.status}
+                onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+              >
+                {statusOptions.map((status) => (
+                  <option key={status}>{status}</option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Source">
+              <input
+                className="w-full"
+                value={editForm.source}
+                onChange={(e) => setEditForm({ ...editForm, source: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Address" span={2}>
+              <input
+                className="w-full"
+                value={editForm.address}
+                onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Barangay">
+              <input
+                className="w-full"
+                value={editForm.barangay}
+                onChange={(e) => setEditForm({ ...editForm, barangay: e.target.value })}
+              />
+            </FormField>
+            <FormField label="City">
+              <input
+                className="w-full"
+                value={editForm.city}
+                onChange={(e) => setEditForm({ ...editForm, city: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Province">
+              <input
+                className="w-full"
+                value={editForm.province}
+                onChange={(e) => setEditForm({ ...editForm, province: e.target.value })}
+              />
+            </FormField>
+            <div />
+            <FormField label="Mobile 1">
+              <input
+                className="w-full"
+                value={editForm.mobile1}
+                onChange={(e) => setEditForm({ ...editForm, mobile1: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Mobile 2">
+              <input
+                className="w-full"
+                value={editForm.mobile2}
+                onChange={(e) => setEditForm({ ...editForm, mobile2: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Mobile 3">
+              <input
+                className="w-full"
+                value={editForm.mobile3}
+                onChange={(e) => setEditForm({ ...editForm, mobile3: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Landline 1">
+              <input
+                className="w-full"
+                value={editForm.landline1}
+                onChange={(e) => setEditForm({ ...editForm, landline1: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Landline 2">
+              <input
+                className="w-full"
+                value={editForm.landline2}
+                onChange={(e) => setEditForm({ ...editForm, landline2: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Landline 3">
+              <input
+                className="w-full"
+                value={editForm.landline3}
+                onChange={(e) => setEditForm({ ...editForm, landline3: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Notes" span={2}>
+              <textarea
+                rows={2}
+                className="w-full"
+                value={editForm.notes}
+                onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+              />
+            </FormField>
+          </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" busy={saving}>
+              Save changes
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       <ConfirmDialog
-        open={docDelete !== null}
-        title="Delete document"
-        message={`Delete "${docDelete?.name}"? This only removes the record — the linked file itself is not touched.`}
-        onCancel={() => setDocDelete(null)}
-        onConfirm={deleteDocument}
+        open={deleteOpen}
+        title="Delete company"
+        message={`Delete "${company.name}"? Contacts, leads, opportunities, accreditations and projects linked to it will also be removed. This cannot be undone.`}
+        busy={saving}
+        onCancel={() => setDeleteOpen(false)}
+        onConfirm={deleteCompany}
       />
 
       <ConfirmDialog
@@ -857,18 +1095,6 @@ export default function CompanyDetailPage() {
         confirmLabel="Merge"
         onCancel={() => setMergeTarget(null)}
         onConfirm={mergeDuplicate}
-      />
-
-      <EmailComposer
-        open={emailOpen}
-        onClose={() => setEmailOpen(false)}
-        toEmail={company.email || ""}
-        toName={company.name}
-        companyName={company.name}
-        companyId={company.id}
-        onSent={() => {
-          load();
-        }}
       />
     </div>
   );

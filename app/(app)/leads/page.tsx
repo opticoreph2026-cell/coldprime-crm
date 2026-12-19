@@ -80,6 +80,7 @@ export default function LeadsPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [convertedFilter, setConvertedFilter] = useState("");
+  const [companyFilter, setCompanyFilter] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
@@ -102,10 +103,12 @@ export default function LeadsPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const companyId = params.get("companyId") || "";
+    if (companyId) setCompanyFilter(companyId);
     if (params.get("new") === "1") {
       setShowForm(true);
       setEditingId(null);
-      setForm(emptyForm);
+      setForm({ ...emptyForm, companyId });
     }
   }, []);
 
@@ -145,6 +148,7 @@ export default function LeadsPage() {
       if (debouncedSearch) params.set("search", debouncedSearch);
       if (statusFilter) params.set("status", statusFilter);
       if (convertedFilter) params.set("converted", convertedFilter);
+      if (companyFilter) params.set("companyId", companyFilter);
       const res = await fetch(`/api/leads?${params}`);
       const data = await res.json();
       if (!res.ok) {
@@ -158,7 +162,7 @@ export default function LeadsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch, statusFilter, convertedFilter]);
+  }, [page, debouncedSearch, statusFilter, convertedFilter, companyFilter]);
 
   useEffect(() => {
     fetchLeads();
@@ -674,6 +678,20 @@ export default function LeadsPage() {
           <option value="">All Leads</option>
           <option value="false">Not converted</option>
           <option value="true">Converted</option>
+        </select>
+        <select
+          value={companyFilter}
+          onChange={(event) => {
+            setCompanyFilter(event.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">All Companies</option>
+          {companies.map((company) => (
+            <option key={company.id} value={company.id}>
+              {company.name}
+            </option>
+          ))}
         </select>
       </div>
 

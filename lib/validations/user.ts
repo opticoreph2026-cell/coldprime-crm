@@ -24,9 +24,6 @@ export const userUpdateSchema = z.object({
 export const profileUpdateSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(150),
   phone: z.union([z.string().trim().max(30), z.null()]).optional(),
-  signatureEmail: z
-    .union([z.literal(""), z.email("Invalid email address"), z.null()])
-    .optional(),
 });
 
 export const branchSwitchSchema = z.object({

@@ -12,7 +12,7 @@ export async function GET(request: Request) {
 
     const user = await prisma.user.findUnique({
       where: { id: session.id as string },
-      select: { id: true, name: true, email: true, phone: true, signatureEmail: true },
+      select: { id: true, name: true, email: true, phone: true },
     });
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
@@ -21,7 +21,6 @@ export async function GET(request: Request) {
       name: user.name,
       email: user.email,
       phone: user.phone || "",
-      signatureEmail: user.signatureEmail || user.email,
     });
   } catch (error) {
     const denied = accessErrorResponse(error);
@@ -40,16 +39,14 @@ export async function PUT(request: Request) {
     if (!parsed.ok) return parsed.response;
     const name = parsed.data.name;
     const phone = parsed.data.phone ?? "";
-    const signatureEmail = parsed.data.signatureEmail ?? "";
 
     const user = await prisma.user.update({
       where: { id: session.id as string },
       data: {
         name,
         phone: phone || null,
-        signatureEmail: signatureEmail || null,
       },
-      select: { id: true, name: true, email: true, phone: true, signatureEmail: true, branchId: true, activeBranchId: true },
+      select: { id: true, name: true, email: true, phone: true, branchId: true, activeBranchId: true },
     });
 
     const auditBranchId = user.activeBranchId || user.branchId;
@@ -69,7 +66,6 @@ export async function PUT(request: Request) {
       name: user.name,
       email: user.email,
       phone: user.phone || "",
-      signatureEmail: user.signatureEmail || user.email,
     });
   } catch (error) {
     const denied = accessErrorResponse(error);

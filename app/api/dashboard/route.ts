@@ -49,7 +49,6 @@ export async function GET(request: Request) {
       accreditationsPending,
       totalActivities,
       totalVendors,
-      totalEmailTemplates,
       recentActivities,
       opportunityDefinitions,
       leadDefinitions,
@@ -86,12 +85,11 @@ export async function GET(request: Request) {
         _count: true,
         orderBy: { _count: { status: "desc" } },
       }),
-      prisma.company.count({
-        where: { ...branchFilter, deletedAt: null, accreditationStatus: { in: ["DOCUMENTS_SUBMITTED", "UNDER_REVIEW"] } },
+      prisma.accreditation.count({
+        where: { ...branchFilter, deletedAt: null, status: { in: ["DOCUMENTS_SUBMITTED", "UNDER_REVIEW"] } },
       }),
       prisma.activity.count({ where: branchFilter }),
       prisma.vendor.count({ where: branchFilter }),
-      prisma.emailTemplate.count({ where: branchFilter }),
       prisma.activity.findMany({
         where: branchFilter,
         orderBy: { date: "desc" },
@@ -197,7 +195,6 @@ export async function GET(request: Request) {
       accreditationsPending,
       totalActivities,
       totalVendors,
-      totalEmailTemplates,
       pipelineTotal,
       weightedPipeline,
       pipelineByStatus: [...pipelineMap.values()].sort((a, b) => b.value - a.value),

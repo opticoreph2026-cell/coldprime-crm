@@ -1,8 +1,8 @@
 # Coldprime CRM
 
-Customer Relationship Management system for **Coldprime Enterprises Corporation** — Cebu Region.
+Customer Relationship Management system for **Coldprime Enterprises Corporation** — *Engineered HVAC & Indoor Air Quality Solutions*.
 
-Coldprime is THE HVAC/IAQ vendor. Companies/leads/projects are **clients**. Upstream suppliers live in a separate **Vendor** domain.
+Companies (accounts), contacts, opportunities, accreditations, inquiries (leads), projects and activities live in the CRM; upstream suppliers and materials live in a separate **Vendors / Products** domain.
 
 ## Quick Start
 
@@ -14,201 +14,158 @@ npm install
 
 ### 2. Configure Environment
 
-Copy `.env.example` to `.env` and update the database URL:
+Copy `.env.example` to `.env` and fill in the database and auth values:
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` with your PostgreSQL connection string. For Gmail sending also set `GMAIL_USER`, `GMAIL_APP_PASSWORD`, and `CRON_SECRET`.
+### 3. Set Up the Database
 
-### 3. Setup Database
+For a local database, push the Prisma schema and generate the client:
 
 ```bash
 npx prisma generate
 npx prisma db push
 ```
 
-If `prisma db push` cannot run locally, apply schema changes with a raw-SQL script under `scripts/` (see `scripts/db-*.ts`).
+SQL migrations live in `prisma/migrations/` and are applied with the raw-SQL runner (`scripts/db-run-migration.ts`), not `prisma migrate`. `npm run db:check` validates the sequential migration numbering.
 
-### 4. Seed Initial Data
+### 4. Seed Reference Data
 
 ```bash
 npm run seed
 ```
 
-This creates (idempotent — safe to re-run):
-- Default admin user (admin@coldprime.ph — password from `SEED_ADMIN_PASSWORD`/`ADMIN_PASSWORD` env, legacy bootstrap default otherwise; rotate with `scripts/rotate-admin-password.ts`)
-- Branches, status definitions, sample data
+The seed is idempotent and creates only reference data: branches (Cebu and Manila), users, status definitions (company, project, activity, industry, opportunity and inquiry) and the shared `CEC` document sequence. It does **not** create demo companies, leads, vendors or products. `SEED_ADMIN_PASSWORD` (or `ADMIN_PASSWORD`) must be set before running the seed.
 
-### 5. Run Development Server
+### 5. Run the Development Server
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000)
+Open [http://localhost:3000](http://localhost:3000).
 
 ### Checks
 
 ```bash
 npx tsc --noEmit   # typecheck
 npm run lint       # eslint (0 errors)
-npm audit          # dependency vulnerabilities
+npm test           # vitest unit/access/validation tests
+npm run build      # production build
+npm run db:check   # sequential migration numbering
 ```
 
 ## Default Login
 
 - **Email:** admin@coldprime.ph
-- **Password:** stored in `.env` as `ADMIN_PASSWORD` (rotated — never commit it; fresh-install default comes from `SEED_ADMIN_PASSWORD`)
+- **Password:** from `SEED_ADMIN_PASSWORD` / `ADMIN_PASSWORD` in `.env`; never commit it (rotate with `scripts/rotate-admin-password.ts`).
 
-## Features
+## Modules
 
-### Company Management
-- Master company list (no duplicates)
-- Industry classification
-- Contact information
-- Status tracking (StatusDefinition-driven)
-- Duplicate detection
-- Outreach status: EMAILED / REPLIED (updated by send + reply detection)
+### Home / Dashboard
+- Pipeline value and counts by status, follow-ups due/overdue, pending accreditations, recent activity and vendor totals.
+- Quick-create actions filtered by the user's permission-set capabilities.
 
-### Contact Management
-- Multiple contacts per company
-- Position, email, mobile, landline
-- Contact preference
+### Sales
+- **Companies** (`/companies`, `/companies/[id]`): Account-style record page with highlights and details, accreditation summary, compact contacts/opportunities/projects with “View all” links, activity timeline, documents panel, account relationships, duplicate detection and merge.
+- **Contacts** (`/contacts`, `/contacts/[id]`): contacts linked to companies, with filters and saved list views.
+- **Opportunities** (`/opportunities`, `/opportunities/[id]`): deal spine with `PROJECT_BID` and `DESIGN_PARTNERSHIP` types, status definitions with semantic stages/probabilities, competitors, contact roles, bid tracker fields, win/loss outcomes, duplicate detection/merge, documents and activities. Legacy `/bids*` URLs redirect here.
+- **Accreditations** (`/accreditations`, `/accreditations/[id]`): first-class accreditation records linked to a company, with status workflow, submitted/decision dates, notes, linked activities/documents and saved views. Legacy `/accreditation*` URLs redirect here.
+- **Leads / Inquiries** (`/leads`, `/leads/[id]`): true Lead object with company/contact links, conversion summary and atomic conversion to an Opportunity.
+- **Activities** (`/activities`): calls, meetings, site visits, follow-ups, tasks and manual emails logged against records. `Email` remains available as a manual activity type, but the application does not send email.
+- **Competitors** (`/competitors`): competitor records used in opportunity win/loss tracking.
 
-### Lead Management
-- Lead tracking with statuses from existing workflow
-- Priority levels
-- Follow-up scheduling
-- Source tracking
+### Purchasing
+- **Vendors** (`/vendors`): supplier records, vendor contacts and material price items, with cost/margin field-level security.
+- **Products** (`/products`): product master data.
 
-### Project Management
-- HVAC project lifecycle tracking
-- Installation, Testing, Commissioning status
-- Project location and type
-- Date tracking (quotation, start, target, actual completion)
+### Projects
+- **Projects** (`/projects`, `/projects/[id]`): delivery status, details, linked company/contact, documents and activity timeline.
+- **Reports** (`/reports`): weekly accomplishment report, KPIs, notes and PDF export.
 
-### Activity Logging
-- Phone calls, emails, meetings, site visits
-- Follow-up scheduling
-- Activity history per company/project
+### Setup
+- **Users**, **Permission Sets** (stackable, additive capabilities), **Statuses**, **Numbering** (document sequences), and **Import & Export** (Excel import preview/merge and CSV/XLSX/PDF exports).
 
-### Email Outreach
-- Compose single emails (Gmail SMTP primary, Resend fallback)
-- Email templates (branch-scoped, shared library)
-- Bulk send with CC, case-insensitive dedup
-- Sent history / logs with statuses (SENT / FAILED / PENDING)
-- Mailbox tab: Inbox + Sent via Gmail IMAP
-- Reply detection (cron + manual) → company outreach → REPLIED
-- Daily send budget (default 450, Gmail free = 500)
-
-### Vendors (suppliers)
-- HVAC / IAQ equipment and materials suppliers
-- Vendor contacts and material price list
-- Separate from Client domain (Company/Lead/Project = clients)
-
-### Multi-branch & Roles
-- Branch-scoped data isolation (Cebu + others)
-- HEAD_ADMIN / BRANCH_ADMIN / staff roles
-- Per-request session revalidation of role and active status
-
-### Excel Import
-- Import existing CRM 2026.xlsx workbook
-- Preview before importing
-- Duplicate detection and merging
-- Validation and error reporting
-
-### Excel Export
-- Customer Database (formatted .xlsx)
-- Project Report
-- Activity Report
-- Professional headers, filters, freeze panes
-
-### PDF Reports
-- Weekly Accomplishment Report
-- Summary statistics
-- Activity tables
-- Lead tables
+Retained redirects in `next.config.js`: `/emails*` and `/email-templates*` → `/dashboard`; `/bids*` → `/opportunities*`; `/accreditation*` → `/accreditations*`.
 
 ## Project Structure
 
 ```
 coldprime-crm/
 ├── app/
-│   ├── api/
-│   │   ├── activities/ companies/ contacts/ dashboard/
-│   │   ├── emails/            # send, bulk-send, templates, logs, mailbox, check-replies
-│   │   ├── export/ import/ leads/ projects/ reports/
-│   │   ├── status-definitions/ users/ vendors/ branches/
-│   │   └── auth/
-│   ├── activities/ companies/ contacts/ dashboard/
-│   ├── emails/                # Sent History, Compose, Mailbox
-│   ├── import-export/ leads/ projects/ vendors/
-│   ├── loading.tsx error.tsx  # global fallbacks
-│   ├── layout.tsx page.tsx
-├── components/layout/sidebar.tsx
+│   ├── (app)/                  # Authenticated app shell routes
+│   │   ├── accreditations/     # list + [id] record page
+│   │   ├── activities/
+│   │   ├── admin/              # statuses + sequences
+│   │   ├── companies/          # list + Account-style [id] record
+│   │   ├── competitors/
+│   │   ├── contacts/
+│   │   ├── dashboard/
+│   │   ├── import-export/
+│   │   ├── leads/              # list + [id] record
+│   │   ├── opportunities/      # list + [id] record
+│   │   ├── permission-sets/
+│   │   ├── planned/            # placeholders for future apps/tabs
+│   │   ├── products/
+│   │   ├── projects/           # list + [id] record
+│   │   ├── reports/
+│   │   ├── users/
+│   │   └── vendors/
+│   ├── api/                    # Route handlers (companies, contacts, opportunities, accreditations, ...)
+│   ├── login/
+│   └── layout.tsx
+├── components/
+│   ├── crm/                    # ListView, ActivityFeed, DocumentsPanel, HighlightsPanel, RecordPath, ...
+│   ├── shell/                  # App shell, sidebar, navigation
+│   └── ui/                     # Shared UI primitives
 ├── lib/
-│   ├── branch.ts auth.ts audit.ts status.ts
-│   ├── email.ts reply-check.ts mailbox.ts
-│   ├── excel/ import.ts export.ts
-│   └── prisma/                # generated client
-├── proxy.ts                   # Next 16 proxy: auth gate, cron Bearer, shared login rate limit
-├── prisma/ schema.prisma seed.ts
-├── scripts/                   # db-*.ts migrations, test-*.ts
-├── eslint.config.mjs
-├── .env.example
-└── README.md
+│   ├── validations/            # Zod schemas
+│   ├── reports/                # Weekly report + KPI mapping
+│   ├── access.ts               # Capabilities, route policy, FLS
+│   ├── objects.ts              # CRM object registry
+│   ├── outbox.ts               # Outbox consumers (automation allowlist)
+│   ├── status.ts               # Semantic status resolution
+│   ├── prisma/                 # Generated Prisma client (gitignored build output)
+│   └── ...
+├── prisma/
+│   ├── schema.prisma
+│   ├── seed.ts
+│   └── migrations/             # 001–023 sequential SQL migrations
+├── scripts/                    # Migration runners, audits, fixtures and release checks
+├── proxy.ts                    # Next.js proxy: auth gate, cron Bearer, rate limiting
+├── vercel.json                 # Cron: /api/cron/outbox
+└── .env.example
 ```
-
-## Excel Import Guide
-
-1. Go to **Import / Export**
-2. Select a workbook (.xlsx)
-3. Click **Preview** (rows, duplicates, validation errors)
-4. Click **Import Valid Records**
-
-### Supported Sheets
-
-| Sheet | Purpose |
-|-------|---------|
-| Customer | Master company list |
-| Xedes | Contact data with activity info |
-| Raiza | Contact list with statuses |
-| Ellaine & Nhecel | Contact info with business types |
-| Sheet6 | Simple business list |
-
-### Exported Formats
-
-| Export | Format | Content |
-|--------|--------|---------|
-| Customer Database | .xlsx | All companies with contacts |
-| Project Report | .xlsx | All projects with status |
-| Activity Report | .xlsx | Recent activities |
-| Weekly Accomplishment | .pdf | Summary report |
 
 ## Database
 
-PostgreSQL tables include: companies, contacts, leads, projects, activities, status_definitions, import_batches, users, branches, vendors (+ contacts/materials), email_templates, email_logs, audit_logs.
+PostgreSQL via Prisma. Core tables include branches, users, permission_sets / permission_set_capabilities / user_permission_sets, companies, contacts, leads, opportunities, accreditations, projects, activities, competitors, account_relationships, opportunity_contact_roles, vendors, vendor_contacts, vendor_materials, products, documents, document_sequences, status_definitions, import_batches, saved_views, weekly_report_notes, EventOutbox, RateLimit and audit_logs.
+
+Migrations are applied in order with:
+
+```bash
+npx tsx -r dotenv/config scripts/db-run-migration.ts <migration-file> --strict --transactional
+```
 
 ## Environment Variables
 
-| Var | Purpose |
-|-----|---------|
-| `DATABASE_URL` | Postgres connection string |
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string |
 | `AUTH_SECRET` | NextAuth JWT secret |
-| `GMAIL_USER` / `GMAIL_APP_PASSWORD` | Gmail SMTP |
-| `EMAIL_FROM_NAME` | From display name |
-| `EMAIL_DAILY_CAP` | Soft daily send limit (default 450) |
-| `CRON_SECRET` | Bearer token for reply-check cron |
-| `RESEND_API_KEY` | Optional Resend fallback |
+| `AUTH_ADMIN_EMAIL` | Admin email used by bootstrap/live scripts |
+| `AUTH_ADMIN_PASSWORD` | Admin password fallback used by live scripts |
+| `SEED_ADMIN_PASSWORD` | Admin password used by `npm run seed` (or `ADMIN_PASSWORD`) |
+| `CRON_SECRET` | Bearer token required for `/api/cron/outbox` |
 
 ## Tech Stack
 
 - **Frontend:** Next.js 16, React 19, Tailwind CSS 4
-- **Backend:** Next.js API Routes
-- **Database:** PostgreSQL + Prisma ORM
+- **Backend:** Next.js Route Handlers
+- **Database:** PostgreSQL + Prisma 7 (`@prisma/adapter-pg`)
+- **Auth:** NextAuth v5 (JWT) with stackable permission sets
 - **Excel:** ExcelJS (import + export)
 - **PDF:** jsPDF + jspdf-autotable
-- **Auth:** NextAuth v5 (JWT)
-- **Email:** Nodemailer (Gmail SMTP), Gmail IMAP (mailbox/replies)
+- **Tests:** Vitest

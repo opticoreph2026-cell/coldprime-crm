@@ -43,14 +43,20 @@ export const ACCREDITATION_STATUSES = [
   "REJECTED",
 ] as const;
 
+export const ACCREDITATION_STATUS_LABELS: Record<string, string> = {
+  NOT_STARTED: "Not Started",
+  DOCUMENTS_SUBMITTED: "Documents Submitted",
+  UNDER_REVIEW: "Under Review",
+  ACCREDITED: "Accredited",
+  REJECTED: "Rejected",
+};
+
 export const LEAD_TYPES = [
-  "ACCREDITATION",
   "PROJECT_BID",
   "DESIGN_PARTNERSHIP",
 ] as const;
 
 export const LEAD_TYPE_LABELS: Record<string, string> = {
-  ACCREDITATION: "Accreditation",
   PROJECT_BID: "Project Bid",
   DESIGN_PARTNERSHIP: "Design Partnership",
 };

@@ -1,5 +1,6 @@
 ﻿import type { LucideIcon } from "lucide-react";
 import {
+  BadgeCheck,
   Briefcase,
   Building2,
   CalendarPlus,
@@ -7,7 +8,6 @@ import {
   FolderPlus,
   Home,
   Inbox,
-  Mail,
   PencilRuler,
   Settings,
   ShoppingCart,
@@ -84,7 +84,7 @@ export const APPS: AppDefinition[] = [
   {
     id: "sales",
     label: "Sales",
-    description: "Companies, contacts, opportunities, and outreach",
+    description: "Companies, contacts, opportunities, and accreditations",
     icon: Briefcase,
     color: "#2e844a",
     defaultHref: "/companies",
@@ -99,9 +99,14 @@ export const APPS: AppDefinition[] = [
         href: "/opportunities",
         capability: "crm.read",
       },
+      {
+        id: "accreditations",
+        label: "Accreditations",
+        href: "/accreditations",
+        capability: "crm.read",
+      },
       { id: "activities", label: "Activities", href: "/activities", capability: "crm.read" },
       { id: "competitors", label: "Competitors", href: "/competitors", capability: "crm.read" },
-      { id: "emails", label: "Emails", href: "/emails" },
     ],
   },
   {
@@ -167,7 +172,7 @@ export const APPS: AppDefinition[] = [
   {
     id: "admin",
     label: "Setup",
-    description: "Users, permission sets, statuses, templates, and data tools",
+    description: "Users, permission sets, statuses, numbering, and data tools",
     icon: Settings,
     color: "#5c5c5c",
     defaultHref: "/users",
@@ -176,7 +181,6 @@ export const APPS: AppDefinition[] = [
       "users.manage",
       "statuses.manage",
       "sequence.configure",
-      "emails.manage",
       "import.run",
       "export.run",
     ],
@@ -195,7 +199,6 @@ export const APPS: AppDefinition[] = [
         href: "/admin/sequences",
         capability: "sequence.configure",
       },
-      { id: "templates", label: "Email Templates", href: "/email-templates", capability: "emails.manage" },
       {
         id: "import-export",
         label: "Import & Export",
@@ -220,10 +223,10 @@ export const QUICK_CREATE: QuickCreateAction[] = [
   { id: "company", label: "New Company", href: "/companies?new=1", icon: Building2, keywords: "account client customer", capability: "crm.write" },
   { id: "contact", label: "New Contact", href: "/contacts?new=1", icon: UserPlus, keywords: "person", capability: "crm.write" },
   { id: "opportunity", label: "New Opportunity", href: "/opportunities?new=1", icon: Target, keywords: "prospect deal", capability: "crm.write" },
+  { id: "accreditation", label: "New Accreditation", href: "/accreditations?new=1", icon: BadgeCheck, keywords: "certificate compliance", capability: "crm.write" },
   { id: "competitor", label: "New Competitor", href: "/competitors?new=1", icon: Award, keywords: "rival brand loss", capability: "crm.write" },
   { id: "project", label: "New Project", href: "/projects?new=1", icon: FolderPlus, keywords: "job site", capability: "crm.write" },
   { id: "activity", label: "Log Activity", href: "/activities?new=1", icon: CalendarPlus, keywords: "call meeting task follow-up", capability: "crm.write" },
-  { id: "email", label: "New Email", href: "/emails/compose", icon: Mail, keywords: "compose message" },
 ];
 
 /** Apps whose app-level and tab-level capability requirements are satisfied. */

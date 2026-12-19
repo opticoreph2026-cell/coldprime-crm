@@ -6,6 +6,7 @@ export type CrmObjectKey =
   | "company"
   | "contact"
   | "opportunity"
+  | "accreditation"
   | "lead"
   | "competitor"
   | "project"
@@ -51,6 +52,7 @@ export const CRM_OBJECTS: Record<CrmObjectKey, CrmObjectDefinition> = {
     label: "Lead",
     pluralLabel: "Leads",
     listHref: "/leads",
+    detailHrefPrefix: "/leads/",
     createHref: "/leads?new=1",
     apiBase: "/api/leads",
     branchScoped: true,
@@ -63,6 +65,16 @@ export const CRM_OBJECTS: Record<CrmObjectKey, CrmObjectDefinition> = {
     detailHrefPrefix: "/opportunities/",
     createHref: "/opportunities?new=1",
     apiBase: "/api/opportunities",
+    branchScoped: true,
+  },
+  accreditation: {
+    key: "accreditation",
+    label: "Accreditation",
+    pluralLabel: "Accreditations",
+    listHref: "/accreditations",
+    detailHrefPrefix: "/accreditations/",
+    createHref: "/accreditations?new=1",
+    apiBase: "/api/accreditations",
     branchScoped: true,
   },
   competitor: {
@@ -79,6 +91,7 @@ export const CRM_OBJECTS: Record<CrmObjectKey, CrmObjectDefinition> = {
     label: "Project",
     pluralLabel: "Projects",
     listHref: "/projects",
+    detailHrefPrefix: "/projects/",
     createHref: "/projects?new=1",
     apiBase: "/api/projects",
     branchScoped: true,
@@ -126,15 +139,11 @@ export function resolveRouteLabel(pathname: string): string {
     }
   }
   if (pathname === "/dashboard") return "Home";
-  if (pathname === "/emails") return "Emails";
-  if (pathname === "/emails/compose") return "Compose Email";
-  if (pathname === "/emails/sent") return "Sent Emails";
   if (pathname === "/reports") return "Reports";
   if (pathname === "/users") return "Users";
   if (pathname === "/permission-sets") return "Permission Sets";
   if (pathname === "/admin/statuses") return "Statuses";
   if (pathname === "/admin/sequences") return "Number Sequences";
-  if (pathname === "/email-templates") return "Email Templates";
   if (pathname === "/import-export") return "Import & Export";
   if (pathname.startsWith("/planned/")) {
     const slug = pathname.split("/").filter(Boolean).pop() || "Planned";
