@@ -1,8 +1,8 @@
 # Release Report — Email Removal and Salesforce-Style Restructure
 
 - **Created:** 2026-12-19
-- **Code commit:** `c63a165` (Release A/B implementation) plus this documentation commit
-- **Status:** **CODE COMPLETE — LOCAL/CI/PREVIEW VERIFIED; PRODUCTION NOT APPLIED.** Migrations `022_salesforce_restructure.sql` and `023_reset_business_data.sql` are verified on local PostgreSQL 16 and CI PostgreSQL, but **have not been applied to production**. Production backup, migration, data reset and deployment remain blocked pending Julius's explicit C-18 command.
+- **Code commit:** `c63a165` (Release A/B implementation); production deployed from `bc9f903` (docs commit over the same code)
+- **Status:** **PRODUCTION LIVE AND VERIFIED (2026-12-19).** Under Julius's explicit C-18 permission on 2026-12-19: fresh verified encrypted backup `coldprime-backup-17` (run `50450324122`) → `022_salesforce_restructure.sql` + `023_reset_business_data.sql` applied strictly/transactionally → schema audit **28 models, 57/57 FKs, 97/97 indexes, 0 drift** → production deployment `dpl_5G5ZAv9Zdmse9P2626HmESo4Eth1` (`bc9f903`) → smoke green. Business data reset is empty as approved; reference/config data preserved. Restore point: `coldprime-backup-17` (artifact `17293459804`, expires 2027-01-18).
 
 ## 1. Scope delivered
 
@@ -73,17 +73,43 @@ Both jobs succeeded (workflow https://github.com/opticoreph2026-cell/coldprime-c
 - Auth-protected paths without a session (`/`, `/dashboard`, `/accreditations`, `/opportunities`, `/contacts`, `/leads`, `/projects`) → **307** to `/login?callbackUrl=...` as expected.
 - `/api/auth/csrf` on Preview → **500** `MissingSecret`. Vercel logs confirm `[auth][error] MissingSecret: Please define a secret`. The Preview environment has no Vercel env vars (`vercel env ls preview` returned none), so authenticated API/page smoke is not possible there. Preview is intentionally env-less/non-mutating and cannot point at production or run migrations. Production `/api/auth/csrf` remains **200**.
 
-## 3. Production rollout — blocked pending C-18
+## 3. Production rollout — executed and verified (2026-12-19)
 
-No production DDL, backup, data deletion or deployment was performed in this release. Production remains at the pre-`022` schema and previous deployment.
+Julius gave explicit C-18 permission on 2026-12-19. No production action was taken before that permission.
 
-Required sequence after Julius's explicit C-18 command:
+### 3.1 Fresh verified encrypted backup (pre-022)
 
-1. Take a fresh encrypted production backup and verify restore (CI/backup pipeline).
-2. Choose a low-activity window.
-3. Apply `022_salesforce_restructure.sql` then `023_reset_business_data.sql` with `--strict --transactional`.
-4. Run schema/row reconciliation and verification (schema audit, restructure verification on production).
-5. Deploy the verified build immediately after migrations.
-6. Run production smoke tests (login/dashboard/pages/APIs/redirects; expected data-reset empty state).
+- Workflow run: GitHub Actions **Backup** run `50450324122` (`workflow_dispatch`, main `bc9f903`), green in 1m52s.
+- Log: `BACKUP_OK file=coldprime-2026-12-19T05-44-16-476Z.dump.enc bytes=154596 sha256=09a6fcfc96ed9d28d56839cfc1e6113c513634750451639fd856346e71e8df53 tables=29`; `VERIFY_OK file=coldprime-2026-12-19T05-44-16-476Z.dump.enc tables=29 rows=757 sha256=09a6fcfc96ed9d28d56839cfc1e6113c513634750451639fd856346e71e8df53`.
+- Artifact `coldprime-backup-17` (ID `17293459804`, 156,737 bytes, created `2026-12-19T05:44:41Z`, expires `2027-01-18T05:44:40Z`, zip digest `sha256:a58d256e0f5fad91bd52b7fd25a42563e3b5d1e7cc4157c89de01389b064cd24`). This is the authoritative pre-022 restore point.
 
-**Warning:** `023_reset_business_data.sql` intentionally deletes production business data per the approved reset list. Do not run it without the fresh verified backup and explicit C-18 approval.
+### 3.2 Read-only production preflight (before 022)
+
+Confirmed PostgreSQL 17.6 on the Supabase session pooler, **29 public tables**, pre-022 shape:
+
+- `accreditations` absent; `email_templates` and `email_logs` present; `EmailStatus` enum and `LeadType.ACCREDITATION` present.
+- Legacy columns present: `companies.accreditation_status/submitted_at/decision_at`, `companies.outreach_status/last_emailed_at/last_replied_at`, `contacts.email_opt_out/email_opt_out_at`, `users.signature_email`.
+- Baseline rows: companies 129, contacts 15, leads 0, opportunities 1 (`PROJECT_BID`), activities 0, projects 0, documents 0, email_templates 18, email_logs 154, vendors 0, products 0, import_batches 0, EventOutbox 0, weekly_report_notes 1, RateLimit 18; preserved tables branches 2, users 3, status_definitions 160, document_sequences 1, audit_logs 255, permission_sets 0, saved_views 0.
+
+### 3.3 Migration application and reconciliation
+
+1. `022_salesforce_restructure.sql --strict --transactional` → `OK (STRICT): 022_salesforce_restructure.sql (22/22 statements applied)`.
+2. Intermediate verification: `db-schema-audit.ts` → **28 models, 57/57 FKs, 97/97 indexes, 0 drift**; 28 public tables; `email_templates`/`email_logs`/`EmailStatus` removed; `accreditations` created; `LeadType` now `DESIGN_PARTNERSHIP, PROJECT_BID`; legacy columns remaining **0**; preserved counts unchanged (branches 2, users 3, status_definitions 160, document_sequences 1, audit_logs 255). Migrated accreditation rows: 0 (no production company had non-default legacy accreditation state; no legacy `ACCREDITATION` opportunities existed).
+3. `023_reset_business_data.sql --strict --transactional`: first connect attempt failed before opening a transaction with a TLS socket reset (`ECONNRESET`); a read-only count check confirmed no rows changed (companies 129, contacts 15, opportunities 1, weekly_report_notes 1, RateLimit 18). Retry → `OK (STRICT): 023_reset_business_data.sql (19/19 statements applied)`.
+4. Post-023 verification: `db-schema-audit.ts` → **28 models, 57/57 FKs, 97/97 indexes, 0 drift**; all approved delete-list tables zero (companies, contacts, leads, opportunities, accreditations, projects, activities, competitors, account_relationships, opportunity_contact_roles, vendors, vendor_contacts, vendor_materials, products, documents, import_batches, weekly_report_notes, EventOutbox, RateLimit); preserved counts unchanged: branches 2, users 3, status_definitions 160, document_sequences 1, audit_logs 255, permission_sets 0, permission_set_capabilities 0, saved_views 0; legacy columns remaining 0.
+
+### 3.4 Production deployment
+
+- Active production deployment: `dpl_5G5ZAv9Zdmse9P2626HmESo4Eth1` (`https://coldprime-dit19btsf-opticoreph2026-9248s-projects.vercel.app`), target `production`, state `READY`, commit **`bc9f903`** (`Record email removal and restructure release verification`), aliased to `https://coldprime-crm.vercel.app`.
+- Timing note: the deployment became READY at `2026-12-19T05:45:23Z` during the rollout window (after backup completed) and before `022`/`023` finished. No production error logs were recorded for this deployment, and post-migration smoke passed.
+
+### 3.5 Production smoke (read-only / non-mutating)
+
+- `scripts/test-live-dashboard.ts`: login OK; dashboard fields all zero/empty as expected; `/dashboard`, `/admin/statuses`, `/vendors`, `/companies`, `/opportunities`, `/leads`, `/contacts`, `/projects`, `/accreditations`, `/activities`, `/users`, `/import-export` → **200**.
+- `scripts/test-live-restructure.ts`: login OK; `/api/status-definitions?type=opportunity` → 200 (**16**), `?type=lead` → 200 (**5**); companies, accreditations (list + `UNDER_REVIEW` filter), opportunities (`PROJECT_BID`), leads, competitors, documents APIs → 200; `/accreditations`, `/companies`, `/leads`, `/opportunities` → 200.
+- `scripts/test-live-sweep.ts`: all API GETs 200 (`/api/reports` 302 expected), no 5xx; all page GETs 200; `RESULT: sweep clean - no 5xx anywhere`.
+- `scripts/test-live-layout.ts`: `RESULT: all 10 markup checks passed`.
+- Redirects/assets: `/emails` & `/emails/compose` & `/email-templates` → 308 `/dashboard`; `/bids` → 308 `/opportunities`; `/bids/abc` → 308 `/opportunities/abc`; `/accreditation` → 308 `/accreditations`; `/accreditation/test` → 308 `/accreditations/test`; `/login`, `/manifest.webmanifest`, `/brand/Coldprime%20Logo.png`, `/api/auth/csrf` → 200; unauthenticated protected paths (`/`, `/dashboard`, `/accreditations`, `/opportunities`, `/leads`, `/projects`, `/companies`, `/contacts`) → 307 to `/login?callbackUrl=...`.
+- Post-smoke data check: business/reset tables remain empty; preserved config/history counts unchanged; one `RateLimit` row was created by the login rate limiter during smoke.
+
+**Data-reset warning:** `023_reset_business_data.sql` permanently deleted the approved pre-existing production business data (129 companies, 15 contacts, 1 opportunity, 18 email templates, 154 email log rows, 1 weekly report note and the other approved delete-list rows). Recovery requires restoring `coldprime-backup-17` per `docs/RUNBOOK_BACKUP.md`; no rollback was performed.
