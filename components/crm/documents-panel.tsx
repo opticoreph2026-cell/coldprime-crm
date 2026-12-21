@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ExternalLink, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { DOCUMENT_CATEGORIES } from "@/lib/enums";
+import { isSafeHttpUrl } from "@/lib/validations/document";
 import type { Document } from "@/lib/types";
 import {
   Badge,
@@ -36,6 +37,10 @@ export function DocumentsPanel({
   const addDocument = async () => {
     if (!form.fileName.trim() || !form.fileUrl.trim()) {
       setError("File name and URL are required.");
+      return;
+    }
+    if (!isSafeHttpUrl(form.fileUrl)) {
+      setError("File URL must start with http:// or https://.");
       return;
     }
     setSaving(true);
@@ -127,15 +132,21 @@ export function DocumentsPanel({
                   <Badge color="gray">{d.category}</Badge>
                 </td>
                 <td>
-                  <a
-                    href={d.fileUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-brand hover:underline"
-                  >
-                    {d.fileName}
-                    <ExternalLink size={12} />
-                  </a>
+                  {isSafeHttpUrl(d.fileUrl) ? (
+                    <a
+                      href={d.fileUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="inline-flex items-center gap-1 text-brand hover:underline"
+                    >
+                      {d.fileName}
+                      <ExternalLink size={12} />
+                    </a>
+                  ) : (
+                    <span className="text-ink-muted" title="Blocked non-HTTP(S) link">
+                      {d.fileName} (invalid URL)
+                    </span>
+                  )}
                 </td>
                 <td className="whitespace-nowrap">
                   {new Date(d.createdAt).toLocaleDateString("en-PH")}

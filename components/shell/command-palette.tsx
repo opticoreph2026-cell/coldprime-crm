@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Command } from "cmdk";
 import {
   ArrowRight,
+  Award,
+  BadgeCheck,
   Building2,
   CornerDownLeft,
   FolderKanban,
@@ -13,7 +15,6 @@ import {
   Search,
   ShoppingBag,
   Target,
-  Award,
   User,
 } from "lucide-react";
 import type { AppDefinition, QuickCreateAction } from "@/lib/apps";
@@ -36,6 +37,7 @@ const ENTITY_META: Record<
   contact: { label: "Contact", icon: User },
   opportunity: { label: "Opportunity", icon: Target },
   lead: { label: "Lead", icon: Inbox },
+  accreditation: { label: "Accreditation", icon: BadgeCheck },
   competitor: { label: "Competitor", icon: Award },
   project: { label: "Project", icon: FolderKanban },
   vendor: { label: "Vendor", icon: ShoppingBag },

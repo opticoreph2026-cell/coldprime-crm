@@ -324,5 +324,19 @@ describe("competitor, status, company and document validation schemas", () => {
       documentCreateSchema.safeParse({ category: "Contract", fileName: "", fileUrl: "https://x" })
         .success
     ).toBe(false);
+    expect(
+      documentCreateSchema.safeParse({
+        category: "Contract",
+        fileName: "xss.pdf",
+        fileUrl: "javascript:alert(1)",
+      }).success
+    ).toBe(false);
+    expect(
+      documentCreateSchema.safeParse({
+        category: "Contract",
+        fileName: "local.pdf",
+        fileUrl: "not-a-url",
+      }).success
+    ).toBe(false);
   });
 });

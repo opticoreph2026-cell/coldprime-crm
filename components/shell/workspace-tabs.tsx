@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { resolveRouteLabel } from "@/lib/objects";
+import { CRM_OBJECT_LIST, resolveRouteLabel } from "@/lib/objects";
 
 export interface WorkspaceTab {
   path: string;
@@ -66,10 +66,13 @@ export function WorkspaceTabs() {
     });
   }, [pathname, hydrated]);
 
-  // For detail pages (/companies/[id], /vendors/[id]), pick up the record title once rendered.
+  // For object detail pages (/companies/[id], /leads/[id], etc.), pick up the record title once rendered.
   useEffect(() => {
     if (!hydrated || !pathname) return;
-    if (!pathname.startsWith("/companies/") && !pathname.startsWith("/vendors/")) return;
+    const isDetailRoute = CRM_OBJECT_LIST.some(
+      (obj) => obj.detailHrefPrefix && pathname.startsWith(obj.detailHrefPrefix)
+    );
+    if (!isDetailRoute) return;
 
     const timer = setTimeout(() => {
       const heading = document.querySelector("#main-content h1")?.textContent?.trim();

@@ -7,7 +7,7 @@ import { accessErrorResponse } from "@/lib/api-errors";
 
 export interface SearchResultItem {
   id: string;
-  entity: "company" | "contact" | "opportunity" | "lead" | "project" | "vendor" | "competitor";
+  entity: "company" | "contact" | "opportunity" | "lead" | "accreditation" | "project" | "vendor" | "competitor";
   title: string;
   subtitle: string;
   href: string;
@@ -28,7 +28,7 @@ export async function GET(request: Request) {
       [field]: { contains: q, mode: Prisma.QueryMode.insensitive },
     });
 
-    const [companies, contacts, opportunities, leads, projects, vendors, competitors] = await Promise.all([
+    const [companies, contacts, opportunities, leads, accreditations, projects, vendors, competitors] = await Promise.all([
       prisma.company.findMany({
         where: {
           ...branchFilter,
@@ -95,6 +95,24 @@ export async function GET(request: Request) {
           companyName: true,
           contactName: true,
           status: true,
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 5,
+      }),
+      prisma.accreditation.findMany({
+        where: {
+          ...branchFilter,
+          deletedAt: null,
+          OR: [
+            { company: { name: { contains: q, mode: Prisma.QueryMode.insensitive } } },
+            { company: { registeredName: { contains: q, mode: Prisma.QueryMode.insensitive } } },
+            ci("notes"),
+          ],
+        },
+        select: {
+          id: true,
+          status: true,
+          company: { select: { name: true } },
         },
         orderBy: { updatedAt: "desc" },
         take: 5,
@@ -166,14 +184,21 @@ export async function GET(request: Request) {
         entity: "lead" as const,
         title: l.title || l.companyName || l.contactName || "Lead inquiry",
         subtitle: `Lead · ${l.status}`,
-        href: `/leads?open=${l.id}`,
+        href: `/leads/${l.id}`,
+      })),
+      ...accreditations.map((a) => ({
+        id: `accreditation-${a.id}`,
+        entity: "accreditation" as const,
+        title: a.company.name,
+        subtitle: `Accreditation · ${a.status.replace(/_/g, " ")}`,
+        href: `/accreditations/${a.id}`,
       })),
       ...projects.map((p) => ({
         id: `project-${p.id}`,
         entity: "project" as const,
         title: p.projectName,
         subtitle: `${p.company.name} · ${p.status}`,
-        href: "/projects",
+        href: `/projects/${p.id}`,
       })),
       ...vendors.map((v) => ({
         id: `vendor-${v.id}`,
