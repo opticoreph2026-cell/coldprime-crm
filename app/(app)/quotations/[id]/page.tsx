@@ -31,6 +31,7 @@ import {
   Button,
   ErrorBanner,
   FormField,
+  IntegerInput,
   LoadingState,
   Modal,
   MoneyInput,
@@ -93,6 +94,16 @@ interface RevisionMeta {
     margin?: string;
     amountInWordsExclusive?: string;
     amountInWordsInclusive?: string;
+    sections?: Array<{
+      section: string;
+      order: number;
+      lineCount: number;
+      clientMaterial: string;
+      clientLabor: string;
+      clientTotalBeforeDiscount: string;
+      clientDiscount: string;
+      clientNet: string;
+    }>;
   };
   netExclusive: string;
   vatAmount: string;
@@ -157,6 +168,17 @@ const DEFAULT_CATEGORIES = [
   "E. TESTING AND COMMISSIONING",
 ];
 
+const DEFAULT_SECTION_HINTS = [
+  "General Requirements",
+  "Ground Floor",
+  "Second Floor",
+  "Roof Deck",
+];
+
+const DEFAULT_UNIT_HINTS = ["unit", "set", "lot", "pcs", "m", "length", "roll", "ls"];
+
+const DEFAULT_EQUIP_HINTS = ["VRV", "SPLIT - RA", "SPLIT - SA", "WINDOW"];
+
 function newBlankLine(index: number): QuotationLineRow {
   return {
     id: `temp-${Date.now()}-${index}`,
@@ -207,6 +229,10 @@ export default function QuotationBuilderPage() {
   const [extraDiscount, setExtraDiscount] = useState("0.00");
   const [vatDisplayMode, setVatDisplayMode] = useState<"exclusive" | "inclusive" | "both">("exclusive");
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
 
   // Modals & ClickUp metadata
   const [assignableUsers, setAssignableUsers] = useState<{ id: string; name: string; role: string }[]>([]);
@@ -261,7 +287,15 @@ export default function QuotationBuilderPage() {
     fetchQuotation();
   }, [fetchQuotation]);
 
-  useCrmSync(["quotation", "opportunity", "company", "notification"], () => fetchQuotation());
+  useCrmSync(["quotation", "opportunity", "company", "notification"], () => {
+    if (dirtyRef.current) {
+      toast.info("Quotation updated elsewhere. Save or refresh when ready.", {
+        id: "quotation-sync-dirty",
+      });
+      return;
+    }
+    fetchQuotation();
+  });
 
   useEffect(() => {
     fetch("/api/users/assignable")
@@ -374,6 +408,10 @@ export default function QuotationBuilderPage() {
 
   const handleStatusChange = async (nextStatus: string) => {
     if (!quote) return;
+    if (dirtyRef.current && (nextStatus === "ISSUED" || nextStatus === "ACCEPTED")) {
+      toast.error(`Save your unsaved BOQ edits before marking quotation ${nextStatus}`);
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch(`/api/quotations/${quote.id}`, {
@@ -383,6 +421,9 @@ export default function QuotationBuilderPage() {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (Array.isArray(data.findings)) {
+          setQuote((prev) => (prev ? { ...prev, findings: data.findings } : prev));
+        }
         toast.error(data.error || "Failed to update status");
         return;
       }
@@ -391,7 +432,21 @@ export default function QuotationBuilderPage() {
         : "";
       toast.success(`Status updated to ${nextStatus}${autoMsg}`);
       notifyCrmMutation(["quotation", "opportunity", "company", "dashboard", "notification"]);
-      await fetchQuotation();
+      if (dirtyRef.current) {
+        setQuote((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: data.status ?? nextStatus,
+                version: data.version ?? prev.version + 1,
+                issuedAt: data.issuedAt ?? prev.issuedAt,
+                acceptedAt: data.acceptedAt ?? prev.acceptedAt,
+              }
+            : prev
+        );
+      } else {
+        await fetchQuotation();
+      }
     } finally {
       setBusy(false);
     }
@@ -423,7 +478,22 @@ export default function QuotationBuilderPage() {
           : "Quotation details updated"
       );
       notifyCrmMutation(["quotation", "opportunity", "dashboard", "notification"]);
-      await fetchQuotation();
+      if (dirtyRef.current) {
+        setQuote((prev) =>
+          prev
+            ? {
+                ...prev,
+                version: data.version ?? prev.version + 1,
+                assignee: data.assignee !== undefined ? data.assignee : prev.assignee,
+                assignedBy: data.assignedBy !== undefined ? data.assignedBy : prev.assignedBy,
+                priority: data.priority ?? prev.priority,
+                dueDate: data.dueDate !== undefined ? data.dueDate : prev.dueDate,
+              }
+            : prev
+        );
+      } else {
+        await fetchQuotation();
+      }
     } finally {
       setBusy(false);
     }
@@ -501,8 +571,15 @@ export default function QuotationBuilderPage() {
         toast.error(data.error || "BOQ import failed");
         return;
       }
-      toast.success(`Imported ${data.importedCount} BOQ rows`);
+      if (Array.isArray(data.parseErrors) && data.parseErrors.length > 0) {
+        toast.warning(
+          `Imported ${data.importedCount} BOQ rows (${data.parseErrors.length} skipped: ${data.parseErrors[0]})`
+        );
+      } else {
+        toast.success(`Imported ${data.importedCount} BOQ rows`);
+      }
       setImportOpen(false);
+      notifyCrmMutation(["quotation", "opportunity", "dashboard"]);
       await fetchQuotation(activeRev.revisionNumber, null);
     } finally {
       setBusy(false);
@@ -523,6 +600,15 @@ export default function QuotationBuilderPage() {
     ]);
     setNewGroupName("");
     setDirty(true);
+  };
+
+  const removeOptionGroup = (groupId: string, name: string) => {
+    setOptionGroups((prev) => prev.filter((g) => g.id !== groupId));
+    setLines((prev) =>
+      prev.map((l) => (l.optionGroupId === groupId ? { ...l, optionGroupId: null } : l))
+    );
+    setDirty(true);
+    toast.info(`Removed "${name}" option group (lines moved to Base Scope; save to persist)`);
   };
 
   const addFromItemMaster = (item: ItemMasterPick) => {
@@ -578,10 +664,16 @@ export default function QuotationBuilderPage() {
     );
   }, [itemCatalog, catalogSearch]);
 
-  if (loading) return <LoadingState message="Loading Quotation Builder..." />;
+  if (loading) {
+    return (
+      <div className="page page-center">
+        <LoadingState message="Loading Quotation Builder..." />
+      </div>
+    );
+  }
   if (error || !quote) {
     return (
-      <div>
+      <div className="page page-center">
         <ErrorBanner message={error || "Quotation not found"}>
           <Button variant="secondary" size="sm" onClick={() => fetchQuotation()}>
             Retry
@@ -595,7 +687,7 @@ export default function QuotationBuilderPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 p-4 sm:p-5">
       {/* Header Bar */}
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-line bg-white p-4 shadow-xs">
         <div>
@@ -853,7 +945,9 @@ export default function QuotationBuilderPage() {
               </div>
             </div>
             <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
-              <div className="text-[11px] text-ink-muted">12% VAT</div>
+              <div className="text-[11px] text-ink-muted">
+                {((activeRev?.pricingProfile?.vatRateBps ?? 1200) / 100).toFixed(0)}% VAT
+              </div>
               <div className="mt-0.5 text-[14px] font-semibold text-ink">
                 {fmtMoney(activeRev?.vatAmount)}
               </div>
@@ -876,6 +970,26 @@ export default function QuotationBuilderPage() {
               </div>
             )}
           </div>
+
+          {activeRev?.totals?.sections && activeRev.totals.sections.length > 0 && (
+            <div className="mt-3 border-t border-line/70 pt-3">
+              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Section Subtotals (Net Exclusive)
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {activeRev.totals.sections.map((sec) => (
+                  <div
+                    key={sec.section}
+                    className="rounded border border-line/70 bg-[#fafaf9] px-2.5 py-1 text-[11.5px]"
+                  >
+                    <span className="font-medium text-ink">{sec.section}</span>{" "}
+                    <span className="text-ink-muted">({sec.lineCount})</span>:{" "}
+                    <span className="font-semibold text-ink">{fmtMoney(sec.clientNet)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-line pt-3 text-[12.5px]">
             <label className="flex items-center gap-1.5">
@@ -937,11 +1051,11 @@ export default function QuotationBuilderPage() {
             ) : (
               <div className="space-y-1.5">
                 {optionGroups.map((g, idx) => (
-                  <label
+                  <div
                     key={g.id}
-                    className="flex items-center justify-between rounded border border-line/70 px-2.5 py-1.5 text-[12.5px]"
+                    className="flex items-center justify-between gap-2 rounded border border-line/70 px-2.5 py-1.5 text-[12.5px]"
                   >
-                    <span className="flex items-center gap-2">
+                    <label className="flex cursor-pointer items-center gap-2">
                       <input
                         type="checkbox"
                         checked={g.isSelected}
@@ -958,11 +1072,23 @@ export default function QuotationBuilderPage() {
                       <span className={g.isSelected ? "font-medium text-ink" : "text-ink-muted line-through"}>
                         {g.name}
                       </span>
-                    </span>
-                    <Badge color={g.isSelected ? "green" : "gray"}>
-                      {g.isSelected ? "Included" : "Excluded"}
-                    </Badge>
-                  </label>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <Badge color={g.isSelected ? "green" : "gray"}>
+                        {g.isSelected ? "Included" : "Excluded"}
+                      </Badge>
+                      {canWrite && !isFrozen && (
+                        <button
+                          type="button"
+                          onClick={() => removeOptionGroup(g.id, g.name)}
+                          className="rounded p-0.5 text-ink-muted hover:bg-red-50 hover:text-red-700"
+                          title={`Delete option group "${g.name}"`}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 ))}
               </div>
             )}
@@ -1031,6 +1157,24 @@ export default function QuotationBuilderPage() {
           )}
         </div>
 
+        <datalist id="boq-sections">
+          {Array.from(new Set([...DEFAULT_SECTION_HINTS, ...lines.map((l) => l.section).filter(Boolean)])).map(
+            (s) => (
+              <option key={s} value={s} />
+            )
+          )}
+        </datalist>
+        <datalist id="boq-units">
+          {DEFAULT_UNIT_HINTS.map((u) => (
+            <option key={u} value={u} />
+          ))}
+        </datalist>
+        <datalist id="boq-equip-types">
+          {DEFAULT_EQUIP_HINTS.map((t) => (
+            <option key={t} value={t} />
+          ))}
+        </datalist>
+
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[12.5px]">
             <thead>
@@ -1044,6 +1188,8 @@ export default function QuotationBuilderPage() {
                 <th className="px-2.5 py-2 w-28">Equip Type</th>
                 {canViewCost && <th className="px-2.5 py-2 w-28">Mat Cost</th>}
                 {canViewCost && <th className="px-2.5 py-2 w-28">Lab Cost</th>}
+                {canViewCost && <th className="px-2.5 py-2 w-32">Supplier</th>}
+                <th className="px-2.5 py-2 w-20">Lead Days</th>
                 {optionGroups.length > 0 && <th className="px-2.5 py-2 w-32">Option Group</th>}
                 <th className="px-2.5 py-2 text-right">Unit Price</th>
                 <th className="px-2.5 py-2 text-right">Client Total</th>
@@ -1054,7 +1200,12 @@ export default function QuotationBuilderPage() {
               {lines.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={canViewCost ? 13 : 11}
+                    colSpan={
+                      10 +
+                      (canViewCost ? 3 : 0) +
+                      (optionGroups.length > 0 ? 1 : 0) +
+                      (canWrite && !isFrozen ? 1 : 0)
+                    }
                     className="p-8 text-center text-[13px] text-ink-muted"
                   >
                     No BOQ lines yet. Add items from Item Master, add a blank line, or import an Excel BOQ.
@@ -1068,6 +1219,7 @@ export default function QuotationBuilderPage() {
                       <td className="px-2.5 py-1.5 text-ink-muted">{idx + 1}</td>
                       <td className="px-1.5 py-1.5">
                         <input
+                          list="boq-sections"
                           value={line.section}
                           disabled={disabled}
                           onChange={(e) => updateLine(idx, { section: e.target.value })}
@@ -1118,6 +1270,7 @@ export default function QuotationBuilderPage() {
                       </td>
                       <td className="px-1.5 py-1.5">
                         <input
+                          list="boq-units"
                           value={line.unit}
                           disabled={disabled}
                           onChange={(e) => updateLine(idx, { unit: e.target.value })}
@@ -1126,6 +1279,7 @@ export default function QuotationBuilderPage() {
                       </td>
                       <td className="px-1.5 py-1.5">
                         <input
+                          list="boq-equip-types"
                           value={line.equipmentType || ""}
                           disabled={disabled}
                           onChange={(e) =>
@@ -1159,6 +1313,34 @@ export default function QuotationBuilderPage() {
                           />
                         </td>
                       )}
+                      {canViewCost && (
+                        <td className="px-1.5 py-1.5">
+                          <input
+                            value={line.supplier || ""}
+                            disabled={disabled}
+                            onChange={(e) =>
+                              updateLine(idx, { supplier: e.target.value || null })
+                            }
+                            placeholder="Supplier..."
+                            className="w-28 text-[12px]"
+                          />
+                        </td>
+                      )}
+                      <td className="px-1.5 py-1.5">
+                        <IntegerInput
+                          value={line.leadTimeDays !== null && line.leadTimeDays !== undefined ? String(line.leadTimeDays) : ""}
+                          min={0}
+                          max={3650}
+                          disabled={disabled}
+                          placeholder="—"
+                          onChange={(val) =>
+                            updateLine(idx, {
+                              leadTimeDays: val === "" ? null : parseInt(val, 10),
+                            })
+                          }
+                          className="w-16 text-right text-[12px]"
+                        />
+                      </td>
                       {optionGroups.length > 0 && (
                         <td className="px-1.5 py-1.5">
                           <select

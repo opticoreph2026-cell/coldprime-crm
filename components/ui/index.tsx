@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef } from "react";
+import { createPortal } from "react-dom";
 import { AlertCircle, CheckCircle2, Search, X } from "lucide-react";
 import { useDialogFocus } from "@/lib/dialog-focus";
 import { IaqLoader } from "@/components/brand/iaq-loader";
@@ -18,10 +19,10 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
 
   if (!open) return null;
 
-  return (
+  const dialog = (
     <div
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-ink/45 px-4 pb-4 pt-[6vh] backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/45 p-4 backdrop-blur-[1px]"
     >
       <div
         ref={dialogRef}
@@ -29,10 +30,10 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[86vh] w-full overflow-y-auto rounded-lg border border-line bg-white shadow-[0_24px_48px_rgba(0,0,0,0.22)] focus:outline-none"
+        className="flex max-h-[90vh] w-full flex-col overflow-hidden rounded-lg border border-line bg-white shadow-[0_24px_48px_rgba(0,0,0,0.22)] focus:outline-none"
         style={{ maxWidth: width }}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between rounded-t-lg border-b border-line bg-white px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-between border-b border-line bg-white px-5 py-3.5">
           <h2 className="m-0 text-[15px] font-semibold text-ink">{title}</h2>
           <button
             type="button"
@@ -43,15 +44,18 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
             <X size={17} />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
         {footer && (
-          <div className="sticky bottom-0 z-10 flex justify-end gap-2 rounded-b-lg border-t border-line bg-[#fafaf9] px-5 py-3">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-line bg-[#fafaf9] px-5 py-3">
             {footer}
           </div>
         )}
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") return dialog;
+  return createPortal(dialog, document.body);
 }
 
 export function ConfirmDialog({ open, title = "Are you sure?", message, confirmLabel = "Delete", cancelLabel = "Cancel", danger = true, busy = false, onConfirm, onCancel }: {

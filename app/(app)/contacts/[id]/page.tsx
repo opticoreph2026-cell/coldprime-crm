@@ -191,8 +191,9 @@ export default function ContactDetailPage() {
 
       <ErrorBanner message={error} />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <section className="rounded-md border border-line bg-white p-4 lg:col-span-2">
+      <div className="page-scroll">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <section className="rounded-md border border-line bg-white p-4 lg:col-span-2">
           <h2 className="mb-3 text-[13px] font-semibold text-ink">Contact details</h2>
           <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
             <div>
@@ -278,6 +279,7 @@ export default function ContactDetailPage() {
           </Table>
         )}
       </section>
+      </div>
 
       <Modal open={editOpen} title="Edit Contact" onClose={() => setEditOpen(false)}>
         <form onSubmit={save}>

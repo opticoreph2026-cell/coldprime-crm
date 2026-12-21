@@ -15,6 +15,7 @@ import {
   type RawQuotationRevision,
 } from "@/lib/quotations/project";
 import { toDateOrNull } from "@/lib/opportunities/util";
+import { todayPH } from "@/lib/dates";
 import { formatManilaDateTime, notifyRecordUpdate } from "@/lib/notifications";
 
 export async function GET(request: Request) {
@@ -247,6 +248,8 @@ export async function POST(request: Request) {
         laborMarkupBpsOverride: number | null;
       }> = [];
 
+      let effectiveBranchId = branchId;
+
       if (body.templateQuotationId) {
         const templateQuote = await tx.quotation.findFirst({
           where: { id: body.templateQuotationId, ...branchFilter, deletedAt: null },
@@ -263,6 +266,9 @@ export async function POST(request: Request) {
         if (!templateQuote) {
           throw new Error("TEMPLATE_NOT_FOUND");
         }
+        if (!linkedOpportunity && !companyId) {
+          effectiveBranchId = templateQuote.branchId;
+        }
         const sourceRev =
           templateQuote.revisions.find(
             (r) => r.revisionNumber === templateQuote.currentRevisionNumber
@@ -271,7 +277,7 @@ export async function POST(request: Request) {
           templateProfile = normalizeStoredProfile(sourceRev.pricingProfile);
           templateProfile = {
             ...templateProfile,
-            quoteDate: new Date().toISOString().slice(0, 10),
+            quoteDate: todayPH(),
             vatDisplayMode: body.vatDisplayMode,
           };
           templateOptionGroups = sourceRev.optionGroups;
@@ -283,7 +289,7 @@ export async function POST(request: Request) {
 
       const quotation = await tx.quotation.create({
         data: {
-          branchId,
+          branchId: effectiveBranchId,
           opportunityId: linkedOpportunity?.id ?? null,
           companyId,
           ownerId: linkedOpportunity?.ownerId ?? session.id,

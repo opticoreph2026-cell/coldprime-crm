@@ -619,8 +619,9 @@ export default function OpportunityDetailPage() {
         {bidCountdown && <Badge color={bidCountdown.tone}>{bidCountdown.label}</Badge>}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
+      <div className="page-scroll">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="space-y-4 lg:col-span-2">
           {/* Financial Summary */}
           <section className="rounded-md border border-line bg-white p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1013,6 +1014,7 @@ export default function OpportunityDetailPage() {
             )}
           </section>
         </aside>
+        </div>
       </div>
 
       <Modal open={editOpen} title="Edit Opportunity" onClose={() => setEditOpen(false)}>

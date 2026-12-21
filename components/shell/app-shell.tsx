@@ -705,7 +705,7 @@ export function AppShell({
       <WorkspaceTabs />
 
       <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-hidden focus:outline-none">
-        <div key={pathname} className="page-fade-in h-full">
+        <div key={pathname} className="page-fade-in h-full overflow-y-auto">
           {children}
         </div>
       </main>

@@ -1,6 +1,13 @@
 import type { PriceBookEntry, PricingProfile, QuoteLine } from "@/lib/pricing/types";
+import { divide, formatDecimal, isZero, parseDecimal, parseQuantity } from "@/lib/pricing/decimal";
 import { normalizeStoredProfile, runQuotationPricing } from "@/lib/quotations/defaults";
 import type { Prisma } from "@/lib/prisma/client/client";
+
+function computeDecimalUnitPrice(totalStr: string, qtyStr: string): string {
+  const qty = parseQuantity(qtyStr);
+  if (isZero(qty)) return "0.00";
+  return formatDecimal(divide(parseDecimal(totalStr), qty), 2);
+}
 
 export interface QuotationAccess {
   canViewCost: boolean;
@@ -165,6 +172,14 @@ export function projectQuotationRevisionForViewer(
     delete rawTotals.internalMaterial;
     delete rawTotals.internalLabor;
     delete rawTotals.internalTotal;
+    if (Array.isArray(rawTotals.sections)) {
+      rawTotals.sections = rawTotals.sections.map((sec) => {
+        if (!sec || typeof sec !== "object") return sec;
+        const copy = { ...(sec as Record<string, unknown>) };
+        delete copy.internalTotal;
+        return copy;
+      });
+    }
   }
   if (!access.canViewMargin) {
     delete rawTotals.margin;
@@ -349,31 +364,33 @@ export async function recomputeAndPersistRevision(
         })
       : null;
 
+  const dbLineById = new Map(dbLines.map((l) => [l.id, l]));
   const pricedByLineId = new Map<
     string,
-    { clientUnitPrice: string; clientLineTotal: string; internalLineTotal: string }
+    {
+      clientUnitPrice: string;
+      clientLineTotal: string;
+      internalLineTotal: string;
+      priceBookEntryId: string | null;
+    }
   >();
 
   for (const pl of selectedResult.pricing.lines) {
-    const qtyNum = Number(pl.quantity);
-    const totalNum = Number(pl.client.total);
-    const unitPrice = qtyNum > 0 ? (totalNum / qtyNum).toFixed(2) : "0.00";
     pricedByLineId.set(pl.lineId, {
-      clientUnitPrice: unitPrice,
+      clientUnitPrice: computeDecimalUnitPrice(pl.client.total, pl.quantity),
       clientLineTotal: pl.client.total,
       internalLineTotal: pl.internal.total,
+      priceBookEntryId: pl.priceBookEntryId ?? dbLineById.get(pl.lineId)?.priceBookEntryId ?? null,
     });
   }
 
   if (unselectedResult) {
     for (const pl of unselectedResult.pricing.lines) {
-      const qtyNum = Number(pl.quantity);
-      const totalNum = Number(pl.client.total);
-      const unitPrice = qtyNum > 0 ? (totalNum / qtyNum).toFixed(2) : "0.00";
       pricedByLineId.set(pl.lineId, {
-        clientUnitPrice: unitPrice,
+        clientUnitPrice: computeDecimalUnitPrice(pl.client.total, pl.quantity),
         clientLineTotal: pl.client.total,
         internalLineTotal: pl.internal.total,
+        priceBookEntryId: pl.priceBookEntryId ?? dbLineById.get(pl.lineId)?.priceBookEntryId ?? null,
       });
     }
   }
@@ -388,23 +405,27 @@ export async function recomputeAndPersistRevision(
           clientUnitPrice: computed.clientUnitPrice,
           clientLineTotal: computed.clientLineTotal,
           internalLineTotal: computed.internalLineTotal,
+          priceBookEntryId: computed.priceBookEntryId,
         },
       });
     })
   );
 
-  const totals = selectedResult.pricing.totals;
+  const totals = {
+    ...selectedResult.pricing.totals,
+    sections: selectedResult.pricing.sections,
+  };
   const updatedRevision = await tx.quotationRevision.update({
     where: { id: revisionId },
     data: {
       pricingProfile: profileInput as unknown as Prisma.InputJsonValue,
       totals: totals as unknown as Prisma.InputJsonValue,
-      netExclusive: totals.netExclusive,
-      vatAmount: totals.vat,
-      discountAmount: totals.totalDiscount,
-      grossInclusive: totals.grossInclusive,
-      internalCost: totals.internalTotal,
-      marginAmount: totals.margin,
+      netExclusive: selectedResult.pricing.totals.netExclusive,
+      vatAmount: selectedResult.pricing.totals.vat,
+      discountAmount: selectedResult.pricing.totals.totalDiscount,
+      grossInclusive: selectedResult.pricing.totals.grossInclusive,
+      internalCost: selectedResult.pricing.totals.internalTotal,
+      marginAmount: selectedResult.pricing.totals.margin,
       engineVersion: selectedResult.pricing.engineVersion,
       profileHash: selectedResult.pricing.profileHash,
       lintWarnings: selectedResult.lintWarnings,

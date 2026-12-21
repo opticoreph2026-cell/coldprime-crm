@@ -451,7 +451,7 @@ function QuotationsPageContent() {
   }, [canViewCost, canViewMargin, canWrite]);
 
   return (
-    <div>
+    <div className="page">
       <PageHeader
         title="Quotations"
         subtitle="Commercial BOQ quotation builder, revisions, and Excel round-trip"
@@ -528,38 +528,40 @@ function QuotationsPageContent() {
         </label>
       </div>
 
-      <ListView
-        listKey="quotations"
-        rows={rows}
-        getRowId={(r) => r.id}
-        columns={columns}
-        builtInViews={QUOTE_BUILT_IN_VIEWS}
-        activeFilters={{
-          status,
-          assigneeFilter,
-          ...(overdueOnly ? { overdue: "1" } : {}),
-        }}
-        onApplyView={(view) => {
-          setStatus(String(view.filters?.status || ""));
-          if (view.filters?.scope === "mine" && currentUserId) {
-            setAssigneeFilter(currentUserId);
-          } else {
-            setAssigneeFilter(String(view.filters?.assigneeFilter || ""));
+      <div className="page-scroll">
+        <ListView
+          listKey="quotations"
+          rows={rows}
+          getRowId={(r) => r.id}
+          columns={columns}
+          builtInViews={QUOTE_BUILT_IN_VIEWS}
+          activeFilters={{
+            status,
+            assigneeFilter,
+            ...(overdueOnly ? { overdue: "1" } : {}),
+          }}
+          onApplyView={(view) => {
+            setStatus(String(view.filters?.status || ""));
+            if (view.filters?.scope === "mine" && currentUserId) {
+              setAssigneeFilter(currentUserId);
+            } else {
+              setAssigneeFilter(String(view.filters?.assigneeFilter || ""));
+            }
+            setOverdueOnly(view.filters?.overdue === "1");
+            setPage(1);
+          }}
+          loading={loading}
+          hasActiveFilters={Boolean(debouncedSearch || status || assigneeFilter || overdueOnly)}
+          emptyMessage="No quotations created yet."
+          emptyAction={
+            canWrite ? (
+              <Button variant="primary" size="sm" onClick={() => openCreateModal()}>
+                <Plus size={14} /> Create First Quotation
+              </Button>
+            ) : undefined
           }
-          setOverdueOnly(view.filters?.overdue === "1");
-          setPage(1);
-        }}
-        loading={loading}
-        hasActiveFilters={Boolean(debouncedSearch || status || assigneeFilter || overdueOnly)}
-        emptyMessage="No quotations created yet."
-        emptyAction={
-          canWrite ? (
-            <Button variant="primary" size="sm" onClick={() => openCreateModal()}>
-              <Plus size={14} /> Create First Quotation
-            </Button>
-          ) : undefined
-        }
-      />
+        />
+      </div>
 
       <Pagination page={page} total={total} limit={50} onPage={setPage} />
 

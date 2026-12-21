@@ -341,7 +341,7 @@ export default function ItemMasterPage() {
   }, [canViewCost, canWrite, openEdit]);
 
   return (
-    <div>
+    <div className="page">
       <PageHeader
         title="Item Master"
         subtitle="Standardized BOQ & procurement catalog across divisions"
@@ -391,28 +391,30 @@ export default function ItemMasterPage() {
         </select>
       </div>
 
-      <ListView
-        listKey="item_master"
-        rows={items}
-        getRowId={(r) => r.id}
-        columns={columns}
-        builtInViews={ITEM_BUILT_IN_VIEWS}
-        activeFilters={{ category }}
-        onApplyView={(view) => {
-          setCategory(String(view.filters?.category || ""));
-          setPage(1);
-        }}
-        loading={loading}
-        hasActiveFilters={Boolean(debouncedSearch || category)}
-        emptyMessage="No items in Item Master yet."
-        emptyAction={
-          canWrite ? (
-            <Button variant="primary" size="sm" onClick={openCreate}>
-              <Plus size={14} /> Add First Item
-            </Button>
-          ) : undefined
-        }
-      />
+      <div className="page-scroll">
+        <ListView
+          listKey="item_master"
+          rows={items}
+          getRowId={(r) => r.id}
+          columns={columns}
+          builtInViews={ITEM_BUILT_IN_VIEWS}
+          activeFilters={{ category }}
+          onApplyView={(view) => {
+            setCategory(String(view.filters?.category || ""));
+            setPage(1);
+          }}
+          loading={loading}
+          hasActiveFilters={Boolean(debouncedSearch || category)}
+          emptyMessage="No items in Item Master yet."
+          emptyAction={
+            canWrite ? (
+              <Button variant="primary" size="sm" onClick={openCreate}>
+                <Plus size={14} /> Add First Item
+              </Button>
+            ) : undefined
+          }
+        />
+      </div>
 
       <Pagination page={page} total={total} limit={50} onPage={setPage} />
 

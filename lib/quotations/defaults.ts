@@ -1,4 +1,5 @@
 import type { PricingProfile, QuoteLine, QuotePricingResult, PriceBookEntry } from "@/lib/pricing/types";
+import { todayPH } from "@/lib/dates";
 import { priceQuote } from "@/lib/pricing/engine";
 import { validateQuote } from "@/lib/pricing/linter";
 
@@ -66,7 +67,7 @@ export function buildDefaultPricingProfile(
 ): PricingProfile {
   return {
     currency: "PHP",
-    quoteDate: new Date().toISOString().slice(0, 10),
+    quoteDate: todayPH(),
     vatRateBps: 1200,
     vatDisplayMode: "exclusive",
     applyClientDiscount: true,

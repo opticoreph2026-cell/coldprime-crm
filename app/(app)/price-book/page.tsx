@@ -322,7 +322,7 @@ export default function PriceBookPage() {
 
   if (!canViewCost) {
     return (
-      <div>
+      <div className="page">
         <PageHeader title="Price Book" subtitle="Multi-vendor effective-dated net cost history" />
         <EmptyState
           message="Access restricted: the cost.view capability is required to inspect or manage vendor net pricing."
@@ -333,7 +333,7 @@ export default function PriceBookPage() {
   }
 
   return (
-    <div>
+    <div className="page">
       <PageHeader
         title="Price Book"
         subtitle="Multi-vendor effective-dated net unit costs and discount rules (cost.view)"
@@ -361,20 +361,22 @@ export default function PriceBookPage() {
         />
       </div>
 
-      <ListView
-        listKey="price_book"
-        rows={rows}
-        getRowId={(r) => r.id}
-        columns={columns}
-        loading={loading}
-        hasActiveFilters={Boolean(debouncedSearch)}
-        emptyMessage="No price book entries recorded yet."
-        emptyAction={
-          <Button variant="primary" size="sm" onClick={openCreate}>
-            <Plus size={14} /> Add First Price Entry
-          </Button>
-        }
-      />
+      <div className="page-scroll">
+        <ListView
+          listKey="price_book"
+          rows={rows}
+          getRowId={(r) => r.id}
+          columns={columns}
+          loading={loading}
+          hasActiveFilters={Boolean(debouncedSearch)}
+          emptyMessage="No price book entries recorded yet."
+          emptyAction={
+            <Button variant="primary" size="sm" onClick={openCreate}>
+              <Plus size={14} /> Add First Price Entry
+            </Button>
+          }
+        />
+      </div>
 
       <Modal
         open={formOpen}

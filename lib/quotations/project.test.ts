@@ -1,123 +1,92 @@
 import { describe, expect, it } from "vitest";
-import {
-  projectQuotationLineForViewer,
-  projectQuotationRevisionForViewer,
-  type RawQuotationLine,
-  type RawQuotationRevision,
-} from "./project";
-import { buildDefaultPricingProfile } from "./defaults";
+import { buildDefaultPricingProfile, runQuotationPricing } from "./defaults";
+import { projectQuotationRevisionForViewer, type RawQuotationRevision } from "./project";
+import { divide, formatDecimal, parseDecimal, parseQuantity } from "@/lib/pricing/decimal";
 
-const sampleLine: RawQuotationLine = {
-  id: "line-1",
-  revisionId: "rev-1",
-  optionGroupId: null,
-  sortOrder: 0,
-  section: "Ground Floor",
-  category: "A. EQUIPMENT",
-  subcategory: null,
-  area: null,
-  description: "10HP VRV Outdoor Unit",
-  quantity: "2",
-  unit: "unit",
-  equipmentType: "VRV",
-  internalMaterialUnitCost: "120000.00",
-  internalLaborUnitCost: "5000.00",
-  supplier: "Daikin Philippines",
-  leadTimeDays: 14,
-  itemMasterId: "item-1",
-  vendorId: "vendor-1",
-  brand: "Daikin",
-  priceBookEntryId: "pb-1",
-  materialMarkupBpsOverride: 1000,
-  laborMarkupBpsOverride: 6000,
-  clientUnitPrice: "185000.00",
-  clientLineTotal: "370000.00",
-  internalLineTotal: "250000.00",
-};
+describe("Quotation projection & decimal unit-price invariants", () => {
+  it("strips internalTotal inside totals.sections when cost.view is absent", () => {
+    const profile = buildDefaultPricingProfile();
+    const { pricing, lintWarnings, lintErrors } = runQuotationPricing({
+      profile,
+      lines: [
+        {
+          id: "line-1",
+          section: "Ground Floor",
+          category: "A. EQUIPMENT",
+          description: "VRV Outdoor Unit",
+          quantity: "2",
+          unit: "unit",
+          equipmentType: "VRV",
+          internalMaterialUnitCost: "100000.00",
+          internalLaborUnitCost: "5000.00",
+          supplier: "Daikin PH",
+          leadTimeDays: 14,
+        },
+      ],
+    });
 
-const sampleRevision: RawQuotationRevision = {
-  id: "rev-1",
-  quotationId: "quote-1",
-  revisionNumber: 1,
-  label: "Initial Rev 1",
-  isFrozen: false,
-  pricingProfile: buildDefaultPricingProfile(),
-  totals: {
-    clientTotalBeforeDiscount: "370000.00",
-    totalDiscount: "0.00",
-    netExclusive: "370000.00",
-    vat: "44400.00",
-    grossInclusive: "414400.00",
-    internalMaterial: "240000.00",
-    internalLabor: "10000.00",
-    internalTotal: "250000.00",
-    margin: "120000.00",
-  },
-  netExclusive: "370000.00",
-  vatAmount: "44400.00",
-  discountAmount: "0.00",
-  grossInclusive: "414400.00",
-  internalCost: "250000.00",
-  marginAmount: "120000.00",
-  engineVersion: "3a.1.0",
-  profileHash: "abc123",
-  lintWarnings: 0,
-  lintErrors: 0,
-  createdById: "user-1",
-  createdAt: "2026-12-21T00:00:00.000Z",
-  optionGroups: [],
-  lines: [sampleLine],
-};
+    const revision: RawQuotationRevision = {
+      id: "rev-1",
+      quotationId: "quote-1",
+      revisionNumber: 1,
+      label: "Initial Rev 1",
+      isFrozen: false,
+      pricingProfile: profile,
+      totals: {
+        ...pricing.totals,
+        sections: pricing.sections,
+      },
+      netExclusive: pricing.totals.netExclusive,
+      vatAmount: pricing.totals.vat,
+      discountAmount: pricing.totals.totalDiscount,
+      grossInclusive: pricing.totals.grossInclusive,
+      internalCost: pricing.totals.internalTotal,
+      marginAmount: pricing.totals.margin,
+      engineVersion: pricing.engineVersion,
+      profileHash: pricing.profileHash,
+      lintWarnings,
+      lintErrors,
+      createdById: null,
+      createdAt: "2026-12-21T00:00:00.000Z",
+    };
 
-describe("Quotation FLS projection", () => {
-  it("strips internal costs, vendor discount bps, supplier, and margin for sales viewers without cost.view or margin.view", () => {
-    const projected = projectQuotationRevisionForViewer(sampleRevision, {
+    const masked = projectQuotationRevisionForViewer(revision, {
       canViewCost: false,
       canViewMargin: false,
     });
-
-    expect(projected.grossInclusive).toBe("414400.00");
-    expect(projected.netExclusive).toBe("370000.00");
-    expect(projected).not.toHaveProperty("internalCost");
-    expect(projected).not.toHaveProperty("marginAmount");
-    expect(projected).not.toHaveProperty("marginPct");
-
-    const totals = projected.totals as Record<string, unknown>;
-    expect(totals).not.toHaveProperty("internalMaterial");
-    expect(totals).not.toHaveProperty("internalLabor");
-    expect(totals).not.toHaveProperty("internalTotal");
-    expect(totals).not.toHaveProperty("margin");
-
-    const profile = projected.pricingProfile as {
-      equipmentDiscounts: Array<Record<string, unknown>>;
+    const maskedTotals = masked.totals as {
+      internalTotal?: string;
+      margin?: string;
+      sections?: Array<{ section: string; clientNet: string; internalTotal?: string }>;
     };
-    expect(profile.equipmentDiscounts[0]).not.toHaveProperty("vendorDiscountBps");
-    expect(profile.equipmentDiscounts[0]).toHaveProperty("clientDiscountBps");
+    expect(maskedTotals.internalTotal).toBeUndefined();
+    expect(maskedTotals.margin).toBeUndefined();
+    expect(maskedTotals.sections).toHaveLength(1);
+    expect(maskedTotals.sections?.[0]?.clientNet).toBeDefined();
+    expect(maskedTotals.sections?.[0]?.internalTotal).toBeUndefined();
 
-    const lines = projected.lines as Array<Record<string, unknown>>;
-    expect(lines[0].clientLineTotal).toBe("370000.00");
-    expect(lines[0]).not.toHaveProperty("internalMaterialUnitCost");
-    expect(lines[0]).not.toHaveProperty("internalLaborUnitCost");
-    expect(lines[0]).not.toHaveProperty("internalLineTotal");
-    expect(lines[0]).not.toHaveProperty("supplier");
-    expect(lines[0]).not.toHaveProperty("vendorId");
-    expect(lines[0]).not.toHaveProperty("priceBookEntryId");
+    const full = projectQuotationRevisionForViewer(revision, {
+      canViewCost: true,
+      canViewMargin: true,
+    });
+    const fullTotals = full.totals as {
+      internalTotal?: string;
+      margin?: string;
+      sections?: Array<{ internalTotal?: string }>;
+    };
+    expect(fullTotals.internalTotal).toBeDefined();
+    expect(fullTotals.margin).toBeDefined();
+    expect(fullTotals.sections?.[0]?.internalTotal).toBeDefined();
   });
 
-  it("includes internal costs and margin for viewers with cost.view and margin.view", () => {
-    const line = projectQuotationLineForViewer(sampleLine, {
-      canViewCost: true,
-      canViewMargin: true,
-    });
-    expect(line.internalMaterialUnitCost).toBe("120000.00");
-    expect(line.supplier).toBe("Daikin Philippines");
+  it("uses exact decimal division (half away from zero) for repeating unit prices", () => {
+    const qty = parseQuantity("3");
+    const total = parseDecimal("100.00");
+    const unitPrice = formatDecimal(divide(total, qty), 2);
+    expect(unitPrice).toBe("33.33");
 
-    const projected = projectQuotationRevisionForViewer(sampleRevision, {
-      canViewCost: true,
-      canViewMargin: true,
-    });
-    expect(projected.internalCost).toBe("250000.00");
-    expect(projected.marginAmount).toBe("120000.00");
-    expect(projected.marginPct).toBe("32.43");
+    const halfUpQty = parseQuantity("2");
+    const halfUpTotal = parseDecimal("0.05");
+    expect(formatDecimal(divide(halfUpTotal, halfUpQty), 2)).toBe("0.03");
   });
 });

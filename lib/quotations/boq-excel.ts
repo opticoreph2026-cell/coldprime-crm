@@ -57,7 +57,9 @@ const BOQ_ALIASES: Record<string, keyof BoqRowInput> = {
 
 function numStr(val: unknown, fallback = "0"): string {
   if (val === null || val === undefined || val === "") return fallback;
-  if (typeof val === "number") return Number.isFinite(val) ? String(val) : fallback;
+  if (typeof val === "number") {
+    return Number.isFinite(val) && val >= 0 ? String(val) : fallback;
+  }
   const cleaned = String(val).replace(/[₱$,\s]/g, "");
   const n = Number(cleaned);
   return Number.isFinite(n) && n >= 0 ? cleaned : fallback;

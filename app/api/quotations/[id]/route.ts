@@ -290,6 +290,56 @@ export async function PUT(
     };
 
     const txResult = await prisma.$transaction(async (tx) => {
+      const targetRevNum = body.currentRevisionNumber ?? existing.currentRevisionNumber;
+      let targetRevForGate: { id: string; isFrozen: boolean } | null = null;
+
+      if (statusChanged && (body.status === "ISSUED" || body.status === "ACCEPTED")) {
+        const targetRev = await tx.quotationRevision.findFirst({
+          where: { quotationId: id, revisionNumber: targetRevNum },
+          include: {
+            optionGroups: { orderBy: [{ sortOrder: "asc" }] },
+            lines: { orderBy: [{ sortOrder: "asc" }] },
+          },
+        });
+        const unselectedIds = new Set(
+          (targetRev?.optionGroups ?? []).filter((g) => !g.isSelected).map((g) => g.id)
+        );
+        const selectedLines = (targetRev?.lines ?? []).filter(
+          (l) => !l.optionGroupId || !unselectedIds.has(l.optionGroupId)
+        );
+
+        if (!targetRev || selectedLines.length === 0) {
+          return {
+            blocked: true as const,
+            message: `Cannot mark quotation ${body.status} while Rev ${targetRevNum} has no active BOQ lines.`,
+            findings: [],
+          };
+        }
+
+        const profile = normalizeStoredProfile(targetRev.pricingProfile);
+        if (body.vatDisplayMode !== undefined) {
+          profile.vatDisplayMode = body.vatDisplayMode;
+        }
+        const priceBookEntries = await loadActivePriceBookEntries(tx, existing.branchId);
+        const priced = runQuotationPricing({
+          lines: selectedLines.map((l, idx) => dbLineToQuoteLine(l, idx)),
+          profile,
+          priceBookEntries,
+        });
+        const blockingFindings = priced.findings.filter(
+          (f) => f.blocking || f.severity === "error"
+        );
+        if (blockingFindings.length > 0) {
+          return {
+            blocked: true as const,
+            message: `Resolve ${blockingFindings.length} blocking BOQ error(s) in Rev ${targetRevNum} before marking quotation ${body.status}.`,
+            findings: priced.findings,
+          };
+        }
+
+        targetRevForGate = { id: targetRev.id, isFrozen: targetRev.isFrozen };
+      }
+
       if (body.version !== undefined) {
         const res = await tx.quotation.updateMany({
           where: { id, version: body.version, deletedAt: null },
@@ -324,13 +374,19 @@ export async function PUT(
       }
 
       if (body.vatDisplayMode !== undefined && body.vatDisplayMode !== existing.vatDisplayMode) {
-        const targetRevNum = body.currentRevisionNumber ?? existing.currentRevisionNumber;
         const activeRev = existing.revisions.find((r) => r.revisionNumber === targetRevNum);
         if (activeRev && !activeRev.isFrozen) {
           const profile = normalizeStoredProfile(activeRev.pricingProfile);
           profile.vatDisplayMode = body.vatDisplayMode;
           await recomputeAndPersistRevision(tx, activeRev.id, existing.branchId, profile);
         }
+      }
+
+      if (targetRevForGate && !targetRevForGate.isFrozen) {
+        await tx.quotationRevision.update({
+          where: { id: targetRevForGate.id },
+          data: { isFrozen: true },
+        });
       }
 
       const fresh = await tx.quotation.findUniqueOrThrow({
@@ -360,11 +416,17 @@ export async function PUT(
           })
         : { notifyQueue: [] };
 
-      return { updated: fresh, automation };
+      return { blocked: false as const, updated: fresh, automation };
     });
 
     if (!txResult) {
       return conflictResponse("quotation");
+    }
+    if (txResult.blocked) {
+      return NextResponse.json(
+        { error: txResult.message, findings: txResult.findings },
+        { status: 422 }
+      );
     }
     const { updated, automation } = txResult;
 
