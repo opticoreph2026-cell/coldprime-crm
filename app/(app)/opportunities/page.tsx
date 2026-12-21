@@ -9,10 +9,12 @@ import {
   LEAD_TYPES,
   LEAD_TYPE_LABELS,
   STATUS_SEMANTIC_LABELS,
+  isClosingSemantic,
   type StatusSemantic,
 } from "@/lib/enums";
 import type { Opportunity, CompanyOption } from "@/lib/types";
 import { bidDeadlineCountdown } from "@/lib/bid-deadline";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
 import { ListView } from "@/components/crm/list-view";
 import { BidCalendar } from "@/components/crm/bid-calendar";
@@ -164,6 +166,14 @@ export default function OpportunitiesPage() {
     fetchOpportunities();
   }, [fetchOpportunities]);
 
+  useCrmSync(
+    ["opportunity", "quotation", "company", "accreditation", "activity", "project", "status", "notification"],
+    () => {
+      fetchStatuses();
+      fetchOpportunities();
+    }
+  );
+
   useEffect(() => {
     fetch("/api/companies?limit=999")
       .then((r) => r.json())
@@ -220,6 +230,7 @@ export default function OpportunitiesPage() {
         return;
       }
       toast.success(editingId ? "Opportunity updated" : "Opportunity created");
+      notifyCrmMutation(["opportunity", "company", "dashboard"]);
       setShowForm(false);
       setEditingId(null);
       setEditingVersion(undefined);
@@ -274,6 +285,7 @@ export default function OpportunitiesPage() {
     });
     if (res.ok) {
       toast.success(`Status updated to ${status}`);
+      notifyCrmMutation(["opportunity", "dashboard"]);
       fetchOpportunities();
     } else {
       const data = await res.json().catch(() => ({}));
@@ -288,6 +300,7 @@ export default function OpportunitiesPage() {
     setDeleteTarget(null);
     if (res.ok) {
       toast.success("Opportunity deleted");
+      notifyCrmMutation(["opportunity", "dashboard"]);
       fetchOpportunities();
     } else {
       toast.error("Failed to delete opportunity");
@@ -423,9 +436,11 @@ export default function OpportunitiesPage() {
                   value={form.status}
                   onChange={(e) => setForm({ ...form, status: e.target.value })}
                 >
-                  {statuses.map((status) => (
-                    <option key={status}>{status}</option>
-                  ))}
+                  {statuses
+                    .filter((s) => s === form.status || !isClosingSemantic(semanticByStatus.get(s)))
+                    .map((status) => (
+                      <option key={status}>{status}</option>
+                    ))}
                 </select>
               </FormField>
             )}

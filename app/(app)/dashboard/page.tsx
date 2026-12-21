@@ -37,6 +37,7 @@ import {
 } from "recharts";
 import type { DashboardStats } from "@/lib/types";
 import { fmtMoney } from "@/lib/format-number";
+import { useCrmSync } from "@/lib/crm-sync";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 
 const peso = (v: number) => fmtMoney(v);
@@ -206,6 +207,11 @@ export default function DashboardPage() {
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  useCrmSync(
+    ["dashboard", "opportunity", "lead", "company", "quotation", "accreditation", "activity", "project", "status"],
+    loadDashboard
+  );
 
   if (error) {
     return (

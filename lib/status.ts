@@ -14,7 +14,9 @@ export type StatusType =
   | "opportunity"
   | "lead";
 
-export type StatusLike = Pick<StatusDefinition, "name" | "semantic" | "probability">;
+export type StatusLike = Pick<StatusDefinition, "name" | "semantic" | "probability"> & {
+  sortOrder?: number | null;
+};
 
 const SEMANTIC_SET = new Set<string>(STATUS_SEMANTICS);
 const TERMINAL_SET = new Set<string>(TERMINAL_SEMANTICS);
@@ -160,17 +162,94 @@ export async function isValidStatus(
   return Boolean(found);
 }
 
-/** First active status for a type (branch-configured default). */
+/** Pure stage default picker: always prefers `open` stages over terminal/side states. */
+export function selectDefaultStatusName(definitions: readonly StatusLike[]): string | undefined {
+  if (definitions.length === 0) return undefined;
+  const sorted = [...definitions].sort((a, b) => {
+    const sa = typeof a.sortOrder === "number" ? a.sortOrder : 0;
+    const sb = typeof b.sortOrder === "number" ? b.sortOrder : 0;
+    if (sa !== sb) return sa - sb;
+    return a.name.localeCompare(b.name);
+  });
+  const firstOpen = sorted.find((d) => d.semantic === "open");
+  if (firstOpen) return firstOpen.name;
+  const firstNonTerminal = sorted.find((d) => !isTerminalSemantic(d.semantic));
+  if (firstNonTerminal) return firstNonTerminal.name;
+  return sorted[0]?.name;
+}
+
+export type StageIntent =
+  | "new"
+  | "contacted"
+  | "technical_review"
+  | "quoted"
+  | "negotiation"
+  | "won"
+  | "lost";
+
+/**
+ * Resolve an active stage matching a lifecycle intent purely via semantic,
+ * sortOrder, and probability bands (no hard-coded English status names).
+ */
+export function resolveStageByIntent<T extends StatusLike>(
+  definitions: readonly T[],
+  intent: StageIntent
+): T | undefined {
+  if (definitions.length === 0) return undefined;
+  const sorted = [...definitions].sort((a, b) => {
+    const sa = typeof a.sortOrder === "number" ? a.sortOrder : 0;
+    const sb = typeof b.sortOrder === "number" ? b.sortOrder : 0;
+    if (sa !== sb) return sa - sb;
+    return a.name.localeCompare(b.name);
+  });
+
+  if (intent === "won") return sorted.find((d) => d.semantic === "won");
+  if (intent === "lost") return sorted.find((d) => d.semantic === "lost");
+
+  const openStages = sorted.filter((d) => d.semantic === "open");
+  if (openStages.length === 0) return undefined;
+
+  if (intent === "new") return openStages[0];
+  if (intent === "contacted") {
+    return (
+      openStages.find((d) => (d.probability ?? 0) >= 18 && (d.probability ?? 0) <= 30) ??
+      openStages[1] ??
+      openStages[0]
+    );
+  }
+  if (intent === "technical_review") {
+    return (
+      openStages.find((d) => (d.probability ?? 0) >= 31 && (d.probability ?? 0) <= 45) ??
+      openStages[2] ??
+      openStages[1]
+    );
+  }
+  if (intent === "quoted") {
+    return (
+      openStages.find((d) => (d.probability ?? 0) >= 50 && (d.probability ?? 0) <= 65) ??
+      openStages.find((d) => (d.probability ?? 0) >= 40 && (d.probability ?? 0) < 70) ??
+      openStages[Math.min(3, openStages.length - 1)]
+    );
+  }
+  // negotiation
+  return (
+    openStages.find((d) => (d.probability ?? 0) >= 70) ??
+    openStages[openStages.length - 1]
+  );
+}
+
+/** First active opening status for a type (branch-configured default). */
 export async function defaultStatusName(
   branchId: string,
-  type: StatusType
+  type: StatusType,
+  client: Pick<typeof prisma, "statusDefinition"> = prisma
 ): Promise<string | undefined> {
-  const first = await prisma.statusDefinition.findFirst({
+  const rows = await client.statusDefinition.findMany({
     where: { branchId, type, isActive: true },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    select: { name: true },
+    select: { name: true, semantic: true, probability: true, sortOrder: true },
   });
-  return first?.name;
+  return selectDefaultStatusName(rows);
 }
 
 export async function findStatusByName(

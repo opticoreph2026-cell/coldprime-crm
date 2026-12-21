@@ -20,6 +20,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { finalizeMoneyString, fmtMoney } from "@/lib/format-number";
+import { QUOTATION_PRIORITIES } from "@/lib/enums";
+import { bidDeadlineCountdown } from "@/lib/bid-deadline";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import { useCapabilities } from "@/components/shell/capabilities-context";
 import type { LintFinding } from "@/lib/pricing/types";
 import type { RevisionDiffResult } from "@/lib/quotations/diff";
@@ -113,11 +116,18 @@ interface QuotationDetail {
   status: string;
   vatDisplayMode: "exclusive" | "inclusive" | "both";
   validUntil: string | null;
+  dueDate: string | null;
+  priority: string;
+  issuedAt: string | null;
+  acceptedAt: string | null;
   currentRevisionNumber: number;
   notes: string | null;
   version: number;
   company: { id: string; name: string } | null;
   opportunity: { id: string; status: string; company?: { id: string; name: string } | null } | null;
+  assignee: { id: string; name: string; email: string } | null;
+  assignedBy: { id: string; name: string } | null;
+  projects?: Array<{ id: string; projectName: string; status: string }>;
   revisions: RevisionMeta[];
   activeRevision: RevisionMeta | null;
   findings: LintFinding[];
@@ -198,7 +208,8 @@ export default function QuotationBuilderPage() {
   const [vatDisplayMode, setVatDisplayMode] = useState<"exclusive" | "inclusive" | "both">("exclusive");
   const [dirty, setDirty] = useState(false);
 
-  // Modals
+  // Modals & ClickUp metadata
+  const [assignableUsers, setAssignableUsers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [itemCatalog, setItemCatalog] = useState<ItemMasterPick[]>([]);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState("");
@@ -249,6 +260,15 @@ export default function QuotationBuilderPage() {
   useEffect(() => {
     fetchQuotation();
   }, [fetchQuotation]);
+
+  useCrmSync(["quotation", "opportunity", "company", "notification"], () => fetchQuotation());
+
+  useEffect(() => {
+    fetch("/api/users/assignable")
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((d) => setAssignableUsers(Array.isArray(d.data) ? d.data : []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!catalogOpen || itemCatalog.length > 0) return;
@@ -344,6 +364,7 @@ export default function QuotationBuilderPage() {
         toast.success(`Saved Rev ${data.activeRevision.revisionNumber}`);
         await fetchQuotation(data.activeRevision.revisionNumber, null);
       }
+      notifyCrmMutation(["quotation", "opportunity", "dashboard"]);
     } catch {
       toast.error("Network error saving revision");
     } finally {
@@ -365,7 +386,43 @@ export default function QuotationBuilderPage() {
         toast.error(data.error || "Failed to update status");
         return;
       }
-      toast.success(`Status updated to ${nextStatus}`);
+      const autoMsg = data.automation?.opportunityUpdated
+        ? ` · Opportunity moved ${data.automation.opportunityUpdated.from} -> ${data.automation.opportunityUpdated.to}`
+        : "";
+      toast.success(`Status updated to ${nextStatus}${autoMsg}`);
+      notifyCrmMutation(["quotation", "opportunity", "company", "dashboard", "notification"]);
+      await fetchQuotation();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMetaUpdate = async (patch: {
+    assigneeId?: string | null;
+    dueDate?: string | null;
+    priority?: string;
+  }) => {
+    if (!quote) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/quotations/${quote.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...patch, version: quote.version }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Failed to update quotation details");
+        return;
+      }
+      toast.success(
+        patch.assigneeId !== undefined
+          ? patch.assigneeId
+            ? "Quotation assigned & assignee notified"
+            : "Assignee cleared"
+          : "Quotation details updated"
+      );
+      notifyCrmMutation(["quotation", "opportunity", "dashboard", "notification"]);
       await fetchQuotation();
     } finally {
       setBusy(false);
@@ -390,6 +447,7 @@ export default function QuotationBuilderPage() {
         return;
       }
       toast.success(`Rev ${activeRev.revisionNumber} is now the active revision`);
+      notifyCrmMutation(["quotation", "opportunity", "dashboard"]);
       await fetchQuotation(activeRev.revisionNumber, compareRevNum);
     } finally {
       setBusy(false);
@@ -576,7 +634,67 @@ export default function QuotationBuilderPage() {
               </span>
             )}
             <span>{lines.length} BOQ line(s)</span>
+            {quote.projects && quote.projects.length > 0 && (
+              <span>
+                Project:{" "}
+                <Link href={`/projects/${quote.projects[0].id}`} className="font-medium text-navy hover:underline">
+                  {quote.projects[0].projectName} ({quote.projects[0].status})
+                </Link>
+              </span>
+            )}
           </div>
+          {canWrite && (
+            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-line/70 bg-[#fafaf9] px-3 py-2 text-[12px]">
+              <label className="flex items-center gap-1.5">
+                <span className="font-medium text-ink-muted">Assignee:</span>
+                <select
+                  aria-label="Quotation assignee"
+                  className="w-40 text-[12px]"
+                  value={quote.assignee?.id || ""}
+                  disabled={busy}
+                  onChange={(e) => handleMetaUpdate({ assigneeId: e.target.value || null })}
+                >
+                  <option value="">Unassigned</option>
+                  {assignableUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span className="font-medium text-ink-muted">Priority:</span>
+                <select
+                  aria-label="Quotation priority"
+                  className="w-28 text-[12px]"
+                  value={quote.priority || "Normal"}
+                  disabled={busy}
+                  onChange={(e) => handleMetaUpdate({ priority: e.target.value })}
+                >
+                  {QUOTATION_PRIORITIES.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span className="font-medium text-ink-muted">Prep Deadline:</span>
+                <input
+                  type="date"
+                  aria-label="Quotation prep deadline"
+                  className="w-36 text-[12px]"
+                  value={quote.dueDate ? String(quote.dueDate).slice(0, 10) : ""}
+                  disabled={busy}
+                  onChange={(e) => handleMetaUpdate({ dueDate: e.target.value || null })}
+                />
+              </label>
+              {quote.dueDate && (quote.status === "DRAFT" || quote.status === "IN_REVIEW") && (() => {
+                const c = bidDeadlineCountdown(quote.dueDate);
+                return c ? <Badge color={c.tone}>{c.label}</Badge> : null;
+              })()}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

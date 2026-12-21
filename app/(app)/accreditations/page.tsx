@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import {
   ACCREDITATION_STATUSES,
   ACCREDITATION_STATUS_LABELS,
@@ -139,6 +140,8 @@ export default function AccreditationsPage() {
     fetchAccreditations();
   }, [fetchAccreditations]);
 
+  useCrmSync(["accreditation", "company", "opportunity", "notification"], fetchAccreditations);
+
   const openCreate = () => {
     setForm({ ...emptyForm, companyId: companyFilter });
     setEditingId(null);
@@ -198,7 +201,14 @@ export default function AccreditationsPage() {
         setFormError(String(firstField || data.error || "Failed to save accreditation"));
         return;
       }
-      toast.success(editingId ? "Accreditation updated" : "Accreditation created");
+      toast.success(
+        data.companyPromoted
+          ? "Accreditation updated · Company promoted to Active"
+          : editingId
+            ? "Accreditation updated"
+            : "Accreditation created"
+      );
+      notifyCrmMutation(["accreditation", "company", "opportunity", "dashboard", "notification"]);
       setShowForm(false);
       setEditingId(null);
       setEditingVersion(undefined);

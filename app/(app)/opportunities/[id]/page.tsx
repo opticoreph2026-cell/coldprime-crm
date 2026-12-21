@@ -21,10 +21,12 @@ import {
   LEAD_TYPE_LABELS,
   LOSS_REASONS,
   WIN_REASONS,
+  isClosingSemantic,
   type StatusSemantic,
 } from "@/lib/enums";
 import type { CompanyOption, Competitor, Opportunity, OpportunityContactRole } from "@/lib/types";
 import { bidDeadlineCountdown } from "@/lib/bid-deadline";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import { RecordPath } from "@/components/crm/record-path";
 import { useCapabilities } from "@/components/shell/capabilities-context";
 import { fmtMoney } from "@/lib/format-number";
@@ -123,6 +125,8 @@ export default function OpportunityDetailPage() {
     outcomeNotes: "",
     competitorId: "",
     outcomePriceGap: "",
+    createProject: false,
+    projectName: "",
   });
   const [roleForm, setRoleForm] = useState({ contactId: "", role: CONTACT_ROLES[0] as string, isPrimary: false });
   const [roleError, setRoleError] = useState("");
@@ -147,6 +151,32 @@ export default function OpportunityDetailPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const reloadAll = useCallback(() => {
+    load();
+    fetch("/api/status-definitions?type=opportunity")
+      .then((r) => r.json())
+      .then((data) => {
+        if (!Array.isArray(data)) return;
+        setStatusDefs(
+          data
+            .filter((row: { type?: string }) => row.type === "opportunity")
+            .map((row: StatusDefinitionRow) => ({
+              id: row.id,
+              name: row.name,
+              semantic: row.semantic,
+              probability: row.probability,
+              sortOrder: row.sortOrder,
+            }))
+        );
+      })
+      .catch(() => {});
+  }, [load]);
+
+  useCrmSync(
+    ["opportunity", "quotation", "company", "accreditation", "activity", "project", "status", "notification"],
+    reloadAll
+  );
 
   useEffect(() => {
     fetch("/api/status-definitions?type=opportunity")
@@ -336,6 +366,7 @@ export default function OpportunityDetailPage() {
         return;
       }
       toast.success("Opportunity updated");
+      notifyCrmMutation(["opportunity", "company", "dashboard"]);
       setEditOpen(false);
       await load();
     } finally {
@@ -357,6 +388,8 @@ export default function OpportunityDetailPage() {
           opportunity.outcomePriceGap === null || opportunity.outcomePriceGap === undefined
             ? ""
             : String(opportunity.outcomePriceGap),
+        createProject: false,
+        projectName: opportunity.company?.name ? `${opportunity.company.name} — Delivery Project` : "",
       });
       return;
     }
@@ -377,6 +410,7 @@ export default function OpportunityDetailPage() {
         return;
       }
       toast.success(`Status moved to ${status}`);
+      notifyCrmMutation(["opportunity", "dashboard"]);
       await load();
     } catch {
       setError("Failed to update status");
@@ -398,6 +432,12 @@ export default function OpportunityDetailPage() {
           outcomeNotes: outcomeForm.outcomeNotes || null,
           competitorId: outcomeForm.competitorId || null,
           outcomePriceGap: outcomeForm.outcomePriceGap || null,
+          ...(outcomeTarget.semantic === "won"
+            ? {
+                createProject: outcomeForm.createProject,
+                projectName: outcomeForm.projectName || null,
+              }
+            : {}),
           ...(opportunity.version !== undefined ? { version: opportunity.version } : {}),
         }),
       });
@@ -407,7 +447,12 @@ export default function OpportunityDetailPage() {
         if (res.status === 409) await load();
         return;
       }
-      toast.success("Outcome recorded");
+      toast.success(
+        data.createdProject
+          ? `Outcome recorded · Created Project "${data.createdProject.projectName}"`
+          : "Outcome recorded"
+      );
+      notifyCrmMutation(["opportunity", "company", "quotation", "project", "dashboard"]);
       setOutcomeTarget(null);
       await load();
     } finally {
@@ -753,7 +798,70 @@ export default function OpportunityDetailPage() {
                   <span>Follow up on {fmtDate(opportunity.nextFollowUp)}</span>
                 </div>
               )}
+              {opportunity.company?.accreditations && opportunity.company.accreditations.length > 0 && (
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="text-ink-muted">Account Accreditation</span>
+                  <Link href={`/accreditations/${opportunity.company.accreditations[0].id}`}>
+                    <Badge
+                      color={
+                        opportunity.company.accreditations[0].status === "ACCREDITED"
+                          ? "green"
+                          : opportunity.company.accreditations[0].status === "REJECTED"
+                            ? "red"
+                            : "blue"
+                      }
+                    >
+                      {opportunity.company.accreditations[0].status.replace(/_/g, " ")}
+                    </Badge>
+                  </Link>
+                </div>
+              )}
             </div>
+          </section>
+
+          <section className="rounded-md border border-line bg-white p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-[13px] font-semibold text-ink">Quotations & Projects</h2>
+              <Link
+                href={`/quotations?opportunityId=${opportunity.id}&new=1`}
+                className="text-[11px] font-medium text-navy hover:underline"
+              >
+                + New Quote
+              </Link>
+            </div>
+            {(opportunity.quotations?.length ?? 0) === 0 ? (
+              <p className="text-[12px] text-ink-muted">No quotations linked yet.</p>
+            ) : (
+              <ul className="space-y-1.5 text-[12px]">
+                {(opportunity.quotations ?? []).map((q) => (
+                  <li key={q.id} className="flex items-center justify-between gap-2">
+                    <Link href={`/quotations/${q.id}`} className="font-mono font-semibold text-navy hover:underline">
+                      {q.quoteNumber}
+                    </Link>
+                    <Badge color={q.status === "ACCEPTED" ? "green" : q.status === "ISSUED" ? "blue" : "gray"}>
+                      {q.status}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(opportunity.projects?.length ?? 0) > 0 && (
+              <div className="mt-3 border-t border-line pt-2.5">
+                <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Delivery Projects
+                </div>
+                <ul className="space-y-1 text-[12px]">
+                  {(opportunity.projects ?? []).map((p) => (
+                    <li key={p.id} className="flex items-center justify-between gap-2">
+                      <Link href={`/projects/${p.id}`} className="text-brand hover:underline">
+                        {p.projectName}
+                      </Link>
+                      <Badge color="green">{p.status}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
 
           <section className="rounded-md border border-line bg-white p-4">
@@ -817,7 +925,70 @@ export default function OpportunityDetailPage() {
               <Button variant="secondary" size="sm" onClick={addContactRole}>
                 Add contact role
               </Button>
+              {opportunity.company?.accreditations && opportunity.company.accreditations.length > 0 && (
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="text-ink-muted">Account Accreditation</span>
+                  <Link href={`/accreditations/${opportunity.company.accreditations[0].id}`}>
+                    <Badge
+                      color={
+                        opportunity.company.accreditations[0].status === "ACCREDITED"
+                          ? "green"
+                          : opportunity.company.accreditations[0].status === "REJECTED"
+                            ? "red"
+                            : "blue"
+                      }
+                    >
+                      {opportunity.company.accreditations[0].status.replace(/_/g, " ")}
+                    </Badge>
+                  </Link>
+                </div>
+              )}
             </div>
+          </section>
+
+          <section className="rounded-md border border-line bg-white p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-[13px] font-semibold text-ink">Quotations & Projects</h2>
+              <Link
+                href={`/quotations?opportunityId=${opportunity.id}&new=1`}
+                className="text-[11px] font-medium text-navy hover:underline"
+              >
+                + New Quote
+              </Link>
+            </div>
+            {(opportunity.quotations?.length ?? 0) === 0 ? (
+              <p className="text-[12px] text-ink-muted">No quotations linked yet.</p>
+            ) : (
+              <ul className="space-y-1.5 text-[12px]">
+                {(opportunity.quotations ?? []).map((q) => (
+                  <li key={q.id} className="flex items-center justify-between gap-2">
+                    <Link href={`/quotations/${q.id}`} className="font-mono font-semibold text-navy hover:underline">
+                      {q.quoteNumber}
+                    </Link>
+                    <Badge color={q.status === "ACCEPTED" ? "green" : q.status === "ISSUED" ? "blue" : "gray"}>
+                      {q.status}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(opportunity.projects?.length ?? 0) > 0 && (
+              <div className="mt-3 border-t border-line pt-2.5">
+                <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Delivery Projects
+                </div>
+                <ul className="space-y-1 text-[12px]">
+                  {(opportunity.projects ?? []).map((p) => (
+                    <li key={p.id} className="flex items-center justify-between gap-2">
+                      <Link href={`/projects/${p.id}`} className="text-brand hover:underline">
+                        {p.projectName}
+                      </Link>
+                      <Badge color="green">{p.status}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
 
           <section className="rounded-md border border-line bg-white p-4">
@@ -895,11 +1066,13 @@ export default function OpportunityDetailPage() {
                 value={form.status}
                 onChange={(event) => setForm({ ...form, status: event.target.value })}
               >
-                {statusNames.map((status) => (
-                  <option key={status} value={status}>
-                    {status}
-                  </option>
-                ))}
+                {statusNames
+                  .filter((s) => s === opportunity.status || !isClosingSemantic(semanticByName.get(s)))
+                  .map((status) => (
+                    <option key={status} value={status}>
+                      {status}
+                    </option>
+                  ))}
               </select>
             </FormField>
             <FormField label="Priority">
@@ -1162,6 +1335,30 @@ export default function OpportunityDetailPage() {
                 onChange={(event) => setOutcomeForm({ ...outcomeForm, outcomeNotes: event.target.value })}
               />
             </FormField>
+            {outcomeTarget?.semantic === "won" && (
+              <div className="sm:col-span-2 rounded-md border border-line bg-[#fafaf9] p-3 space-y-2">
+                <label className="flex items-center gap-2 text-[12.5px] font-medium text-ink">
+                  <input
+                    type="checkbox"
+                    checked={outcomeForm.createProject}
+                    onChange={(event) =>
+                      setOutcomeForm({ ...outcomeForm, createProject: event.target.checked })
+                    }
+                  />
+                  Create linked delivery Project automatically
+                </label>
+                {outcomeForm.createProject && (
+                  <input
+                    className="w-full text-[12.5px]"
+                    value={outcomeForm.projectName}
+                    onChange={(event) =>
+                      setOutcomeForm({ ...outcomeForm, projectName: event.target.value })
+                    }
+                    placeholder="Delivery Project name"
+                  />
+                )}
+              </div>
+            )}
           </div>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setOutcomeTarget(null)}>

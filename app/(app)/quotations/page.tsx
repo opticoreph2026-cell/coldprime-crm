@@ -4,8 +4,12 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Copy, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import { fmtMoney } from "@/lib/format-number";
+import { QUOTATION_PRIORITIES } from "@/lib/enums";
+import { bidDeadlineCountdown } from "@/lib/bid-deadline";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import { useCapabilities } from "@/components/shell/capabilities-context";
 import { ListView, type ListViewColumn } from "@/components/crm/list-view";
 import type { SavedListView } from "@/lib/list-view";
@@ -29,6 +33,8 @@ interface QuotationRow {
   status: string;
   vatDisplayMode: string;
   validUntil: string | null;
+  dueDate: string | null;
+  priority: string;
   currentRevisionNumber: number;
   revisionCount: number;
   lineCount: number;
@@ -36,6 +42,7 @@ interface QuotationRow {
   company: { id: string; name: string } | null;
   opportunity: { id: string; status: string; company?: { name: string } | null } | null;
   owner: { id: string; name: string } | null;
+  assignee: { id: string; name: string; email?: string | null } | null;
   currentRevision: {
     revisionNumber: number;
     grossInclusive: string;
@@ -51,10 +58,19 @@ interface QuotationRow {
 
 const QUOTE_BUILT_IN_VIEWS: SavedListView[] = [
   { id: "all", name: "All Quotations", filters: {} },
+  { id: "mine", name: "Assigned to Me", filters: { scope: "mine" } },
+  { id: "overdue", name: "Overdue Deadlines", filters: { overdue: "1" } },
   { id: "draft", name: "Drafts", filters: { status: "DRAFT" } },
   { id: "issued", name: "Issued", filters: { status: "ISSUED" } },
   { id: "accepted", name: "Accepted", filters: { status: "ACCEPTED" } },
 ];
+
+const PRIORITY_BADGE: Record<string, "red" | "yellow" | "blue" | "gray"> = {
+  Urgent: "red",
+  High: "yellow",
+  Normal: "blue",
+  Low: "gray",
+};
 
 const STATUS_BADGE: Record<string, "gray" | "blue" | "green" | "yellow" | "red" | "navy"> = {
   DRAFT: "gray",
@@ -66,6 +82,8 @@ const STATUS_BADGE: Record<string, "gray" | "blue" | "green" | "yellow" | "red" 
 };
 
 function QuotationsPageContent() {
+  const { data: session } = useSession();
+  const currentUserId = session?.user?.id || "";
   const router = useRouter();
   const searchParams = useSearchParams();
   const caps = useCapabilities();
@@ -78,6 +96,8 @@ function QuotationsPageContent() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [status, setStatus] = useState("");
+  const [assigneeFilter, setAssigneeFilter] = useState("");
+  const [overdueOnly, setOverdueOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
@@ -87,10 +107,14 @@ function QuotationsPageContent() {
   const [formError, setFormError] = useState("");
   const [opportunities, setOpportunities] = useState<{ id: string; label: string; companyId?: string }[]>([]);
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
+  const [assignableUsers, setAssignableUsers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [form, setForm] = useState({
     title: "",
     opportunityId: "",
     companyId: "",
+    assigneeId: "",
+    dueDate: "",
+    priority: "Normal",
     vatDisplayMode: "exclusive",
     validUntil: "",
     notes: "",
@@ -121,6 +145,8 @@ function QuotationsPageContent() {
       const params = new URLSearchParams({ page: String(page), limit: "50" });
       if (debouncedSearch) params.set("search", debouncedSearch);
       if (status) params.set("status", status);
+      if (assigneeFilter) params.set("assigneeId", assigneeFilter);
+      if (overdueOnly) params.set("overdue", "1");
       const res = await fetch(`/api/quotations?${params}`);
       const data = await res.json();
       if (!res.ok) {
@@ -134,11 +160,20 @@ function QuotationsPageContent() {
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch, status]);
+  }, [page, debouncedSearch, status, assigneeFilter, overdueOnly]);
 
   useEffect(() => {
     fetchQuotations();
   }, [fetchQuotations]);
+
+  useCrmSync(["quotation", "opportunity", "company", "notification"], fetchQuotations);
+
+  useEffect(() => {
+    fetch("/api/users/assignable")
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((d) => setAssignableUsers(Array.isArray(d.data) ? d.data : []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!createOpen) return;
@@ -166,6 +201,9 @@ function QuotationsPageContent() {
       title: template ? `${template.title} (Copy)` : "",
       opportunityId: "",
       companyId: "",
+      assigneeId: template?.assignee?.id || "",
+      dueDate: "",
+      priority: template?.priority || "Normal",
       vatDisplayMode: template?.vatDisplayMode || "exclusive",
       validUntil: "",
       notes: "",
@@ -190,6 +228,9 @@ function QuotationsPageContent() {
           title: form.title.trim(),
           opportunityId: form.opportunityId || null,
           companyId: form.companyId || null,
+          assigneeId: form.assigneeId || null,
+          dueDate: form.dueDate || null,
+          priority: form.priority || "Normal",
           vatDisplayMode: form.vatDisplayMode,
           validUntil: form.validUntil || null,
           notes: form.notes || null,
@@ -202,6 +243,7 @@ function QuotationsPageContent() {
         return;
       }
       toast.success(`Created Quotation ${data.quoteNumber}`);
+      notifyCrmMutation(["quotation", "opportunity", "dashboard", "notification"]);
       setCreateOpen(false);
       router.push(`/quotations/${data.id}`);
     } catch {
@@ -223,6 +265,7 @@ function QuotationsPageContent() {
       }
       toast.success(`Deleted ${deleteTarget.label}`);
       setDeleteTarget(null);
+      notifyCrmMutation(["quotation", "opportunity", "dashboard"]);
       fetchQuotations();
     } finally {
       setBusy(false);
@@ -266,6 +309,52 @@ function QuotationsPageContent() {
         render: (r) => (
           <Badge color={STATUS_BADGE[r.status] || "gray"}>{r.status}</Badge>
         ),
+      },
+      {
+        key: "assignee",
+        label: "Assignee",
+        render: (r) =>
+          r.assignee ? (
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-navy/10 text-[10px] font-bold text-navy">
+                {r.assignee.name
+                  .split(/\s+/)
+                  .map((p) => p[0])
+                  .slice(0, 2)
+                  .join("")
+                  .toUpperCase()}
+              </span>
+              {r.assignee.name}
+            </span>
+          ) : (
+            <span className="text-[12px] text-ink-muted">Unassigned</span>
+          ),
+      },
+      {
+        key: "priority",
+        label: "Priority",
+        render: (r) => (
+          <Badge color={PRIORITY_BADGE[r.priority] || "blue"}>{r.priority || "Normal"}</Badge>
+        ),
+      },
+      {
+        key: "dueDate",
+        label: "Prep Deadline",
+        sortable: true,
+        sortValue: (r) => (r.dueDate ? new Date(r.dueDate) : null),
+        render: (r) => {
+          if (!r.dueDate) return <span className="text-[12px] text-ink-muted">—</span>;
+          const isOpen = r.status === "DRAFT" || r.status === "IN_REVIEW";
+          const countdown = isOpen ? bidDeadlineCountdown(r.dueDate) : null;
+          return (
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px]">
+              <span className="text-ink-muted">
+                {new Date(r.dueDate).toLocaleDateString("en-PH")}
+              </span>
+              {countdown && <Badge color={countdown.tone}>{countdown.label}</Badge>}
+            </span>
+          );
+        },
       },
       {
         key: "revision",
@@ -410,6 +499,33 @@ function QuotationsPageContent() {
           <option value="SUPERSEDED">SUPERSEDED</option>
           <option value="CANCELLED">CANCELLED</option>
         </select>
+        <select
+          aria-label="Filter assignee"
+          className="w-44"
+          value={assigneeFilter}
+          onChange={(e) => {
+            setAssigneeFilter(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">All Assignees</option>
+          {assignableUsers.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.name}
+            </option>
+          ))}
+        </select>
+        <label className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
+          <input
+            type="checkbox"
+            checked={overdueOnly}
+            onChange={(e) => {
+              setOverdueOnly(e.target.checked);
+              setPage(1);
+            }}
+          />
+          Overdue only
+        </label>
       </div>
 
       <ListView
@@ -418,13 +534,23 @@ function QuotationsPageContent() {
         getRowId={(r) => r.id}
         columns={columns}
         builtInViews={QUOTE_BUILT_IN_VIEWS}
-        activeFilters={{ status }}
+        activeFilters={{
+          status,
+          assigneeFilter,
+          ...(overdueOnly ? { overdue: "1" } : {}),
+        }}
         onApplyView={(view) => {
           setStatus(String(view.filters?.status || ""));
+          if (view.filters?.scope === "mine" && currentUserId) {
+            setAssigneeFilter(currentUserId);
+          } else {
+            setAssigneeFilter(String(view.filters?.assigneeFilter || ""));
+          }
+          setOverdueOnly(view.filters?.overdue === "1");
           setPage(1);
         }}
         loading={loading}
-        hasActiveFilters={Boolean(debouncedSearch || status)}
+        hasActiveFilters={Boolean(debouncedSearch || status || assigneeFilter || overdueOnly)}
         emptyMessage="No quotations created yet."
         emptyAction={
           canWrite ? (
@@ -495,6 +621,40 @@ function QuotationsPageContent() {
                   </option>
                 ))}
               </select>
+            </FormField>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <FormField label="Assign To">
+              <select
+                value={form.assigneeId}
+                onChange={(e) => setForm({ ...form, assigneeId: e.target.value })}
+              >
+                <option value="">Unassigned</option>
+                {assignableUsers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Priority">
+              <select
+                value={form.priority}
+                onChange={(e) => setForm({ ...form, priority: e.target.value })}
+              >
+                {QUOTATION_PRIORITIES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Prep Deadline">
+              <input
+                type="date"
+                value={form.dueDate}
+                onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+              />
             </FormField>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

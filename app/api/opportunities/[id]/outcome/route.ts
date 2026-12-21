@@ -11,6 +11,7 @@ import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { toNumberOrNull } from "@/lib/opportunities/util";
 import { notifyRecordUpdate } from "@/lib/notifications";
+import { onOpportunityOutcome } from "@/lib/sales-automation";
 
 const CLOSING_SEMANTICS = new Set(["won", "lost", "disqualified"]);
 
@@ -76,17 +77,41 @@ export async function POST(
       version: { increment: 1 },
     };
 
-    if (body.version !== undefined) {
-      const updated = await prisma.opportunity.updateMany({
-        where: { id, version: body.version, deletedAt: null },
-        data: updateData,
-      });
-      if (updated.count === 0) return conflictResponse("opportunity");
-    } else {
-      await prisma.opportunity.update({ where: { id }, data: updateData });
-    }
+    const outcomeResult = await prisma.$transaction(async (tx) => {
+      if (body.version !== undefined) {
+        const updated = await tx.opportunity.updateMany({
+          where: { id, version: body.version, deletedAt: null },
+          data: updateData,
+        });
+        if (updated.count === 0) return null;
+      } else {
+        await tx.opportunity.update({ where: { id }, data: updateData });
+      }
 
-    const opportunity = await prisma.opportunity.findUniqueOrThrow({ where: { id } });
+      const opportunity = await tx.opportunity.findUniqueOrThrow({ where: { id } });
+      const automation = await onOpportunityOutcome({
+        tx,
+        branchId: existing.branchId,
+        actorId: session.id,
+        opportunity: {
+          id: existing.id,
+          companyId: existing.companyId,
+          contactId: existing.contactId,
+          assignedTo: existing.assignedTo,
+          source: existing.source,
+          type: existing.type,
+          company: existing.company,
+        },
+        semantic,
+        createProject: body.createProject,
+        projectName: body.projectName,
+      });
+
+      return { opportunity, automation };
+    });
+
+    if (!outcomeResult) return conflictResponse("opportunity");
+    const { opportunity, automation } = outcomeResult;
     const label = existing.company?.name || "Opportunity";
     const details = {
       companyId: existing.companyId,
@@ -130,7 +155,11 @@ export async function POST(
       recordUrl: `/opportunities/${id}`,
     });
 
-    return NextResponse.json(opportunity);
+    return NextResponse.json({
+      ...opportunity,
+      companyPromoted: automation.companyPromoted,
+      createdProject: automation.createdProject ?? null,
+    });
   } catch (error) {
     const denied = accessErrorResponse(error);
     if (denied) return denied;

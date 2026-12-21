@@ -165,7 +165,7 @@ export async function POST(request: Request) {
         landline1: landline1?.trim() || null,
         landline2: landline2?.trim() || null,
         landline3: landline3?.trim() || null,
-        status: status || "Active",
+        status: status || "Prospect",
         notes: notes?.trim() || null,
         source: source?.trim() || null,
       },

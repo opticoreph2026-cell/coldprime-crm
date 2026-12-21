@@ -180,11 +180,33 @@ export interface Opportunity {
   notes: string | null;
   version?: number;
   dateAdded: string;
-  company: (EntityRef & { type?: string; email?: string | null; industry?: string | null }) | null;
+  company: (EntityRef & {
+    type?: string;
+    email?: string | null;
+    industry?: string | null;
+    status?: string;
+    accreditations?: Array<{ id: string; status: string; decisionAt?: string | null }>;
+  }) | null;
   contact: { id: string; firstName: string; lastName: string | null; email?: string | null; mobile?: string | null; position?: string | null } | null;
   contactRoles?: OpportunityContactRole[];
   documents?: Document[];
   activities?: Activity[];
+  quotations?: Array<{
+    id: string;
+    quoteNumber: string;
+    title: string;
+    status: string;
+    priority: string;
+    dueDate?: string | null;
+    currentRevisionNumber: number;
+    assignee?: { id: string; name: string } | null;
+  }>;
+  projects?: Array<{
+    id: string;
+    projectName: string;
+    status: string;
+    quotationId?: string | null;
+  }>;
   _count?: { activities: number; documents: number };
 }
 

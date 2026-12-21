@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { VAT_DISPLAY_MODES, ROUNDING_MODES } from "@/lib/pricing/types";
+import { QUOTATION_PRIORITIES } from "@/lib/enums";
 import { optDate, optId, optNumber, optString } from "./index";
 
 export const itemMasterCreateSchema = z.object({
@@ -67,6 +68,9 @@ export const quotationCreateSchema = z.object({
   title: z.string().trim().min(1, "Quotation title is required").max(240),
   opportunityId: optId(),
   companyId: optId(),
+  assigneeId: optId(),
+  dueDate: optDate(),
+  priority: z.enum(QUOTATION_PRIORITIES).optional().default("Normal"),
   vatDisplayMode: z.enum(VAT_DISPLAY_MODES).optional().default("exclusive"),
   validUntil: optDate(),
   notes: optString(5000),
@@ -77,6 +81,9 @@ export const quotationUpdateSchema = z.object({
   title: z.string().trim().min(1).max(240).optional(),
   opportunityId: optId(),
   companyId: optId(),
+  assigneeId: optId(),
+  dueDate: optDate(),
+  priority: z.enum(QUOTATION_PRIORITIES).optional(),
   status: z.enum(["DRAFT", "IN_REVIEW", "ISSUED", "ACCEPTED", "SUPERSEDED", "CANCELLED"]).optional(),
   vatDisplayMode: z.enum(VAT_DISPLAY_MODES).optional(),
   validUntil: optDate(),

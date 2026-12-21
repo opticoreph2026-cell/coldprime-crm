@@ -103,6 +103,8 @@ model User {
   permissionSets            UserPermissionSet[]
   notifications             Notification[]
   ownedQuotations           Quotation[]         @relation("QuotationOwner")
+  assignedQuotations        Quotation[]         @relation("QuotationAssignee")
+  assignedOutQuotations     Quotation[]         @relation("QuotationAssignedBy")
   createdQuotationRevisions QuotationRevision[] @relation("QuotationRevisionCreatedBy")
 
   @@index([branchId])
@@ -171,7 +173,7 @@ model Company {
   landline1                String?
   landline2                String?
   landline3                String?
-  status                   String              @default("Active")
+  status                   String              @default("Prospect")
   notes                    String?
   source                   String?
   version                  Int                 @default(1)
@@ -313,6 +315,7 @@ model Opportunity {
   contactRoles         OpportunityContactRole[]
   activities           Activity[]
   quotations           Quotation[]
+  projects             Project[]
 
   @@index([branchId])
   @@index([branchId, deletedAt])
@@ -445,6 +448,10 @@ model Project {
   status              String     @default("Quotation")
   contactId           String?
   contact             Contact?   @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  opportunityId       String?    @map("opportunity_id")
+  opportunity         Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  quotationId         String?    @map("quotation_id")
+  quotation           Quotation? @relation(fields: [quotationId], references: [id], onDelete: SetNull)
   assignedTo          String?
   source              String?
   quotationDate       DateTime?
@@ -466,6 +473,8 @@ model Project {
   @@index([branchId, deletedAt])
   @@index([branchId, status])
   @@index([companyId])
+  @@index([opportunityId])
+  @@index([quotationId])
   @@map("projects")
 }
 
@@ -889,11 +898,20 @@ model Quotation {
   company               Company?  @relation(fields: [companyId], references: [id], onDelete: SetNull)
   ownerId               String?   @map("owner_id")
   owner                 User?     @relation("QuotationOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  assigneeId            String?   @map("assignee_id")
+  assignee              User?     @relation("QuotationAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  assignedById          String?   @map("assigned_by_id")
+  assignedBy            User?     @relation("QuotationAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+  assignedAt            DateTime? @map("assigned_at")
+  dueDate               DateTime? @map("due_date")
+  priority              String    @default("Normal")
   quoteNumber           String    @unique @map("quote_number")
   title                 String
   status                String    @default("DRAFT")
   vatDisplayMode        String    @default("exclusive") @map("vat_display_mode")
   validUntil            DateTime? @map("valid_until")
+  issuedAt              DateTime? @map("issued_at")
+  acceptedAt            DateTime? @map("accepted_at")
   currentRevisionNumber Int       @default(1) @map("current_revision_number")
   notes                 String?
   version               Int       @default(1)
@@ -901,11 +919,14 @@ model Quotation {
   createdAt             DateTime  @default(now()) @map("created_at")
   updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at")
   revisions             QuotationRevision[]
+  projects              Project[]
 
   @@index([branchId, deletedAt])
   @@index([opportunityId])
   @@index([companyId])
   @@index([ownerId])
+  @@index([assigneeId])
+  @@index([dueDate])
   @@map("quotations")
 }
 

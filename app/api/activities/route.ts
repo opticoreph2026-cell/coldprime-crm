@@ -11,6 +11,7 @@ import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { notifyRecordUpdate } from "@/lib/notifications";
+import { onActivityLogged } from "@/lib/sales-automation";
 
 export async function GET(request: Request) {
   try {
@@ -223,21 +224,39 @@ export async function POST(request: Request) {
       notes: body.notes?.trim() || null,
     };
 
-    // Recurring occurrences are created atomically so a failure never leaves a
-    // half-created series behind.
-    const rows = await prisma.$transaction(
-      occurrences.map((occurrence) => {
+    // Recurring occurrences + automated CRM stage/touch sync run atomically
+    const { rows, automation } = await prisma.$transaction(async (tx) => {
+      const createdRows = [];
+      for (const occurrence of occurrences) {
         const isFirst = occurrence.getTime() === recurrenceStart.getTime();
-        return prisma.activity.create({
-          data: {
-            ...baseData,
-            date: isFirst ? baseDate : occurrence,
-            dueDate: dueDate ? occurrence : null,
-            endDate: endDate ? new Date(occurrence.getTime() + (endOffsetMs ?? 0)) : null,
-          },
-        });
-      })
-    );
+        createdRows.push(
+          await tx.activity.create({
+            data: {
+              ...baseData,
+              date: isFirst ? baseDate : occurrence,
+              dueDate: dueDate ? occurrence : null,
+              endDate: endDate ? new Date(occurrence.getTime() + (endOffsetMs ?? 0)) : null,
+            },
+          })
+        );
+      }
+
+      const first = createdRows[0];
+      const autoRes = await onActivityLogged({
+        tx,
+        branchId,
+        actorId: session.id,
+        activity: {
+          category,
+          date: first.date,
+          nextFollowUp: first.nextFollowUp,
+          opportunityId: first.opportunityId,
+          leadId: first.leadId,
+        },
+      });
+
+      return { rows: createdRows, automation: autoRes };
+    });
 
     const activity = rows[0];
     await logAudit({
@@ -271,7 +290,12 @@ export async function POST(request: Request) {
       });
     }
 
-    return NextResponse.json(seriesId ? { ...activity, seriesId, seriesCount: rows.length } : activity, { status: 201 });
+    return NextResponse.json(
+      seriesId
+        ? { ...activity, seriesId, seriesCount: rows.length, automation }
+        : { ...activity, automation },
+      { status: 201 }
+    );
   } catch (error) {
     const denied = accessErrorResponse(error);
     if (denied) return denied;

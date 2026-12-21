@@ -105,6 +105,16 @@ export const TERMINAL_SEMANTICS = [
   "converted",
 ] as const;
 
+/** Closing outcome semantics that require capturing reason/notes via Outcome flow. */
+export const CLOSING_SEMANTICS = ["won", "lost", "disqualified"] as const;
+
+export function isClosingSemantic(semantic?: string | null): boolean {
+  return typeof semantic === "string" && (CLOSING_SEMANTICS as readonly string[]).includes(semantic);
+}
+
+export const QUOTATION_PRIORITIES = ["Urgent", "High", "Normal", "Low"] as const;
+export type QuotationPriority = (typeof QUOTATION_PRIORITIES)[number];
+
 export const ACTIVITY_CATEGORIES = [
   "call",
   "email",

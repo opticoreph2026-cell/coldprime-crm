@@ -225,7 +225,7 @@ export async function processPendingOutboxEvents(
 
   for (const event of pending) {
     try {
-      if (event.eventType === ACTIVITY_EVENT) {
+      if (event.eventType === ACTIVITY_EVENT || event.eventType === "lead.converted") {
         const payload = (event.payload || {}) as Record<string, unknown>;
         const activityId = deterministicActivityId(event.dedupeKey);
         const existing = await client.activity.findUnique({
@@ -233,12 +233,19 @@ export async function processPendingOutboxEvents(
           select: { id: true },
         });
         if (!existing) {
-          const dueDate = payload.deadline ? new Date(String(payload.deadline)) : new Date();
-          const kind = String(payload.kind || "task");
+          const isConvertedEvent = event.eventType === "lead.converted";
+          const dueDate = payload.deadline
+            ? new Date(String(payload.deadline))
+            : isConvertedEvent
+              ? new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
+              : new Date();
+          const kind = isConvertedEvent ? "lead_converted" : String(payload.kind || "task");
           const isStaleLead = kind === "stale_lead";
-          const description = isStaleLead
-            ? `Follow up stale lead: ${String(payload.label || "Lead")}`
-            : `Bid deadline reminder${payload.deadline ? ` (${dateKey(new Date(String(payload.deadline)))})` : ""}`;
+          const description = isConvertedEvent
+            ? "Initial discovery & site qualification for converted Opportunity"
+            : isStaleLead
+              ? `Follow up stale lead: ${String(payload.label || "Lead")}`
+              : `Bid deadline reminder${payload.deadline ? ` (${dateKey(new Date(String(payload.deadline)))})` : ""}`;
           await client.activity.create({
             data: {
               id: activityId,
@@ -277,7 +284,10 @@ export async function processPendingOutboxEvents(
           details: {
             eventType: event.eventType,
             dedupeKey: event.dedupeKey,
-            consumer: event.eventType === ACTIVITY_EVENT ? "activity.record" : "generic",
+            consumer:
+              event.eventType === ACTIVITY_EVENT || event.eventType === "lead.converted"
+                ? event.eventType
+                : "generic",
           },
         },
       });

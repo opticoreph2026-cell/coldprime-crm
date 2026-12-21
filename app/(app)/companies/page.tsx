@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import { COMPANY_TYPES, COMPANY_TYPE_LABELS } from "@/lib/enums";
 import type { Company } from "@/lib/types";
 import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
@@ -25,7 +26,7 @@ const emptyForm = {
   name: "", type: "OTHER", industry: "Other", email: "",
   mobile1: "", mobile2: "", mobile3: "",
   landline1: "", landline2: "", landline3: "",
-  address: "", website: "", status: "Active", notes: "", source: "",
+  address: "", website: "", status: "Prospect", notes: "", source: "",
 };
 
 const TYPE_LABELS = COMPANY_TYPE_LABELS;
@@ -158,6 +159,8 @@ export default function CompaniesPage() {
     fetchCompanies();
   }, [fetchCompanies]);
 
+  useCrmSync(["company", "accreditation", "opportunity", "quotation", "status", "notification"], fetchCompanies);
+
   const syncPhoneFields = (mobs: string[], lins: string[]) => {
     setForm((prev) => ({
       ...prev,
@@ -186,6 +189,7 @@ export default function CompaniesPage() {
       const data = await res.json();
       if (res.ok) {
         toast.success(editingId ? "Company updated" : "Company created");
+        notifyCrmMutation(["company", "opportunity", "dashboard"]);
         setShowForm(false);
         setEditingId(null);
         setEditingVersion(undefined);

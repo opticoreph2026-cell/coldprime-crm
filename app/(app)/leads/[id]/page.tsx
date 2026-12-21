@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { LEAD_TYPE_LABELS } from "@/lib/enums";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import type { Lead } from "@/lib/types";
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
 import { ActivityFeed } from "@/components/crm/activity-feed";
@@ -71,6 +72,8 @@ export default function LeadDetailPage() {
     load();
   }, [load]);
 
+  useCrmSync(["lead", "opportunity", "activity", "company", "status", "notification"], load);
+
   const deleteLead = async () => {
     if (!lead) return;
     setDeleteOpen(false);
@@ -81,6 +84,7 @@ export default function LeadDetailPage() {
       return;
     }
     toast.success("Lead deleted");
+    notifyCrmMutation(["lead", "dashboard"]);
     router.push("/leads");
   };
 

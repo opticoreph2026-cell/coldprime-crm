@@ -1,5 +1,6 @@
 import type { Prisma } from "@/lib/prisma/client/client";
 import type { LeadConvertInput } from "@/lib/validations/lead";
+import { selectDefaultStatusName } from "@/lib/status";
 import {
   findCompanyDuplicates,
   leadCompanyMatchInput,
@@ -152,6 +153,15 @@ export async function convertLeadInTransaction(
         );
       }
     }
+    const companyDefs = await tx.statusDefinition.findMany({
+      where: { branchId, type: "company", isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      select: { name: true, semantic: true, probability: true, sortOrder: true },
+    });
+    const prospectStatus =
+      companyDefs.find((d) => d.name === "Prospect")?.name ??
+      "Prospect";
+
     const created = await tx.company.create({
       data: {
         branchId,
@@ -159,6 +169,7 @@ export async function convertLeadInTransaction(
         email: emailInput,
         mobile1: phoneInput,
         source: lead.source,
+        status: prospectStatus,
       },
       select: { id: true, name: true },
     });
@@ -265,12 +276,12 @@ export async function convertLeadInTransaction(
     }
     opportunityStatus = statusRow.name;
   } else {
-    const defaultStatus = await tx.statusDefinition.findFirst({
+    const oppStatusDefs = await tx.statusDefinition.findMany({
       where: { branchId, type: "opportunity", isActive: true },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      select: { name: true },
+      select: { name: true, semantic: true, probability: true, sortOrder: true },
     });
-    opportunityStatus = defaultStatus?.name;
+    opportunityStatus = selectDefaultStatusName(oppStatusDefs);
   }
 
   const estimatedValue = toNullableNumber(oppInput.estimatedValue);

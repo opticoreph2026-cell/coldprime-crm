@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Inbox, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import {
   DISQUALIFICATION_REASONS,
   LEAD_SOURCES,
@@ -169,6 +170,8 @@ export default function LeadsPage() {
     fetchLeads();
   }, [fetchLeads]);
 
+  useCrmSync(["lead", "opportunity", "activity", "company", "status", "notification"], fetchLeads);
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError("");
@@ -214,6 +217,7 @@ export default function LeadsPage() {
       setEditingId(null);
       setEditingVersion(undefined);
       setForm(emptyForm);
+      notifyCrmMutation(["lead", "dashboard"]);
       fetchLeads();
     } finally {
       setSaving(false);
@@ -297,6 +301,7 @@ export default function LeadsPage() {
         return;
       }
       toast.success(`Lead converted to opportunity for ${data.company?.name || "account"}`);
+      notifyCrmMutation(["lead", "company", "contact", "opportunity", "activity", "dashboard", "notification"]);
       setConvertTarget(null);
       fetchLeads();
     } finally {
@@ -310,6 +315,7 @@ export default function LeadsPage() {
     setDeleteTarget(null);
     if (res.ok) {
       toast.success("Lead deleted");
+      notifyCrmMutation(["lead", "dashboard"]);
       fetchLeads();
     } else {
       toast.error("Failed to delete lead");

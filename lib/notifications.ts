@@ -364,5 +364,49 @@ export async function syncDeadlineNotifications(options: {
     }
   }
 
+  // 4. Open Quotations (DRAFT / IN_REVIEW) with ClickUp-style preparation deadline dueDate
+  const quotations = await prisma.quotation.findMany({
+    where: {
+      ...branchWhere,
+      deletedAt: null,
+      status: { in: ["DRAFT", "IN_REVIEW"] },
+      dueDate: { gte: lookbackStart, lte: lookaheadEnd },
+    },
+    select: {
+      id: true,
+      branchId: true,
+      quoteNumber: true,
+      title: true,
+      status: true,
+      priority: true,
+      dueDate: true,
+      assigneeId: true,
+      ownerId: true,
+    },
+    take: 150,
+  });
+
+  for (const quote of quotations) {
+    if (!quote.dueDate) continue;
+    const overdue = quote.dueDate < startOfDayPH(today);
+    const severity: NotificationSeverity = overdue ? "critical" : "warning";
+    const targetRecipient = quote.assigneeId ?? quote.ownerId;
+    const recipients = targetRecipient ? [targetRecipient] : await getFallbacks(quote.branchId);
+    for (const recipientId of recipients) {
+      await createSingleNotification({
+        branchId: quote.branchId,
+        recipientId,
+        type: "DEADLINE_QUOTATION_DUE",
+        severity,
+        title: `Quotation deadline: ${quote.quoteNumber}`,
+        body: `[${quote.priority}] ${quote.quoteNumber} (${quote.title}) ${overdue ? "is overdue" : "is due"} (${formatManilaDateTime(quote.dueDate)}).`,
+        recordUrl: `/quotations/${quote.id}`,
+        dueAt: quote.dueDate,
+        dedupeKey: `deadline:quote:${quote.id}:${today}`,
+      });
+      created += 1;
+    }
+  }
+
   return created;
 }

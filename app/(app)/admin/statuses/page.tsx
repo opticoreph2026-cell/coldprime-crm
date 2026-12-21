@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { ArrowDown, ArrowUp, Pencil, Plus } from "lucide-react";
+import { notifyCrmMutation } from "@/lib/crm-sync";
 import {
   Badge,
   Button,
@@ -118,6 +119,7 @@ export default function StatusesAdminPage() {
         setAddSemantic("");
         setAddProbability("");
         setNotice(`Added "${addName}"`);
+        notifyCrmMutation(["status", "opportunity", "lead", "company", "dashboard"]);
         fetchRows();
       }
     } catch {
@@ -152,6 +154,7 @@ export default function StatusesAdminPage() {
       } else {
         setEditing(null);
         setNotice(`Renamed "${editing.name}" to "${editName}" — existing records were updated.`);
+        notifyCrmMutation(["status", "opportunity", "lead", "company", "dashboard"]);
         fetchRows();
       }
     } catch {
@@ -171,7 +174,10 @@ export default function StatusesAdminPage() {
       });
       const data = await res.json();
       if (!res.ok) setError(data.error || "Failed to update");
-      else setNotice(isActive ? `Restored "${row.name}"` : `Deactivated "${row.name}"`);
+      else {
+        setNotice(isActive ? `Restored "${row.name}"` : `Deactivated "${row.name}"`);
+        notifyCrmMutation(["status", "opportunity", "lead", "company", "dashboard"]);
+      }
       fetchRows();
     } catch {
       setError("Network error");
@@ -195,6 +201,8 @@ export default function StatusesAdminPage() {
         const data = await res.json();
         setError(data.error || "Failed to save order");
         fetchRows();
+      } else {
+        notifyCrmMutation(["status", "opportunity", "lead", "company", "dashboard"]);
       }
     } catch {
       setError("Network error");

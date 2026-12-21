@@ -28,6 +28,7 @@ import {
 } from "@/lib/enums";
 import type { Activity, CompanyOption, Lead, Opportunity, ProjectOption } from "@/lib/types";
 import { MonthCalendar, type CalendarEvent } from "@/components/crm/month-calendar";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import {
   Badge,
   Button,
@@ -268,6 +269,8 @@ export default function ActivitiesPage() {
     fetchActivities();
   }, [fetchActivities]);
 
+  useCrmSync(["activity", "opportunity", "lead", "company", "notification"], fetchActivities);
+
   useEffect(() => {
     fetch("/api/companies?limit=999")
       .then((r) => (r.ok ? r.json() : null))
@@ -292,7 +295,7 @@ export default function ActivitiesPage() {
         }
       })
       .catch(() => {});
-    fetch("/api/users")
+    fetch("/api/users/assignable")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (Array.isArray(d?.data)) {
@@ -430,9 +433,14 @@ export default function ActivitiesPage() {
       }
       if (data.seriesCount > 1) {
         toast.success(`Recurring activity created (${data.seriesCount} occurrences)`);
+      } else if (data.automation?.opportunityAdvancedTo) {
+        toast.success(`Activity saved · Opportunity moved to ${data.automation.opportunityAdvancedTo}`);
+      } else if (data.automation?.leadAdvancedTo) {
+        toast.success(`Activity saved · Lead moved to ${data.automation.leadAdvancedTo}`);
       } else {
         toast.success(editingId ? "Activity updated" : "Activity saved");
       }
+      notifyCrmMutation(["activity", "opportunity", "lead", "company", "dashboard"]);
       setShowForm(false);
       setEditingId(null);
       setEditingActivity(null);

@@ -30,6 +30,7 @@ import {
   readNotificationMuted,
   writeNotificationMuted,
 } from "@/lib/sound";
+import { notifyCrmMutation } from "@/lib/crm-sync";
 import { AppLauncher } from "./app-launcher";
 import { CapabilitiesProvider } from "./capabilities-context";
 import { CommandPalette } from "./command-palette";
@@ -139,6 +140,16 @@ export function AppShell({
 
       if (freshUnread.length > 0) {
         playNotificationChime();
+        notifyCrmMutation([
+          "notification",
+          "opportunity",
+          "quotation",
+          "accreditation",
+          "lead",
+          "company",
+          "activity",
+          "dashboard",
+        ]);
         const top = freshUnread[0];
         toast.info(top.title, {
           description: top.body,

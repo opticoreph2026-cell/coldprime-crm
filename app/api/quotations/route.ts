@@ -15,7 +15,7 @@ import {
   type RawQuotationRevision,
 } from "@/lib/quotations/project";
 import { toDateOrNull } from "@/lib/opportunities/util";
-import { notifyRecordUpdate } from "@/lib/notifications";
+import { formatManilaDateTime, notifyRecordUpdate } from "@/lib/notifications";
 
 export async function GET(request: Request) {
   try {
@@ -29,6 +29,8 @@ export async function GET(request: Request) {
     const status = searchParams.get("status") || "";
     const opportunityId = searchParams.get("opportunityId") || "";
     const companyId = searchParams.get("companyId") || "";
+    const assigneeId = searchParams.get("assigneeId") || "";
+    const overdueOnly = searchParams.get("overdue") === "1";
     const page = Math.max(1, parseInt(searchParams.get("page") || "1") || 1);
     const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "50") || 50));
     const offset = (page - 1) * limit;
@@ -39,6 +41,13 @@ export async function GET(request: Request) {
       ...(status && { status }),
       ...(opportunityId && { opportunityId }),
       ...(companyId && { companyId }),
+      ...(assigneeId && { assigneeId }),
+      ...(overdueOnly
+        ? {
+            status: { in: ["DRAFT", "IN_REVIEW"] },
+            dueDate: { lt: new Date() },
+          }
+        : {}),
       ...(search
         ? {
             OR: [
@@ -57,6 +66,8 @@ export async function GET(request: Request) {
           company: { select: { id: true, name: true } },
           opportunity: { select: { id: true, status: true, company: { select: { name: true } } } },
           owner: { select: { id: true, name: true, email: true } },
+          assignee: { select: { id: true, name: true, email: true } },
+          assignedBy: { select: { id: true, name: true } },
           revisions: {
             orderBy: [{ revisionNumber: "desc" }],
             select: {
@@ -105,6 +116,11 @@ export async function GET(request: Request) {
         status: quote.status,
         vatDisplayMode: quote.vatDisplayMode,
         validUntil: quote.validUntil,
+        dueDate: quote.dueDate,
+        priority: quote.priority,
+        issuedAt: quote.issuedAt,
+        acceptedAt: quote.acceptedAt,
+        assignedAt: quote.assignedAt,
         currentRevisionNumber: quote.currentRevisionNumber,
         notes: quote.notes,
         version: quote.version,
@@ -113,6 +129,8 @@ export async function GET(request: Request) {
         company: quote.company,
         opportunity: quote.opportunity,
         owner: quote.owner,
+        assignee: quote.assignee,
+        assignedBy: quote.assignedBy,
         revisionCount: quote.revisions.length,
         lineCount,
         currentRevision: currentRev
@@ -183,6 +201,16 @@ export async function POST(request: Request) {
       }
       if (!linkedOpportunity) {
         branchId = company.branchId;
+      }
+    }
+
+    if (body.assigneeId) {
+      const assigneeUser = await prisma.user.findFirst({
+        where: { id: body.assigneeId, isActive: true },
+        select: { id: true },
+      });
+      if (!assigneeUser) {
+        return NextResponse.json({ error: "Selected assignee user was not found or is inactive" }, { status: 400 });
       }
     }
 
@@ -259,6 +287,11 @@ export async function POST(request: Request) {
           opportunityId: linkedOpportunity?.id ?? null,
           companyId,
           ownerId: linkedOpportunity?.ownerId ?? session.id,
+          assigneeId: body.assigneeId || null,
+          assignedById: body.assigneeId ? session.id : null,
+          assignedAt: body.assigneeId ? new Date() : null,
+          dueDate: toDateOrNull(body.dueDate),
+          priority: body.priority || "Normal",
           quoteNumber: seq.number,
           title: body.title.trim(),
           status: "DRAFT",
@@ -359,6 +392,28 @@ export async function POST(request: Request) {
         recordName: linkedOpportunity.company?.name || created.quotation.title,
         changeSummary: `created Quotation ${created.quotation.quoteNumber} (${created.quotation.title}) linked to your opportunity`,
         recordUrl: `/quotations/${created.quotation.id}`,
+      });
+    }
+
+    if (created.quotation.assigneeId && created.quotation.assigneeId !== session.id) {
+      const dueStr = created.quotation.dueDate
+        ? ` — due ${formatManilaDateTime(created.quotation.dueDate)}`
+        : "";
+      await notifyRecordUpdate({
+        branchId,
+        recipientIds: [created.quotation.assigneeId],
+        includeBranchAdminsFallback: false,
+        actorId: session.id,
+        actorName: session.name,
+        type: "QUOTATION_ASSIGNED",
+        severity:
+          created.quotation.priority === "Urgent" || created.quotation.priority === "High"
+            ? "warning"
+            : "info",
+        recordName: `${created.quotation.quoteNumber} — ${created.quotation.title}`,
+        changeSummary: `assigned Quotation ${created.quotation.quoteNumber} (${created.quotation.priority} priority${dueStr}) to you`,
+        recordUrl: `/quotations/${created.quotation.id}`,
+        dueAt: created.quotation.dueDate,
       });
     }
 

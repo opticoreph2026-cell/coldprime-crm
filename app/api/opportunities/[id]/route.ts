@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { LeadType, Prisma } from "@/lib/prisma/client/client";
 import { getBranchFilter } from "@/lib/branch";
 import { isValidStatus, resolveStatusSemantic, statusProbability } from "@/lib/status";
-import { isLeadType } from "@/lib/enums";
+import { isLeadType, isClosingSemantic } from "@/lib/enums";
 import { parseOr400, readJson } from "@/lib/validations";
 import { opportunityUpdateSchema } from "@/lib/validations/opportunity";
 import { conflictResponse } from "@/lib/concurrency";
@@ -43,7 +43,32 @@ export async function GET(
             address: true,
             city: true,
             province: true,
+            accreditations: {
+              where: { deletedAt: null },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: { id: true, status: true, decisionAt: true },
+            },
           },
+        },
+        quotations: {
+          where: { deletedAt: null },
+          orderBy: { updatedAt: "desc" },
+          select: {
+            id: true,
+            quoteNumber: true,
+            title: true,
+            status: true,
+            priority: true,
+            dueDate: true,
+            currentRevisionNumber: true,
+            assignee: { select: { id: true, name: true } },
+          },
+        },
+        projects: {
+          where: { deletedAt: null },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, projectName: true, status: true, quotationId: true },
         },
         contact: {
           select: { id: true, firstName: true, lastName: true, email: true, mobile: true, position: true },
@@ -121,8 +146,26 @@ export async function PUT(
     if (body.type !== undefined && !isLeadType(body.type)) {
       return NextResponse.json({ error: `Invalid opportunity type: ${body.type}` }, { status: 400 });
     }
-    if (body.status !== undefined && !(await isValidStatus(branchId, "opportunity", body.status))) {
-      return NextResponse.json({ error: `Invalid status: ${body.status}` }, { status: 400 });
+    if (body.status !== undefined) {
+      if (!(await isValidStatus(branchId, "opportunity", body.status))) {
+        return NextResponse.json({ error: `Invalid status: ${body.status}` }, { status: 400 });
+      }
+      if (body.status !== existing.status) {
+        const defs = await prisma.statusDefinition.findMany({
+          where: { branchId, type: "opportunity", isActive: true },
+          select: { name: true, semantic: true, probability: true },
+        });
+        const targetSemantic = resolveStatusSemantic(body.status, defs);
+        if (isClosingSemantic(targetSemantic)) {
+          return NextResponse.json(
+            {
+              error: `Closing status "${body.status}" must be recorded via the Outcome dialog with a Win/Loss reason.`,
+              code: "OUTCOME_REQUIRED",
+            },
+            { status: 400 }
+          );
+        }
+      }
     }
     if (body.companyId) {
       const company = await prisma.company.findFirst({
@@ -233,9 +276,46 @@ export async function PUT(
     };
 
     if (body.version !== undefined) {
+      const scalarUpdateData: Prisma.OpportunityUpdateManyMutationInput & {
+        companyId?: string | null;
+        contactId?: string | null;
+        ownerId?: string | null;
+        competitorId?: string | null;
+      } = {
+        ...(body.type !== undefined && { type: body.type as LeadType }),
+        ...(body.status !== undefined && { status: body.status }),
+        ...(body.source !== undefined && { source: body.source?.trim() || null }),
+        ...(body.industry !== undefined && { industry: body.industry?.trim() || null }),
+        ...(body.priority !== undefined && { priority: body.priority }),
+        ...(body.companyId !== undefined && { companyId: body.companyId || null }),
+        ...(body.contactId !== undefined && { contactId: body.contactId || null }),
+        ...(body.estimatedValue !== undefined && { estimatedValue }),
+        ...(canViewCost && body.manualCogs !== undefined && { manualCogs }),
+        ...(body.manualTax !== undefined && { manualTax }),
+        ...(body.manualDiscount !== undefined && { manualDiscount }),
+        ...(body.legacyAmount !== undefined && { legacyAmount }),
+        ...(body.assignedTo !== undefined && { assignedTo: body.assignedTo?.trim() || null }),
+        ...(body.ownerId !== undefined && { ownerId: body.ownerId || null }),
+        ...(body.nextStep !== undefined && { nextStep: body.nextStep?.trim() || null }),
+        ...(body.closeDate !== undefined && { closeDate: toDateOrNull(body.closeDate) }),
+        ...(body.productsOfInterest !== undefined && { productsOfInterest: body.productsOfInterest ?? [] }),
+        ...(body.teamMembers !== undefined && { teamMembers: body.teamMembers ?? [] }),
+        ...(body.notes !== undefined && { notes: body.notes?.trim() || null }),
+        ...(body.lastContactDate !== undefined && { lastContactDate: toDateOrNull(body.lastContactDate) }),
+        ...(body.nextFollowUp !== undefined && { nextFollowUp: toDateOrNull(body.nextFollowUp) }),
+        ...(body.competitorId !== undefined && { competitorId: body.competitorId || null }),
+        ...(body.bidInvitationDate !== undefined && { bidInvitationDate: toDateOrNull(body.bidInvitationDate) }),
+        ...(body.bidDeadline !== undefined && { bidDeadline: toDateOrNull(body.bidDeadline) }),
+        ...(body.preBidConferenceAt !== undefined && { preBidConferenceAt: toDateOrNull(body.preBidConferenceAt) }),
+        ...(body.siteVisitDate !== undefined && { siteVisitDate: toDateOrNull(body.siteVisitDate) }),
+        ...(body.bidBondRequired !== undefined && { bidBondRequired: body.bidBondRequired }),
+        ...(body.bidBondAmount !== undefined && { bidBondAmount: toNumberOrNull(body.bidBondAmount) }),
+        ...(body.bidSubmissionStatus !== undefined && { bidSubmissionStatus: body.bidSubmissionStatus?.trim() || null }),
+        version: { increment: 1 },
+      };
       const updated = await prisma.opportunity.updateMany({
         where: { id, version: body.version, deletedAt: null },
-        data: updateData as Prisma.OpportunityUpdateManyMutationInput,
+        data: scalarUpdateData,
       });
       if (updated.count === 0) return conflictResponse("opportunity");
     } else {

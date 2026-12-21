@@ -49,6 +49,8 @@ export const opportunityOutcomeSchema = z.object({
   outcomeNotes: optString(5000),
   competitorId: optId(),
   outcomePriceGap: optNumber(),
+  createProject: z.boolean().optional(),
+  projectName: optString(200),
   version: z.number().int().positive().optional(),
 });
 

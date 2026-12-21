@@ -84,7 +84,7 @@ const LEGACY_COLUMNS: Record<string, string[]> = {
     "manual_tax",
     "manual_discount",
   ],
-  projects: ["version", "deleted_at"],
+  projects: ["version", "deleted_at", "opportunity_id", "quotation_id"],
   activities: [
     "opportunity_id",
     "lead_id",

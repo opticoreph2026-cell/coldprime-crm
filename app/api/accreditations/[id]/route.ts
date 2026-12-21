@@ -10,6 +10,7 @@ import { conflictResponse } from "@/lib/concurrency";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { notifyRecordUpdate } from "@/lib/notifications";
+import { onAccreditationUpdated } from "@/lib/sales-automation";
 
 export async function GET(
   request: Request,
@@ -112,22 +113,43 @@ export async function PUT(
       version: { increment: 1 },
     };
 
-    if (version !== undefined) {
-      const updated = await prisma.accreditation.updateMany({
-        where: { id, version, deletedAt: null },
-        data: updateData,
-      });
-      if (updated.count === 0) return conflictResponse("accreditation");
-    } else {
-      await prisma.accreditation.update({ where: { id }, data: updateData });
-    }
+    const txResult = await prisma.$transaction(async (tx) => {
+      if (version !== undefined) {
+        const updated = await tx.accreditation.updateMany({
+          where: { id, version, deletedAt: null },
+          data: updateData,
+        });
+        if (updated.count === 0) return null;
+      } else {
+        await tx.accreditation.update({ where: { id }, data: updateData });
+      }
 
-    const accreditation = await prisma.accreditation.findUniqueOrThrow({
-      where: { id },
-      include: {
-        company: { select: { id: true, name: true, type: true, industry: true, status: true } },
-      },
+      const accreditation = await tx.accreditation.findUniqueOrThrow({
+        where: { id },
+        include: {
+          company: { select: { id: true, name: true, type: true, industry: true, status: true } },
+        },
+      });
+
+      const companyPromoted =
+        status !== undefined
+          ? await onAccreditationUpdated({
+              tx,
+              branchId: existing.branchId,
+              actorId: session.id,
+              actorName: session.name,
+              companyId: existing.companyId,
+              companyName: existing.company.name,
+              newStatus: status,
+              previousStatus: existing.status,
+            })
+          : false;
+
+      return { accreditation, companyPromoted };
     });
+
+    if (!txResult) return conflictResponse("accreditation");
+    const { accreditation, companyPromoted } = txResult;
 
     await logAudit({
       userId: session.id,
@@ -170,7 +192,7 @@ export async function PUT(
       });
     }
 
-    return NextResponse.json(accreditation);
+    return NextResponse.json({ ...accreditation, companyPromoted });
   } catch (error) {
     const denied = accessErrorResponse(error);
     if (denied) return denied;

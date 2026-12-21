@@ -17,6 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import {
   ACCOUNT_RELATIONSHIP_ROLES,
   ACCREDITATION_STATUS_LABELS,
@@ -185,6 +186,8 @@ export default function CompanyDetailPage() {
     load();
   }, [load]);
 
+  useCrmSync(["company", "accreditation", "opportunity", "project", "contact", "activity", "status", "notification"], load);
+
   useEffect(() => {
     if (company?.id) loadDuplicates(company.id);
   }, [company?.id, loadDuplicates]);
@@ -255,6 +258,7 @@ export default function CompanyDetailPage() {
         return;
       }
       toast.success("Company updated");
+      notifyCrmMutation(["company", "opportunity", "accreditation", "dashboard"]);
       setEditOpen(false);
       await load();
     } catch {
@@ -276,6 +280,7 @@ export default function CompanyDetailPage() {
         return;
       }
       toast.success("Company deleted");
+      notifyCrmMutation(["company", "dashboard"]);
       router.push("/companies");
     } finally {
       setSaving(false);

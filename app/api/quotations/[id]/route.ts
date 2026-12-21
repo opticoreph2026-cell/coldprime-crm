@@ -18,6 +18,8 @@ import {
   type RawQuotationRevision,
 } from "@/lib/quotations/project";
 import { diffRevisionLines } from "@/lib/quotations/diff";
+import { formatManilaDateTime, notifyRecordUpdate } from "@/lib/notifications";
+import { onQuotationStatusChanged } from "@/lib/sales-automation";
 
 export async function GET(
   request: Request,
@@ -47,6 +49,12 @@ export async function GET(
           },
         },
         owner: { select: { id: true, name: true, email: true } },
+        assignee: { select: { id: true, name: true, email: true } },
+        assignedBy: { select: { id: true, name: true } },
+        projects: {
+          where: { deletedAt: null },
+          select: { id: true, projectName: true, status: true },
+        },
         revisions: {
           orderBy: [{ revisionNumber: "desc" }],
           include: {
@@ -140,6 +148,11 @@ export async function GET(
       status: quotation.status,
       vatDisplayMode: quotation.vatDisplayMode,
       validUntil: quotation.validUntil,
+      dueDate: quotation.dueDate,
+      priority: quotation.priority,
+      issuedAt: quotation.issuedAt,
+      acceptedAt: quotation.acceptedAt,
+      assignedAt: quotation.assignedAt,
       currentRevisionNumber: quotation.currentRevisionNumber,
       notes: quotation.notes,
       version: quotation.version,
@@ -148,6 +161,9 @@ export async function GET(
       company: quotation.company,
       opportunity: quotation.opportunity,
       owner: quotation.owner,
+      assignee: quotation.assignee,
+      assignedBy: quotation.assignedBy,
+      projects: quotation.projects,
       revisions: quotation.revisions.map((rev) => ({
         ...projectQuotationRevisionForViewer(rev as unknown as RawQuotationRevision, {
           canViewCost,
@@ -213,6 +229,16 @@ export async function PUT(
       }
     }
 
+    if (body.assigneeId) {
+      const assigneeUser = await prisma.user.findFirst({
+        where: { id: body.assigneeId, isActive: true },
+        select: { id: true },
+      });
+      if (!assigneeUser) {
+        return NextResponse.json({ error: "Selected assignee user was not found or is inactive" }, { status: 400 });
+      }
+    }
+
     if (
       body.currentRevisionNumber !== undefined &&
       !existing.revisions.some((r) => r.revisionNumber === body.currentRevisionNumber)
@@ -223,14 +249,32 @@ export async function PUT(
       );
     }
 
+    const assigneeChanged =
+      body.assigneeId !== undefined && (body.assigneeId || null) !== existing.assigneeId;
+    const dueDateParsed = body.dueDate !== undefined ? toDateOrNull(body.dueDate) : undefined;
+    const dueDateChanged =
+      dueDateParsed !== undefined &&
+      (dueDateParsed?.getTime() ?? null) !== (existing.dueDate?.getTime() ?? null);
+    const statusChanged = body.status !== undefined && body.status !== existing.status;
+
+    const now = new Date();
     const updateData: Prisma.QuotationUpdateInput = {
       ...(body.title !== undefined && { title: body.title.trim() }),
       ...(body.status !== undefined && { status: body.status }),
+      ...(body.status === "ISSUED" && !existing.issuedAt && { issuedAt: now }),
+      ...(body.status === "ACCEPTED" && !existing.acceptedAt && { acceptedAt: now }),
       ...(body.vatDisplayMode !== undefined && { vatDisplayMode: body.vatDisplayMode }),
       ...(body.validUntil !== undefined && { validUntil: toDateOrNull(body.validUntil) }),
+      ...(dueDateParsed !== undefined && { dueDate: dueDateParsed }),
+      ...(body.priority !== undefined && { priority: body.priority }),
       ...(body.notes !== undefined && { notes: body.notes?.trim() || null }),
       ...(body.currentRevisionNumber !== undefined && {
         currentRevisionNumber: body.currentRevisionNumber,
+      }),
+      ...(body.assigneeId !== undefined && {
+        assignee: body.assigneeId ? { connect: { id: body.assigneeId } } : { disconnect: true },
+        assignedBy: body.assigneeId ? { connect: { id: session.id } } : { disconnect: true },
+        assignedAt: body.assigneeId ? now : null,
       }),
       ...(body.opportunityId !== undefined && {
         opportunity: body.opportunityId
@@ -245,18 +289,27 @@ export async function PUT(
       version: { increment: 1 },
     };
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const txResult = await prisma.$transaction(async (tx) => {
       if (body.version !== undefined) {
         const res = await tx.quotation.updateMany({
           where: { id, version: body.version, deletedAt: null },
           data: {
             ...(body.title !== undefined && { title: body.title.trim() }),
             ...(body.status !== undefined && { status: body.status }),
+            ...(body.status === "ISSUED" && !existing.issuedAt && { issuedAt: now }),
+            ...(body.status === "ACCEPTED" && !existing.acceptedAt && { acceptedAt: now }),
             ...(body.vatDisplayMode !== undefined && { vatDisplayMode: body.vatDisplayMode }),
             ...(body.validUntil !== undefined && { validUntil: toDateOrNull(body.validUntil) }),
+            ...(dueDateParsed !== undefined && { dueDate: dueDateParsed }),
+            ...(body.priority !== undefined && { priority: body.priority }),
             ...(body.notes !== undefined && { notes: body.notes?.trim() || null }),
             ...(body.currentRevisionNumber !== undefined && {
               currentRevisionNumber: body.currentRevisionNumber,
+            }),
+            ...(body.assigneeId !== undefined && {
+              assigneeId: body.assigneeId || null,
+              assignedById: body.assigneeId ? session.id : null,
+              assignedAt: body.assigneeId ? now : null,
             }),
             ...(body.opportunityId !== undefined && {
               opportunityId: body.opportunityId || null,
@@ -280,12 +333,40 @@ export async function PUT(
         }
       }
 
-      return tx.quotation.findUnique({ where: { id } });
+      const fresh = await tx.quotation.findUniqueOrThrow({
+        where: { id },
+        include: {
+          assignee: { select: { id: true, name: true, email: true } },
+          assignedBy: { select: { id: true, name: true } },
+        },
+      });
+
+      const automation = statusChanged
+        ? await onQuotationStatusChanged({
+            tx,
+            branchId: existing.branchId,
+            actorId: session.id,
+            actorName: session.name,
+            quotation: {
+              id: fresh.id,
+              quoteNumber: fresh.quoteNumber,
+              title: fresh.title,
+              status: fresh.status,
+              opportunityId: fresh.opportunityId,
+              companyId: fresh.companyId,
+              currentRevisionNumber: fresh.currentRevisionNumber,
+            },
+            previousStatus: existing.status,
+          })
+        : { notifyQueue: [] };
+
+      return { updated: fresh, automation };
     });
 
-    if (!updated) {
+    if (!txResult) {
       return conflictResponse("quotation");
     }
+    const { updated, automation } = txResult;
 
     await logAudit({
       userId: session.id,
@@ -296,12 +377,60 @@ export async function PUT(
       details: {
         quoteNumber: updated.quoteNumber,
         status: updated.status,
+        assigneeId: updated.assigneeId,
+        dueDate: updated.dueDate,
+        priority: updated.priority,
         currentRevisionNumber: updated.currentRevisionNumber,
         label: `${updated.quoteNumber} - ${updated.title}`,
       },
     });
 
-    return NextResponse.json(updated);
+    if (updated.assigneeId && updated.assigneeId !== session.id && (assigneeChanged || dueDateChanged)) {
+      const dueStr = updated.dueDate
+        ? ` — due ${formatManilaDateTime(updated.dueDate)}`
+        : "";
+      await notifyRecordUpdate({
+        branchId: existing.branchId,
+        recipientIds: [updated.assigneeId],
+        includeBranchAdminsFallback: false,
+        actorId: session.id,
+        actorName: session.name,
+        type: assigneeChanged ? "QUOTATION_ASSIGNED" : "QUOTATION_DEADLINE_UPDATED",
+        severity:
+          updated.priority === "Urgent" || updated.priority === "High"
+            ? "warning"
+            : "info",
+        recordName: `${updated.quoteNumber} — ${updated.title}`,
+        changeSummary: assigneeChanged
+          ? `assigned Quotation ${updated.quoteNumber} (${updated.priority} priority${dueStr}) to you`
+          : `updated Quotation ${updated.quoteNumber} deadline${dueStr}`,
+        recordUrl: `/quotations/${updated.id}`,
+        dueAt: updated.dueDate,
+      });
+    }
+
+    for (const item of automation.notifyQueue) {
+      await notifyRecordUpdate({
+        branchId: existing.branchId,
+        actorId: session.id,
+        actorName: session.name,
+        recipientIds: item.recipientIds,
+        includeBranchAdminsFallback: false,
+        type: item.type,
+        severity: item.severity ?? "info",
+        recordName: item.recordName,
+        changeSummary: item.changeSummary,
+        recordUrl: item.recordUrl,
+      });
+    }
+
+    return NextResponse.json({
+      ...updated,
+      automation: {
+        opportunityUpdated: automation.opportunityUpdated ?? null,
+        companyPromoted: automation.companyPromoted ?? false,
+      },
+    });
   } catch (error) {
     const denied = accessErrorResponse(error);
     if (denied) return denied;

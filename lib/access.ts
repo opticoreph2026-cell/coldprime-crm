@@ -151,6 +151,7 @@ export interface RouteAccessRule {
 export const ROUTE_ACCESS_MATRIX: readonly RouteAccessRule[] = [
   // Setup & administration
   { path: "/api/users", methods: ["GET", "POST"], access: "users.manage" },
+  { path: "/api/users/assignable", methods: ["GET"], access: "crm.read" },
   { path: "/api/users/[id]", methods: ["GET", "PUT"], access: "users.manage" },
   { path: "/api/users/[id]", methods: ["DELETE"], access: "users.delete" },
   { path: "/api/permission-sets", methods: ["GET", "POST"], access: "permission-sets.manage" },

@@ -371,7 +371,7 @@ describe("processPendingOutboxEvents", () => {
     });
 
     const result = await processPendingOutboxEvents({ client: fake.client, batchSize: 50 });
-    expect(result).toEqual({ published: 3, activitiesCreated: 2 });
+    expect(result).toEqual({ published: 3, activitiesCreated: 3 });
     expect(fake.calls.outboxFindMany[0]).toMatchObject({
       where: { status: "pending" },
       take: 50,
@@ -418,7 +418,7 @@ describe("processPendingOutboxEvents", () => {
     });
     expect(fake.audits[2]).toMatchObject({
       action: "OUTBOX_PUBLISH",
-      details: { eventType: "lead.converted", consumer: "generic" },
+      details: { eventType: "lead.converted", consumer: "lead.converted" },
     });
   });
 
