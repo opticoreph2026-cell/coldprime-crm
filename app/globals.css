@@ -420,6 +420,21 @@
     background:
       radial-gradient(circle at 50% 35%, #ffffff 0, #eef4ff 48%, #f3f3f3 100%);
   }
+
+  .page-fade-in {
+    animation: cp-page-fade 0.18s ease-out both;
+  }
+}
+
+@keyframes cp-page-fade {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes iaq-pulse {
@@ -435,7 +450,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .iaq-loader-logo {
+  .iaq-loader-logo,
+  .page-fade-in {
     animation: none !important;
     transform: none;
     opacity: 1;

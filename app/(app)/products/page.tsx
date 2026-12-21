@@ -13,7 +13,9 @@ import {
   ConfirmDialog,
   ErrorBanner,
   FormField,
+  IntegerInput,
   Modal,
+  MoneyInput,
   PageHeader,
   Pagination,
   SearchInput,
@@ -408,7 +410,7 @@ export default function ProductsPage() {
               <input className="w-full" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
             </FormField>
             <FormField label="Sell Price">
-              <input type="number" step="0.01" min="0" className="w-full" value={form.sellPrice} onChange={(e) => setForm({ ...form, sellPrice: e.target.value })} />
+              <MoneyInput prefix={null} value={form.sellPrice} onChange={(value) => setForm({ ...form, sellPrice: value })} />
             </FormField>
             <FormField label="Currency">
               <select className="w-full" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
@@ -420,7 +422,7 @@ export default function ProductsPage() {
               <input type="date" className="w-full" value={form.priceValidUntil} onChange={(e) => setForm({ ...form, priceValidUntil: e.target.value })} />
             </FormField>
             <FormField label="Lead Time (days)">
-              <input type="number" min="0" className="w-full" value={form.leadTimeDays} onChange={(e) => setForm({ ...form, leadTimeDays: e.target.value })} />
+              <IntegerInput min={0} value={form.leadTimeDays} onChange={(value) => setForm({ ...form, leadTimeDays: value })} />
             </FormField>
             <FormField label="Status">
               <select className="w-full" value={form.isActive ? "active" : "inactive"} onChange={(e) => setForm({ ...form, isActive: e.target.value === "active" })}>

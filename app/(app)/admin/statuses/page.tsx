@@ -10,6 +10,7 @@ import {
   EmptyState,
   ErrorBanner,
   FormField,
+  IntegerInput,
   LoadingState,
   Modal,
   NoticeBanner,
@@ -336,13 +337,11 @@ export default function StatusesAdminPage() {
                 </select>
               </FormField>
               <FormField label="Probability (%)">
-                <input
-                  type="number"
+                <IntegerInput
                   min={0}
                   max={100}
-                  className="w-full"
                   value={addProbability}
-                  onChange={(e) => setAddProbability(e.target.value)}
+                  onChange={setAddProbability}
                 />
               </FormField>
             </div>
@@ -375,13 +374,11 @@ export default function StatusesAdminPage() {
                 </select>
               </FormField>
               <FormField label="Probability (%)">
-                <input
-                  type="number"
+                <IntegerInput
                   min={0}
                   max={100}
-                  className="w-full"
                   value={editProbability}
-                  onChange={(e) => setEditProbability(e.target.value)}
+                  onChange={setEditProbability}
                 />
               </FormField>
             </div>

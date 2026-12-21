@@ -11,14 +11,20 @@ import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { toNumberOrNull, toDateOrNull } from "@/lib/opportunities/util";
+import { projectOpportunityWithFinancials } from "@/lib/opportunities/financials";
+import { getCurrentOpportunityQuoteSource } from "@/lib/opportunities/quote-link";
+import { fmtMoney } from "@/lib/format-number";
+import { notifyRecordUpdate } from "@/lib/notifications";
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requireRouteAccess(request, "GET");
+    const viewer = await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
+    const canViewCost = viewer.capabilities.has("cost.view");
+    const canViewMargin = viewer.capabilities.has("margin.view");
     const { id } = await params;
 
     const opportunity = await prisma.opportunity.findFirst({
@@ -66,14 +72,23 @@ export async function GET(
     });
     if (!opportunity) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    const definitions = await prisma.statusDefinition.findMany({
-      where: { branchId: opportunity.branchId, type: "opportunity", isActive: true },
-      select: { name: true, semantic: true, probability: true },
-    });
+    const [definitions, quoteSource] = await Promise.all([
+      prisma.statusDefinition.findMany({
+        where: { branchId: opportunity.branchId, type: "opportunity", isActive: true },
+        select: { name: true, semantic: true, probability: true },
+      }),
+      getCurrentOpportunityQuoteSource(id),
+    ]);
     const semantic = resolveStatusSemantic(opportunity.status, definitions);
     const probability = statusProbability(opportunity.status, definitions);
 
-    return NextResponse.json({ ...opportunity, semantic, probability });
+    return NextResponse.json(
+      projectOpportunityWithFinancials(
+        { ...opportunity, semantic, probability },
+        { canViewCost, canViewMargin },
+        quoteSource
+      )
+    );
   } catch (error) {
     const denied = accessErrorResponse(error);
     if (denied) return denied;
@@ -139,9 +154,50 @@ export async function PUT(
       if (!competitor) return NextResponse.json({ error: "Competitor not found in your branch" }, { status: 400 });
     }
 
+    const canViewCost = session.capabilities.has("cost.view");
+    const canViewMargin = session.capabilities.has("margin.view");
+
+    if (!canViewCost && body.manualCogs !== undefined) {
+      return NextResponse.json({ error: "Forbidden: cost.view capability required for COGS" }, { status: 403 });
+    }
+
     const estimatedValue = body.estimatedValue !== undefined ? toNumberOrNull(body.estimatedValue) : undefined;
+    const manualCogs = canViewCost && body.manualCogs !== undefined ? toNumberOrNull(body.manualCogs) : undefined;
+    const manualTax = body.manualTax !== undefined ? toNumberOrNull(body.manualTax) : undefined;
+    const manualDiscount = body.manualDiscount !== undefined ? toNumberOrNull(body.manualDiscount) : undefined;
+
+    const linkedQuote = await getCurrentOpportunityQuoteSource(id);
+    const numEq = (incoming: number | null | undefined, current: unknown) => {
+      if (incoming === undefined) return true;
+      const curNum = current === null || current === undefined ? null : Number(current);
+      return incoming === curNum;
+    };
+    if (
+      linkedQuote &&
+      (!numEq(estimatedValue, existing.estimatedValue) ||
+        !numEq(manualCogs, existing.manualCogs) ||
+        !numEq(manualTax, existing.manualTax) ||
+        !numEq(manualDiscount, existing.manualDiscount))
+    ) {
+      return NextResponse.json(
+        {
+          error: `Financial summary is derived from Quotation ${linkedQuote.quoteNumber} rev ${linkedQuote.revisionNumber} and cannot be manually overwritten.`,
+          code: "QUOTE_LOCKED",
+        },
+        { status: 409 }
+      );
+    }
     const legacyAmount = body.legacyAmount !== undefined ? toNumberOrNull(body.legacyAmount) : undefined;
     const statusChanged = body.status !== undefined && body.status !== existing.status;
+    const ownerChanged = body.ownerId !== undefined && (body.ownerId || null) !== existing.ownerId;
+    const amountChanged =
+      estimatedValue !== undefined &&
+      Number(existing.estimatedValue ?? 0) !== Number(estimatedValue ?? 0);
+    const financialFieldsChanged =
+      amountChanged ||
+      (manualDiscount !== undefined && Number(existing.manualDiscount ?? 0) !== Number(manualDiscount ?? 0)) ||
+      (manualTax !== undefined && Number(existing.manualTax ?? 0) !== Number(manualTax ?? 0)) ||
+      (manualCogs !== undefined && Number(existing.manualCogs ?? 0) !== Number(manualCogs ?? 0));
 
     const updateData: Prisma.OpportunityUpdateInput = {
       ...(body.type !== undefined && { type: body.type as LeadType }),
@@ -152,6 +208,9 @@ export async function PUT(
       ...(body.companyId !== undefined && { company: body.companyId ? { connect: { id: body.companyId } } : { disconnect: true } }),
       ...(body.contactId !== undefined && { contact: body.contactId ? { connect: { id: body.contactId } } : { disconnect: true } }),
       ...(body.estimatedValue !== undefined && { estimatedValue }),
+      ...(canViewCost && body.manualCogs !== undefined && { manualCogs }),
+      ...(body.manualTax !== undefined && { manualTax }),
+      ...(body.manualDiscount !== undefined && { manualDiscount }),
       ...(body.legacyAmount !== undefined && { legacyAmount }),
       ...(body.assignedTo !== undefined && { assignedTo: body.assignedTo?.trim() || null }),
       ...(body.ownerId !== undefined && { owner: body.ownerId ? { connect: { id: body.ownerId } } : { disconnect: true } }),
@@ -206,7 +265,53 @@ export async function PUT(
         details: { ...auditBase.details, from: existing.status, to: opportunity.status },
       });
     }
-    return NextResponse.json(opportunity);
+
+    const changeParts: string[] = [];
+    if (statusChanged) changeParts.push(`status changed from "${existing.status}" to "${opportunity.status}"`);
+    if (ownerChanged) changeParts.push("owner reassigned");
+    if (amountChanged) changeParts.push(`amount updated to ${fmtMoney(opportunity.estimatedValue !== null ? Number(opportunity.estimatedValue) : null)}`);
+    else if (financialFieldsChanged) changeParts.push("financial estimate updated");
+    if (body.closeDate !== undefined) changeParts.push("close date updated");
+    if (body.bidDeadline !== undefined) changeParts.push("bid deadline updated");
+
+    if (changeParts.length > 0) {
+      const recipients = [existing.ownerId, opportunity.ownerId];
+      await notifyRecordUpdate({
+        branchId,
+        actorId: session.id,
+        actorName: session.name,
+        recipientIds: recipients,
+        type: statusChanged
+          ? "OPPORTUNITY_STATUS"
+          : ownerChanged
+            ? "OPPORTUNITY_ASSIGNED"
+            : "OPPORTUNITY_UPDATED",
+        severity: statusChanged || ownerChanged ? "warning" : "info",
+        recordName: label,
+        changeSummary: changeParts.join(", "),
+        costDetailsForAuthorized:
+          manualCogs !== undefined
+            ? `COGS updated to ${fmtMoney(opportunity.manualCogs !== null ? Number(opportunity.manualCogs) : null)}`
+            : null,
+        requiresCostCapability: "cost.view",
+        recordUrl: `/opportunities/${id}`,
+      });
+    }
+
+    const definitions = await prisma.statusDefinition.findMany({
+      where: { branchId, type: "opportunity", isActive: true },
+      select: { name: true, semantic: true, probability: true },
+    });
+    const semantic = resolveStatusSemantic(opportunity.status, definitions);
+    const probability = statusProbability(opportunity.status, definitions);
+
+    return NextResponse.json(
+      projectOpportunityWithFinancials(
+        { ...opportunity, semantic, probability },
+        { canViewCost, canViewMargin },
+        linkedQuote
+      )
+    );
   } catch (error) {
     const denied = accessErrorResponse(error);
     if (denied) return denied;

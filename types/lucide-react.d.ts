@@ -36,6 +36,7 @@ declare module "lucide-react" {
   export const Circle: IconComponent;
   export const ClipboardList: IconComponent;
   export const Clock: IconComponent;
+  export const Copy: IconComponent;
   export const CornerDownLeft: IconComponent;
   export const Download: IconComponent;
   export const ExternalLink: IconComponent;
@@ -47,9 +48,11 @@ declare module "lucide-react" {
   export const Flame: IconComponent;
   export const FolderKanban: IconComponent;
   export const FolderPlus: IconComponent;
+  export const GitCompare: IconComponent;
   export const History: IconComponent;
   export const Home: IconComponent;
   export const Inbox: IconComponent;
+  export const Layers: IconComponent;
   export const LayoutGrid: IconComponent;
   export const Loader2: IconComponent;
   export const Lock: IconComponent;
@@ -82,6 +85,8 @@ declare module "lucide-react" {
   export const UserCircle2: IconComponent;
   export const UserPlus: IconComponent;
   export const Users: IconComponent;
+  export const Volume2: IconComponent;
+  export const VolumeX: IconComponent;
   export const Wrench: IconComponent;
   export const X: IconComponent;
 

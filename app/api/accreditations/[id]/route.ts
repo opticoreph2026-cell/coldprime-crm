@@ -9,6 +9,7 @@ import { accreditationUpdateSchema } from "@/lib/validations/accreditation";
 import { conflictResponse } from "@/lib/concurrency";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
+import { notifyRecordUpdate } from "@/lib/notifications";
 
 export async function GET(
   request: Request,
@@ -155,6 +156,17 @@ export async function PUT(
           companyName: existing.company.name,
           label: `Accreditation — ${existing.company.name}`,
         },
+      });
+      await notifyRecordUpdate({
+        branchId: existing.branchId,
+        actorId: session.id,
+        actorName: session.name,
+        type: "ACCREDITATION_STATUS",
+        severity: status === "REJECTED" ? "warning" : "info",
+        recordName: `Accreditation — ${existing.company.name}`,
+        changeSummary: `Status changed from ${existing.status.replace(/_/g, " ")} to ${status.replace(/_/g, " ")}`,
+        recordUrl: `/accreditations/${id}`,
+        dueAt: accreditation.decisionAt ?? accreditation.submittedAt,
       });
     }
 

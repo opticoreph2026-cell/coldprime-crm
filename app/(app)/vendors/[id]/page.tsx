@@ -16,8 +16,10 @@ import {
   EmptyState,
   ErrorBanner,
   FormField,
+  IntegerInput,
   LoadingState,
   Modal,
+  MoneyInput,
   PageHeader,
   Table,
 } from "@/components/ui";
@@ -538,11 +540,11 @@ export default function VendorDetailPage() {
           </FormField>
           {canSeeCost && (
             <FormField label="Unit Price (cost)">
-              <input type="number" step="0.01" min="0" className="w-full" value={materialForm.unitPrice} onChange={(e) => setMaterialForm({ ...materialForm, unitPrice: e.target.value })} />
+              <MoneyInput prefix={null} value={materialForm.unitPrice} onChange={(value) => setMaterialForm({ ...materialForm, unitPrice: value })} />
             </FormField>
           )}
           <FormField label="Lead Time (days)">
-            <input type="number" min="0" className="w-full" value={materialForm.leadTimeDays} onChange={(e) => setMaterialForm({ ...materialForm, leadTimeDays: e.target.value })} />
+            <IntegerInput min={0} value={materialForm.leadTimeDays} onChange={(value) => setMaterialForm({ ...materialForm, leadTimeDays: value })} />
           </FormField>
           <FormField label="Price Valid Until">
             <input type="date" className="w-full" value={materialForm.priceValidUntil} onChange={(e) => setMaterialForm({ ...materialForm, priceValidUntil: e.target.value })} />

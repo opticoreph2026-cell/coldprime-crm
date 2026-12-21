@@ -4,12 +4,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bell,
   CalendarClock,
   Check,
+  CheckCheck,
   ChevronDown,
   FileCheck2,
   LayoutGrid,
@@ -19,7 +20,16 @@ import {
   Search,
   Settings,
   UserCircle2,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  attachAudioUnlock,
+  playNotificationChime,
+  readNotificationMuted,
+  writeNotificationMuted,
+} from "@/lib/sound";
 import { AppLauncher } from "./app-launcher";
 import { CapabilitiesProvider } from "./capabilities-context";
 import { CommandPalette } from "./command-palette";
@@ -35,10 +45,16 @@ import {
 
 type MenuId = "create" | "notifications" | "branch" | "user" | "tabs" | null;
 
-interface AlertSummary {
-  overdueFollowUps: number;
-  followUpsDueToday: number;
-  accreditationsPending: number;
+interface NotificationItem {
+  id: string;
+  type: string;
+  severity: string;
+  title: string;
+  body: string;
+  recordUrl: string | null;
+  dueAt: string | null;
+  readAt: string | null;
+  createdAt: string;
 }
 
 export function AppShell({
@@ -61,11 +77,11 @@ export function AppShell({
   const [profileOpen, setProfileOpen] = useState(false);
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   const [switching, setSwitching] = useState(false);
-  const [alerts, setAlerts] = useState<AlertSummary>({
-    overdueFollowUps: 0,
-    followUpsDueToday: 0,
-    accreditationsPending: 0,
-  });
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const seenNotifIdsRef = useRef<Set<string> | null>(null);
+  const lastSyncAtRef = useRef<number>(0);
 
   const role = user?.role ?? null;
   const caps = useMemo(() => new Set<Capability>(capabilities), [capabilities]);
@@ -95,20 +111,51 @@ export function AppShell({
       ? "All Branches"
       : user?.branchName ?? "Branch";
 
-  const loadAlerts = useCallback(() => {
+  const loadNotifications = useCallback(async (opts: { syncDeadlines?: boolean } = {}) => {
     if (status !== "authenticated") return;
-    fetch("/api/dashboard")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!d) return;
-        setAlerts({
-          overdueFollowUps: Number(d.overdueFollowUps || 0),
-          followUpsDueToday: Number(d.followUpsDueToday || 0),
-          accreditationsPending: Number(d.accreditationsPending || 0),
+    const nowMs = Date.now();
+    const shouldSync = opts.syncDeadlines && nowMs - lastSyncAtRef.current > 60_000;
+    if (shouldSync) lastSyncAtRef.current = nowMs;
+
+    try {
+      const res = await fetch(`/api/notifications${shouldSync ? "?sync=1" : ""}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        notifications?: NotificationItem[];
+        unreadCount?: number;
+      };
+      const items = Array.isArray(data.notifications) ? data.notifications : [];
+      setNotifications(items);
+      setUnreadCount(Number(data.unreadCount || 0));
+
+      const seen = seenNotifIdsRef.current;
+      if (seen === null) {
+        seenNotifIdsRef.current = new Set(items.map((item) => item.id));
+        return;
+      }
+
+      const freshUnread = items.filter((item) => !item.readAt && !seen.has(item.id));
+      for (const item of items) seen.add(item.id);
+
+      if (freshUnread.length > 0) {
+        playNotificationChime();
+        const top = freshUnread[0];
+        toast.info(top.title, {
+          description: top.body,
+          ...(top.recordUrl
+            ? {
+                action: {
+                  label: "Open",
+                  onClick: () => router.push(top.recordUrl!),
+                },
+              }
+            : {}),
         });
-      })
-      .catch(() => {});
-  }, [status]);
+      }
+    } catch {
+      // Ignore transient poll failures.
+    }
+  }, [status, router]);
 
   useEffect(() => {
     setMenu(null);
@@ -117,8 +164,55 @@ export function AppShell({
   }, [pathname]);
 
   useEffect(() => {
-    loadAlerts();
-  }, [loadAlerts, pathname]);
+    setMuted(readNotificationMuted());
+    return attachAudioUnlock();
+  }, []);
+
+  useEffect(() => {
+    loadNotifications({ syncDeadlines: true });
+  }, [loadNotifications, pathname]);
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    const interval = window.setInterval(() => {
+      loadNotifications();
+    }, 30_000);
+    return () => window.clearInterval(interval);
+  }, [status, loadNotifications]);
+
+  const toggleMute = () => {
+    setMuted((prev) => {
+      const next = !prev;
+      writeNotificationMuted(next);
+      return next;
+    });
+  };
+
+  const handleNotificationClick = async (item: NotificationItem) => {
+    if (!item.readAt) {
+      const nowIso = new Date().toISOString();
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, readAt: nowIso } : n))
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+      fetch(`/api/notifications/${item.id}/read`, { method: "POST" }).catch(() => {});
+    }
+    setMenu(null);
+    if (item.recordUrl) {
+      router.push(item.recordUrl);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    const nowIso = new Date().toISOString();
+    setNotifications((prev) => prev.map((n) => (n.readAt ? n : { ...n, readAt: nowIso })));
+    setUnreadCount(0);
+    try {
+      await fetch("/api/notifications/read-all", { method: "POST" });
+    } catch {
+      loadNotifications();
+    }
+  };
 
   useEffect(() => {
     if (!canSwitchBranch) return;
@@ -160,7 +254,7 @@ export function AppShell({
   const toggleMenu = (id: Exclude<MenuId, null>) => {
     setMenu((current) => {
       const next = current === id ? null : id;
-      if (next === "notifications") loadAlerts();
+      if (next === "notifications") loadNotifications();
       return next;
     });
   };
@@ -181,8 +275,7 @@ export function AppShell({
     }
   };
 
-  const alertCount =
-    alerts.overdueFollowUps + alerts.followUpsDueToday + alerts.accreditationsPending;
+  const hasCriticalUnread = notifications.some((n) => !n.readAt && n.severity === "critical");
 
   return (
     <CapabilitiesProvider capabilities={capabilities}>
@@ -294,74 +387,103 @@ export function AppShell({
           <button
             type="button"
             className="shell-icon-btn"
-            aria-label="Notifications"
+            aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
             title="Notifications"
             aria-haspopup="menu"
             aria-expanded={menu === "notifications"}
             onClick={() => toggleMenu("notifications")}
           >
             <Bell size={18} />
-            {alertCount > 0 && (
+            {unreadCount > 0 && (
               <span
-                className={`absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-white ${
-                  alerts.overdueFollowUps > 0 ? "bg-danger" : "bg-brand"
+                className={`absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ring-2 ring-white ${
+                  hasCriticalUnread ? "bg-danger" : "bg-brand"
                 }`}
-              />
+              >
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
             )}
           </button>
           {menu === "notifications" && (
-            <MenuPanel width="w-80">
-              <div className="flex items-center justify-between border-b border-line px-3 py-2">
-                <p className="text-[13px] font-semibold text-ink">Action Items</p>
-                <span className="text-[11px] font-medium text-ink-muted">
-                  {alertCount > 0 ? `${alertCount} open` : "All clear"}
-                </span>
+            <MenuPanel width="w-96" maxHeight>
+              <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <p className="text-[13px] font-semibold text-ink">Notifications</p>
+                  {unreadCount > 0 && (
+                    <span className="badge badge-blue">{unreadCount} unread</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={toggleMute}
+                    aria-label={muted ? "Unmute notification chime" : "Mute notification chime"}
+                    title={muted ? "Sound muted — click to unmute" : "Sound on — click to mute"}
+                    className="rounded p-1 text-ink-muted hover:bg-shell hover:text-ink"
+                  >
+                    {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                  </button>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleMarkAllRead}
+                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-brand hover:bg-brand-light"
+                    >
+                      <CheckCheck size={13} /> Mark all as read
+                    </button>
+                  )}
+                </div>
               </div>
-              {alertCount === 0 ? (
+
+              {notifications.length === 0 ? (
                 <div className="px-3 py-6 text-center">
                   <Bell size={22} className="mx-auto mb-2 text-[#c9c7c5]" />
                   <p className="text-[13px] font-medium text-ink">You&rsquo;re all caught up</p>
                   <p className="mt-0.5 text-[11px] text-ink-muted">
-                    Follow-ups due and pending accreditations appear here.
+                    Record updates, assignments, and deadlines appear here.
                   </p>
                 </div>
               ) : (
-                <div className="py-1">
-                  {alerts.overdueFollowUps > 0 && (
-                    <Link
-                      href="/activities"
-                      onClick={() => setMenu(null)}
-                      className="shell-menu-item"
-                    >
-                      <AlertTriangle size={15} className="shrink-0 text-danger" />
-                      <span className="flex-1">Overdue follow-ups</span>
-                      <span className="badge badge-red">{alerts.overdueFollowUps}</span>
-                    </Link>
-                  )}
-                  {alerts.followUpsDueToday > 0 && (
-                    <Link
-                      href="/activities"
-                      onClick={() => setMenu(null)}
-                      className="shell-menu-item"
-                    >
-                      <CalendarClock size={15} className="shrink-0 text-warning" />
-                      <span className="flex-1">Follow-ups due today</span>
-                      <span className="badge badge-yellow">{alerts.followUpsDueToday}</span>
-                    </Link>
-                  )}
-                  {alerts.accreditationsPending > 0 && (
-                    <Link
-                      href="/accreditations?status=UNDER_REVIEW"
-                      onClick={() => setMenu(null)}
-                      className="shell-menu-item"
-                    >
-                      <FileCheck2 size={15} className="shrink-0 text-brand" />
-                      <span className="flex-1">Accreditations in review</span>
-                      <span className="badge badge-blue">{alerts.accreditationsPending}</span>
-                    </Link>
-                  )}
+                <div className="divide-y divide-[#ecebea]">
+                  {notifications.map((item) => {
+                    const unread = !item.readAt;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleNotificationClick(item)}
+                        className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-shell ${
+                          unread ? "bg-brand-light/40" : "bg-white"
+                        }`}
+                      >
+                        <span className="mt-0.5 shrink-0">
+                          {item.severity === "critical" ? (
+                            <AlertTriangle size={15} className="text-danger" />
+                          ) : item.severity === "warning" ? (
+                            <CalendarClock size={15} className="text-warning" />
+                          ) : (
+                            <FileCheck2 size={15} className="text-brand" />
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center justify-between gap-2">
+                            <span className={`truncate text-[12px] ${unread ? "font-semibold text-ink" : "font-medium text-ink-muted"}`}>
+                              {item.title}
+                            </span>
+                            {unread && (
+                              <span className="h-2 w-2 shrink-0 rounded-full bg-brand" aria-label="Unread" />
+                            )}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] leading-snug text-ink-muted">
+                            {item.body}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
+
               <Link
                 href="/activities"
                 onClick={() => setMenu(null)}
@@ -572,7 +694,9 @@ export function AppShell({
       <WorkspaceTabs />
 
       <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-hidden focus:outline-none">
-        {children}
+        <div key={pathname} className="page-fade-in h-full">
+          {children}
+        </div>
       </main>
 
       <AppLauncher

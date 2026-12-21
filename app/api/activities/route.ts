@@ -10,6 +10,7 @@ import { ACTIVITY_CLOSED_STATUSES } from "@/lib/enums";
 import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
+import { notifyRecordUpdate } from "@/lib/notifications";
 
 export async function GET(request: Request) {
   try {
@@ -253,6 +254,22 @@ export async function POST(request: Request) {
         ...(seriesId && { seriesId, occurrences: rows.length }),
       },
     });
+
+    if (body.assigneeId && body.assigneeId !== session.id) {
+      await notifyRecordUpdate({
+        branchId,
+        actorId: session.id,
+        actorName: session.name,
+        recipientIds: [body.assigneeId],
+        includeBranchAdminsFallback: false,
+        type: "ACTIVITY_ASSIGNED",
+        severity: "info",
+        recordName: companyName ? `${body.type} — ${companyName}` : body.type,
+        changeSummary: `Assigned ${rows.length > 1 ? `${rows.length} recurring tasks` : "activity"} to you`,
+        recordUrl: "/activities",
+        dueAt: dueDate ?? activity.nextFollowUp,
+      });
+    }
 
     return NextResponse.json(seriesId ? { ...activity, seriesId, seriesCount: rows.length } : activity, { status: 201 });
   } catch (error) {

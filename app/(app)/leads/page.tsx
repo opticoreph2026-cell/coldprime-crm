@@ -21,6 +21,7 @@ import {
   FormField,
   LoadingState,
   Modal,
+  MoneyInput,
   PageHeader,
   Pagination,
   SearchInput,
@@ -611,12 +612,10 @@ export default function LeadsPage() {
               </select>
             </FormField>
             <FormField label="Estimated Value (PHP)">
-              <input
-                type="number"
-                step="0.01"
-                className="w-full"
+              <MoneyInput
+                prefix={null}
                 value={convertForm.estimatedValue}
-                onChange={(event) => setConvertForm({ ...convertForm, estimatedValue: event.target.value })}
+                onChange={(value) => setConvertForm({ ...convertForm, estimatedValue: value })}
               />
             </FormField>
             <FormField label="Next Follow-Up">

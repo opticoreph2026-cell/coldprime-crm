@@ -284,6 +284,8 @@ export function Button({ variant = "primary", size, type = "button", disabled, b
   );
 }
 
+export { MoneyInput, IntegerInput, type MoneyInputProps, type IntegerInputProps } from "./number-inputs";
+
 export function Table({ columns, children, className = "" }: {
   columns?: string[];
   children: React.ReactNode;

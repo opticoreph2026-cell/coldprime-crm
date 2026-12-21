@@ -34,6 +34,15 @@ const LEGACY_TABLES = [
   "competitors",
   // Release B (022) table; recreated by 022 from Company/legacy opportunities.
   "accreditations",
+  // Phase 4 prerequisite bundle (024).
+  "notifications",
+  // Phase 3b & Phase 4 tables (025, 026).
+  "quotation_lines",
+  "quotation_option_groups",
+  "quotation_revisions",
+  "quotations",
+  "price_book_entries",
+  "item_master",
 ];
 const DROP_TABLES = [...LEGACY_TABLES, "leads", "email_logs", "email_templates"];
 const LEGACY_COLUMNS: Record<string, string[]> = {
@@ -71,6 +80,9 @@ const LEGACY_COLUMNS: Record<string, string[]> = {
     "bid_bond_required",
     "bid_bond_amount",
     "bid_submission_status",
+    "manual_cogs",
+    "manual_tax",
+    "manual_discount",
   ],
   projects: ["version", "deleted_at"],
   activities: [

@@ -14,6 +14,7 @@ import {
   User,
 } from "lucide-react";
 import { toast } from "sonner";
+import { fmtMoney } from "@/lib/format-number";
 import type { Contact, Opportunity } from "@/lib/types";
 import {
   Badge,
@@ -34,11 +35,6 @@ type OpportunityRow = Opportunity;
 
 const fmtDate = (value?: string | null) =>
   value ? new Date(value).toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" }) : "—";
-
-const fmtMoney = (value?: number | null) =>
-  value === null || value === undefined
-    ? "—"
-    : new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", maximumFractionDigits: 0 }).format(value);
 
 export default function ContactDetailPage() {
   const { id } = useParams<{ id: string }>();

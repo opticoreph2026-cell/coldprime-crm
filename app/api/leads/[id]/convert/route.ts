@@ -6,6 +6,7 @@ import { leadConvertSchema } from "@/lib/validations/lead";
 import { convertLeadInTransaction, LeadConversionError } from "@/lib/leads/convert";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
+import { notifyRecordUpdate } from "@/lib/notifications";
 
 /**
  * Atomically convert a Lead (Inquiry) into Account + Contact + Opportunity.
@@ -39,6 +40,17 @@ export async function POST(
         input: parsed.data,
       })
     );
+
+    await notifyRecordUpdate({
+      branchId: lead.branchId,
+      actorId: session.id,
+      actorName: session.name,
+      type: "LEAD_CONVERTED",
+      severity: "info",
+      recordName: result.company.name || "Converted Lead",
+      changeSummary: "Lead converted to Opportunity",
+      recordUrl: `/opportunities/${result.opportunity.id}`,
+    });
 
     return NextResponse.json({ success: true, ...result }, { status: 201 });
   } catch (error) {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isValidCronAuth } from "@/lib/cron-auth";
 import { runOutboxCycle } from "@/lib/outbox-consumers";
+import { syncDeadlineNotifications } from "@/lib/notifications";
 
 export const maxDuration = 60;
 
@@ -11,7 +12,8 @@ async function handle(request: Request) {
   }
   try {
     const result = await runOutboxCycle();
-    return NextResponse.json({ success: true, ...result });
+    const deadlineNotifications = await syncDeadlineNotifications();
+    return NextResponse.json({ success: true, ...result, deadlineNotifications });
   } catch (error) {
     console.error("Outbox cycle failed:", error);
     return NextResponse.json({ error: "Outbox cycle failed" }, { status: 500 });

@@ -18,11 +18,16 @@ import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { toNumberOrNull, toDateOrNull } from "@/lib/opportunities/util";
+import { projectOpportunityWithFinancials } from "@/lib/opportunities/financials";
+import { getQuoteSourcesByOpportunityIds } from "@/lib/opportunities/quote-link";
+import { notifyRecordUpdate } from "@/lib/notifications";
 
 export async function GET(request: Request) {
   try {
-    await requireRouteAccess(request, "GET");
+    const viewer = await requireRouteAccess(request, "GET");
     const branchFilter = await getBranchFilter();
+    const canViewCost = viewer.capabilities.has("cost.view");
+    const canViewMargin = viewer.capabilities.has("margin.view");
 
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search") || "";
@@ -124,13 +129,17 @@ export async function GET(request: Request) {
       prisma.opportunity.count({ where }),
     ]);
 
+    const quoteSources = await getQuoteSourcesByOpportunityIds(rows.map((r) => r.id));
+
     const data = rows.map((row) => {
       const defs = defsByBranch.get(row.branchId) ?? [];
-      return {
-        ...row,
-        semantic: resolveStatusSemantic(row.status, defs),
-        probability: statusProbability(row.status, defs),
-      };
+      const semantic = resolveStatusSemantic(row.status, defs);
+      const probability = statusProbability(row.status, defs);
+      return projectOpportunityWithFinancials(
+        { ...row, semantic, probability },
+        { canViewCost, canViewMargin },
+        quoteSources.get(row.id) ?? null
+      );
     });
 
     return NextResponse.json({
@@ -199,8 +208,18 @@ export async function POST(request: Request) {
       if (!competitor) return NextResponse.json({ error: "Competitor not found in your branch" }, { status: 400 });
     }
 
+    const canViewCost = session.capabilities.has("cost.view");
+    const canViewMargin = session.capabilities.has("margin.view");
+
+    if (!canViewCost && body.manualCogs !== undefined && body.manualCogs !== null && body.manualCogs !== "") {
+      return NextResponse.json({ error: "Forbidden: cost.view capability required for COGS" }, { status: 403 });
+    }
+
     const estimatedValue = toNumberOrNull(body.estimatedValue ?? body.legacyAmount);
     const legacyAmount = toNumberOrNull(body.legacyAmount ?? body.estimatedValue);
+    const manualCogs = canViewCost ? toNumberOrNull(body.manualCogs) : null;
+    const manualTax = toNumberOrNull(body.manualTax);
+    const manualDiscount = toNumberOrNull(body.manualDiscount);
 
     const opportunity = await prisma.opportunity.create({
       data: {
@@ -213,6 +232,9 @@ export async function POST(request: Request) {
         status,
         priority: body.priority || "Medium",
         estimatedValue,
+        manualCogs,
+        manualTax,
+        manualDiscount,
         legacyAmount,
         assignedTo: body.assignedTo?.trim() || null,
         ownerId: body.ownerId || null,
@@ -244,7 +266,25 @@ export async function POST(request: Request) {
       details: { companyId: body.companyId || null, companyName, label, legacyAmount },
     });
 
-    return NextResponse.json(opportunity, { status: 201 });
+    if (opportunity.ownerId && opportunity.ownerId !== session.id) {
+      await notifyRecordUpdate({
+        branchId,
+        actorId: session.id,
+        actorName: session.name,
+        recipientIds: [opportunity.ownerId],
+        includeBranchAdminsFallback: false,
+        type: "OPPORTUNITY_ASSIGNED",
+        severity: "info",
+        recordName: label,
+        changeSummary: `New opportunity assigned to you (${opportunity.status})`,
+        recordUrl: `/opportunities/${opportunity.id}`,
+      });
+    }
+
+    return NextResponse.json(
+      projectOpportunityWithFinancials(opportunity, { canViewCost, canViewMargin }),
+      { status: 201 }
+    );
   } catch (error) {
     const denied = accessErrorResponse(error);
     if (denied) return denied;

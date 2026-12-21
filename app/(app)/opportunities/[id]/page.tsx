@@ -26,6 +26,8 @@ import {
 import type { CompanyOption, Competitor, Opportunity, OpportunityContactRole } from "@/lib/types";
 import { bidDeadlineCountdown } from "@/lib/bid-deadline";
 import { RecordPath } from "@/components/crm/record-path";
+import { useCapabilities } from "@/components/shell/capabilities-context";
+import { fmtMoney } from "@/lib/format-number";
 import {
   Badge,
   Button,
@@ -34,6 +36,7 @@ import {
   FormField,
   LoadingState,
   Modal,
+  MoneyInput,
   PageHeader,
 } from "@/components/ui";
 
@@ -57,15 +60,6 @@ const fmtDate = (value?: string | null) =>
       })
     : "—";
 
-const fmtMoney = (value?: number | string | null) =>
-  value === null || value === undefined
-    ? "—"
-    : new Intl.NumberFormat("en-PH", {
-        style: "currency",
-        currency: "PHP",
-        maximumFractionDigits: 0,
-      }).format(Number(value));
-
 const toList = (value: string) =>
   value
     .split(",")
@@ -81,6 +75,9 @@ const emptyForm = {
   source: "",
   industry: "",
   estimatedValue: "",
+  manualDiscount: "",
+  manualTax: "",
+  manualCogs: "",
   legacyAmount: "",
   nextFollowUp: "",
   closeDate: "",
@@ -102,6 +99,9 @@ const emptyForm = {
 export default function OpportunityDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const caps = useCapabilities();
+  const canViewCost = caps.has("cost.view");
+  const canViewMargin = caps.has("margin.view");
   const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
   const [statusDefs, setStatusDefs] = useState<StatusDefinitionRow[]>([]);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
@@ -239,6 +239,18 @@ export default function OpportunityDetailPage() {
         opportunity.estimatedValue === null || opportunity.estimatedValue === undefined
           ? ""
           : String(opportunity.estimatedValue),
+      manualDiscount:
+        opportunity.manualDiscount === null || opportunity.manualDiscount === undefined
+          ? ""
+          : String(opportunity.manualDiscount),
+      manualTax:
+        opportunity.manualTax === null || opportunity.manualTax === undefined
+          ? ""
+          : String(opportunity.manualTax),
+      manualCogs:
+        opportunity.manualCogs === null || opportunity.manualCogs === undefined
+          ? ""
+          : String(opportunity.manualCogs),
       legacyAmount:
         opportunity.legacyAmount === null || opportunity.legacyAmount === undefined
           ? ""
@@ -275,15 +287,34 @@ export default function OpportunityDetailPage() {
     setSaving(true);
     setFormError("");
     try {
+      const isLocked = Boolean(opportunity.financialSummary?.isQuoteLinked);
+      const {
+        manualCogs: _omitCogs,
+        estimatedValue: _omitEst,
+        manualDiscount: _omitDisc,
+        manualTax: _omitTax,
+        ...restForm
+      } = form;
+      void _omitCogs;
+      void _omitEst;
+      void _omitDisc;
+      void _omitTax;
       const res = await fetch(`/api/opportunities/${opportunity.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...form,
+          ...restForm,
           companyId: form.companyId || null,
           contactId: form.contactId || null,
           competitorId: form.competitorId || null,
-          estimatedValue: form.estimatedValue || null,
+          ...(!isLocked
+            ? {
+                estimatedValue: form.estimatedValue || null,
+                manualDiscount: form.manualDiscount || null,
+                manualTax: form.manualTax || null,
+                ...(canViewCost ? { manualCogs: form.manualCogs || null } : {}),
+              }
+            : {}),
           legacyAmount: form.legacyAmount || null,
           nextFollowUp: form.nextFollowUp || null,
           closeDate: form.closeDate || null,
@@ -544,7 +575,88 @@ export default function OpportunityDetailPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <section className="rounded-md border border-line bg-white p-4 lg:col-span-2">
+        <div className="space-y-4 lg:col-span-2">
+          {/* Financial Summary */}
+          <section className="rounded-md border border-line bg-white p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[13px] font-semibold text-ink">Financial Summary</h2>
+                <Badge color={opportunity.financialSummary?.isQuoteLinked ? "green" : "gray"}>
+                  {opportunity.financialSummary?.sourceLabel || "Manual estimate"}
+                </Badge>
+              </div>
+              {opportunity.financialSummary?.isQuoteLinked ? (
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] text-ink-muted">
+                    Locked to current quotation revision
+                  </span>
+                  {opportunity.financialSummary.quotationId && (
+                    <Link
+                      href={`/quotations/${opportunity.financialSummary.quotationId}`}
+                      className="text-[12px] font-medium text-navy hover:underline"
+                    >
+                      Open {opportunity.financialSummary.quoteNumber} →
+                    </Link>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={`/quotations?opportunityId=${opportunity.id}&new=1`}
+                    className="rounded border border-line px-2 py-1 text-[12px] font-medium text-navy hover:bg-shell"
+                  >
+                    + Create Quotation
+                  </Link>
+                  <Button variant="ghost" size="sm" onClick={openEdit}>
+                    <Pencil size={12} /> Edit Estimate
+                  </Button>
+                </div>
+              )}
+            </div>
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+              <Detail
+                label="Amount / Quote Price"
+                value={fmtMoney(opportunity.financialSummary?.amount ?? opportunity.estimatedValue)}
+              />
+              <Detail
+                label="Expected Revenue"
+                value={fmtMoney(opportunity.financialSummary?.expectedRevenue)}
+              />
+              <Detail
+                label="Discount (incl.)"
+                value={fmtMoney(opportunity.financialSummary?.discount ?? opportunity.manualDiscount)}
+              />
+              <Detail
+                label="VAT / Tax"
+                value={fmtMoney(opportunity.financialSummary?.tax ?? opportunity.manualTax)}
+              />
+              {canViewCost && (
+                <Detail
+                  label="COGS / Internal Cost"
+                  value={fmtMoney(opportunity.financialSummary?.cogs ?? opportunity.manualCogs)}
+                />
+              )}
+              {canViewCost && canViewMargin && (
+                <>
+                  <Detail
+                    label="Gross Profit"
+                    value={fmtMoney(opportunity.financialSummary?.grossProfit)}
+                  />
+                  <Detail
+                    label="Margin %"
+                    value={
+                      opportunity.financialSummary?.marginPct !== null &&
+                      opportunity.financialSummary?.marginPct !== undefined
+                        ? `${opportunity.financialSummary.marginPct}%`
+                        : "—"
+                    }
+                  />
+                </>
+              )}
+            </dl>
+          </section>
+
+          <section className="rounded-md border border-line bg-white p-4">
           <h2 className="mb-3 text-[13px] font-semibold text-ink">Details</h2>
           <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
             <Detail label="Type" value={TYPE_LABELS[opportunity.type] || opportunity.type} />
@@ -609,6 +721,7 @@ export default function OpportunityDetailPage() {
             </dl>
           </div>
         </section>
+        </div>
 
         <aside className="space-y-4">
           <section className="rounded-md border border-line bg-white p-4">
@@ -801,21 +914,44 @@ export default function OpportunityDetailPage() {
               </select>
             </FormField>
             <FormField label="Estimated Value (PHP)">
-              <input
-                type="number"
-                step="0.01"
-                className="w-full"
+              <MoneyInput
+                prefix={null}
+                disabled={Boolean(opportunity.financialSummary?.isQuoteLinked)}
                 value={form.estimatedValue}
-                onChange={(event) => setForm({ ...form, estimatedValue: event.target.value })}
+                onChange={(value) => setForm({ ...form, estimatedValue: value })}
               />
             </FormField>
+            <FormField label="Discount (PHP, reflected in Amount)">
+              <MoneyInput
+                prefix={null}
+                disabled={Boolean(opportunity.financialSummary?.isQuoteLinked)}
+                value={form.manualDiscount}
+                onChange={(value) => setForm({ ...form, manualDiscount: value })}
+              />
+            </FormField>
+            <FormField label="VAT / Tax (PHP)">
+              <MoneyInput
+                prefix={null}
+                disabled={Boolean(opportunity.financialSummary?.isQuoteLinked)}
+                value={form.manualTax}
+                onChange={(value) => setForm({ ...form, manualTax: value })}
+              />
+            </FormField>
+            {canViewCost && (
+              <FormField label="COGS / Internal Cost (PHP)">
+                <MoneyInput
+                  prefix={null}
+                  disabled={Boolean(opportunity.financialSummary?.isQuoteLinked)}
+                  value={form.manualCogs}
+                  onChange={(value) => setForm({ ...form, manualCogs: value })}
+                />
+              </FormField>
+            )}
             <FormField label="Legacy Amount (PHP)">
-              <input
-                type="number"
-                step="0.01"
-                className="w-full"
+              <MoneyInput
+                prefix={null}
                 value={form.legacyAmount}
-                onChange={(event) => setForm({ ...form, legacyAmount: event.target.value })}
+                onChange={(value) => setForm({ ...form, legacyAmount: value })}
               />
             </FormField>
             <FormField label="Competitor">
@@ -929,12 +1065,10 @@ export default function OpportunityDetailPage() {
               />
             </FormField>
             <FormField label="Bid Bond Amount">
-              <input
-                type="number"
-                step="0.01"
-                className="w-full"
+              <MoneyInput
+                prefix={null}
                 value={form.bidBondAmount}
-                onChange={(event) => setForm({ ...form, bidBondAmount: event.target.value })}
+                onChange={(value) => setForm({ ...form, bidBondAmount: value })}
               />
             </FormField>
             <FormField label="Submission Status">
@@ -1013,12 +1147,11 @@ export default function OpportunityDetailPage() {
               </select>
             </FormField>
             <FormField label="Price gap (PHP)">
-              <input
-                type="number"
-                step="0.01"
-                className="w-full"
+              <MoneyInput
+                prefix={null}
+                allowNegative
                 value={outcomeForm.outcomePriceGap}
-                onChange={(event) => setOutcomeForm({ ...outcomeForm, outcomePriceGap: event.target.value })}
+                onChange={(value) => setOutcomeForm({ ...outcomeForm, outcomePriceGap: value })}
               />
             </FormField>
             <FormField label="Notes" span={2}>

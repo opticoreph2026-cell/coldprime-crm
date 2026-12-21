@@ -7,6 +7,7 @@ import { conflictResponse } from "@/lib/concurrency";
 import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
+import { notifyRecordUpdate } from "@/lib/notifications";
 
 export async function GET(
   request: Request,
@@ -94,6 +95,16 @@ export async function PUT(
     await logAudit({ ...auditBase, action: "UPDATE" });
     if (body.status !== undefined && body.status !== existing.status) {
       await logAudit({ ...auditBase, action: "STATUS_CHANGE", details: { ...auditBase.details, from: existing.status, to: project.status } });
+      await notifyRecordUpdate({
+        branchId: existing.branchId,
+        actorId: session.id,
+        actorName: session.name,
+        type: "PROJECT_STATUS",
+        severity: "info",
+        recordName: projectLabel,
+        changeSummary: `Project status updated from "${existing.status}" to "${project.status}"`,
+        recordUrl: `/projects/${id}`,
+      });
     }
     return NextResponse.json(project);
   } catch (error) {

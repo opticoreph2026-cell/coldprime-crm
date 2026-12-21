@@ -36,6 +36,7 @@ import {
   EmptyState,
   ErrorBanner,
   FormField,
+  IntegerInput,
   LoadingState,
   Modal,
   PageHeader,
@@ -1026,13 +1027,11 @@ export default function ActivitiesPage() {
                 {form.recurrenceRule && (
                   <>
                     <FormField label="Repeat Every">
-                      <input
-                        type="number"
+                      <IntegerInput
                         min={1}
                         max={365}
-                        className="w-full"
                         value={form.recurrenceInterval}
-                        onChange={(e) => setForm({ ...form, recurrenceInterval: e.target.value })}
+                        onChange={(value) => setForm({ ...form, recurrenceInterval: value })}
                       />
                     </FormField>
                     <FormField label="Repeat Until">

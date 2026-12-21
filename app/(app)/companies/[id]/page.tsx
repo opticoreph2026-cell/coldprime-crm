@@ -34,6 +34,7 @@ import type {
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
 import { ActivityFeed } from "@/components/crm/activity-feed";
 import { DocumentsPanel } from "@/components/crm/documents-panel";
+import { fmtMoney } from "@/lib/format-number";
 import {
   Badge,
   Button,
@@ -75,15 +76,6 @@ const fmtDate = (value?: string | null) =>
         day: "numeric",
       })
     : "—";
-
-const fmtMoney = (value?: number | string | null) =>
-  value === null || value === undefined
-    ? "—"
-    : new Intl.NumberFormat("en-PH", {
-        style: "currency",
-        currency: "PHP",
-        maximumFractionDigits: 0,
-      }).format(Number(value));
 
 function accreditationColor(status: string): "green" | "red" | "yellow" | "blue" | "gray" {
   if (status === "ACCREDITED") return "green";

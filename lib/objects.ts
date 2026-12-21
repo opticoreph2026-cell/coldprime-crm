@@ -9,6 +9,8 @@ export type CrmObjectKey =
   | "accreditation"
   | "lead"
   | "competitor"
+  | "quotation"
+  | "item-master"
   | "project"
   | "activity"
   | "vendor"
@@ -86,6 +88,27 @@ export const CRM_OBJECTS: Record<CrmObjectKey, CrmObjectDefinition> = {
     apiBase: "/api/competitors",
     branchScoped: true,
   },
+  quotation: {
+    key: "quotation",
+    label: "Quotation",
+    pluralLabel: "Quotations",
+    listHref: "/quotations",
+    detailHrefPrefix: "/quotations/",
+    createHref: "/quotations?new=1",
+    apiBase: "/api/quotations",
+    branchScoped: true,
+    hasCostFields: true,
+  },
+  "item-master": {
+    key: "item-master",
+    label: "Item Master",
+    pluralLabel: "Item Master",
+    listHref: "/item-master",
+    createHref: "/item-master",
+    apiBase: "/api/item-master",
+    branchScoped: true,
+    hasCostFields: true,
+  },
   project: {
     key: "project",
     label: "Project",
@@ -139,6 +162,7 @@ export function resolveRouteLabel(pathname: string): string {
     }
   }
   if (pathname === "/dashboard") return "Home";
+  if (pathname === "/price-book") return "Price Book";
   if (pathname === "/reports") return "Reports";
   if (pathname === "/users") return "Users";
   if (pathname === "/permission-sets") return "Permission Sets";

@@ -1,0 +1,1187 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  GitCompare,
+  Layers,
+  Lock,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { toast } from "sonner";
+import { fmtMoney } from "@/lib/format-number";
+import { useCapabilities } from "@/components/shell/capabilities-context";
+import type { LintFinding } from "@/lib/pricing/types";
+import type { RevisionDiffResult } from "@/lib/quotations/diff";
+import {
+  Badge,
+  Button,
+  ErrorBanner,
+  FormField,
+  LoadingState,
+  Modal,
+  MoneyInput,
+} from "@/components/ui";
+
+interface OptionGroupRow {
+  id: string;
+  name: string;
+  sortOrder: number;
+  isSelected: boolean;
+}
+
+interface QuotationLineRow {
+  id: string;
+  optionGroupId: string | null;
+  sortOrder: number;
+  section: string;
+  category: string;
+  subcategory: string | null;
+  area: string | null;
+  description: string;
+  quantity: string;
+  unit: string;
+  equipmentType: string | null;
+  internalMaterialUnitCost?: string;
+  internalLaborUnitCost?: string;
+  supplier?: string | null;
+  leadTimeDays: number | null;
+  itemMasterId: string | null;
+  vendorId?: string | null;
+  brand: string | null;
+  priceBookEntryId?: string | null;
+  clientUnitPrice: string;
+  clientLineTotal: string;
+  internalLineTotal?: string;
+}
+
+interface RevisionMeta {
+  id: string;
+  revisionNumber: number;
+  label: string | null;
+  isFrozen: boolean;
+  pricingProfile: {
+    vatDisplayMode: "exclusive" | "inclusive" | "both";
+    vatRateBps: number;
+    applyClientDiscount: boolean;
+    extraDiscount: string;
+    roundingMode: "centavo-per-line" | "legacy-unrounded";
+    sections?: { id: string; name: string; order: number }[];
+  };
+  totals: {
+    clientTotalBeforeDiscount?: string;
+    equipmentDiscount?: string;
+    extraDiscount?: string;
+    totalDiscount?: string;
+    netExclusive?: string;
+    vat?: string;
+    grossInclusive?: string;
+    internalTotal?: string;
+    margin?: string;
+    amountInWordsExclusive?: string;
+    amountInWordsInclusive?: string;
+  };
+  netExclusive: string;
+  vatAmount: string;
+  discountAmount: string;
+  grossInclusive: string;
+  internalCost?: string;
+  marginAmount?: string;
+  marginPct?: string | null;
+  lintWarnings: number;
+  lintErrors: number;
+  createdAt: string;
+  createdBy?: { id: string; name: string } | null;
+  optionGroups?: OptionGroupRow[];
+  lines?: QuotationLineRow[];
+}
+
+interface QuotationDetail {
+  id: string;
+  quoteNumber: string;
+  title: string;
+  status: string;
+  vatDisplayMode: "exclusive" | "inclusive" | "both";
+  validUntil: string | null;
+  currentRevisionNumber: number;
+  notes: string | null;
+  version: number;
+  company: { id: string; name: string } | null;
+  opportunity: { id: string; status: string; company?: { id: string; name: string } | null } | null;
+  revisions: RevisionMeta[];
+  activeRevision: RevisionMeta | null;
+  findings: LintFinding[];
+  diff: RevisionDiffResult | null;
+}
+
+interface ItemMasterPick {
+  id: string;
+  sku: string | null;
+  name: string;
+  category: string | null;
+  subcategory: string | null;
+  brand: string | null;
+  unit: string | null;
+  equipmentType: string | null;
+  defaultMaterialCost?: string | number | null;
+  defaultLaborCost?: string | number | null;
+  defaultLeadTimeDays: number | null;
+}
+
+const DEFAULT_CATEGORIES = [
+  "General Requirements",
+  "A. EQUIPMENT",
+  "B. REFRIGERANT PIPES",
+  "C. ELECTRICAL WORKS",
+  "D. DUCTING WORKS",
+  "E. TESTING AND COMMISSIONING",
+];
+
+function newBlankLine(index: number): QuotationLineRow {
+  return {
+    id: `temp-${Date.now()}-${index}`,
+    optionGroupId: null,
+    sortOrder: index,
+    section: "Ground Floor",
+    category: "A. EQUIPMENT",
+    subcategory: null,
+    area: null,
+    description: "",
+    quantity: "1",
+    unit: "unit",
+    equipmentType: null,
+    internalMaterialUnitCost: "0.00",
+    internalLaborUnitCost: "0.00",
+    supplier: null,
+    leadTimeDays: null,
+    itemMasterId: null,
+    vendorId: null,
+    brand: null,
+    priceBookEntryId: null,
+    clientUnitPrice: "0.00",
+    clientLineTotal: "0.00",
+  };
+}
+
+export default function QuotationBuilderPage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const caps = useCapabilities();
+  const canViewCost = caps.has("cost.view");
+  const canViewMargin = caps.has("margin.view");
+  const canWrite = caps.has("crm.write");
+  const canImport = caps.has("import.run");
+  const canExport = caps.has("export.run");
+
+  const [quote, setQuote] = useState<QuotationDetail | null>(null);
+  const [selectedRevNum, setSelectedRevNum] = useState<number | null>(null);
+  const [compareRevNum, setCompareRevNum] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // Local editable buffer for active revision
+  const [lines, setLines] = useState<QuotationLineRow[]>([]);
+  const [optionGroups, setOptionGroups] = useState<OptionGroupRow[]>([]);
+  const [applyClientDiscount, setApplyClientDiscount] = useState(true);
+  const [extraDiscount, setExtraDiscount] = useState("0.00");
+  const [vatDisplayMode, setVatDisplayMode] = useState<"exclusive" | "inclusive" | "both">("exclusive");
+  const [dirty, setDirty] = useState(false);
+
+  // Modals
+  const [itemCatalog, setItemCatalog] = useState<ItemMasterPick[]>([]);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  const [replaceOnImport, setReplaceOnImport] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+
+  const fetchQuotation = useCallback(
+    async (revOverride?: number | null, compareOverride?: number | null) => {
+      try {
+        setError("");
+        const params = new URLSearchParams();
+        const rev = revOverride ?? selectedRevNum;
+        const cmp = compareOverride ?? compareRevNum;
+        if (rev) params.set("revision", String(rev));
+        if (cmp) params.set("compareWith", String(cmp));
+        const res = await fetch(`/api/quotations/${id}?${params}`);
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || "Failed to load quotation");
+          return;
+        }
+        setQuote(data);
+        if (data.activeRevision) {
+          setSelectedRevNum(data.activeRevision.revisionNumber);
+          setLines(data.activeRevision.lines || []);
+          setOptionGroups(data.activeRevision.optionGroups || []);
+          setApplyClientDiscount(
+            data.activeRevision.pricingProfile?.applyClientDiscount ?? true
+          );
+          setExtraDiscount(String(data.activeRevision.pricingProfile?.extraDiscount ?? "0.00"));
+          setVatDisplayMode(
+            data.activeRevision.pricingProfile?.vatDisplayMode ?? data.vatDisplayMode ?? "exclusive"
+          );
+          setDirty(false);
+        }
+      } catch {
+        setError("Network error while loading quotation");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [id, selectedRevNum, compareRevNum]
+  );
+
+  useEffect(() => {
+    fetchQuotation();
+  }, [fetchQuotation]);
+
+  useEffect(() => {
+    if (!catalogOpen || itemCatalog.length > 0) return;
+    fetch("/api/item-master?limit=200&active=true")
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((d) => setItemCatalog(Array.isArray(d.data) ? d.data : []))
+      .catch(() => {});
+  }, [catalogOpen, itemCatalog.length]);
+
+  const activeRev = quote?.activeRevision ?? null;
+  const isFrozen = Boolean(activeRev?.isFrozen);
+
+  const persistRevision = async (action: "save" | "new_revision" | "freeze") => {
+    if (!quote || !activeRev) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/quotations/${quote.id}/revisions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          revisionNumber: activeRev.revisionNumber,
+          applyClientDiscount,
+          extraDiscount: extraDiscount || "0.00",
+          vatDisplayMode,
+          optionGroups: optionGroups.map((g, idx) => ({
+            id: g.id,
+            name: g.name,
+            sortOrder: idx,
+            isSelected: g.isSelected,
+          })),
+          lines: lines.map((l) => ({
+            id: l.id.startsWith("temp-") ? undefined : l.id,
+            optionGroupId: l.optionGroupId,
+            section: l.section || "General Requirements",
+            category: l.category || "General Requirements",
+            subcategory: l.subcategory || null,
+            area: l.area || null,
+            description: l.description.trim() || "Line Item",
+            quantity: l.quantity || "1",
+            unit: l.unit || "lot",
+            equipmentType: l.equipmentType || null,
+            internalMaterialUnitCost: canViewCost ? l.internalMaterialUnitCost || "0" : "0",
+            internalLaborUnitCost: canViewCost ? l.internalLaborUnitCost || "0" : "0",
+            supplier: canViewCost ? l.supplier || null : null,
+            leadTimeDays: l.leadTimeDays ?? null,
+            itemMasterId: l.itemMasterId || null,
+            vendorId: canViewCost ? l.vendorId || null : null,
+            brand: l.brand || null,
+            priceBookEntryId: canViewCost ? l.priceBookEntryId || null : null,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Failed to update revision");
+        return;
+      }
+      if (action === "new_revision") {
+        toast.success(`Created Rev ${data.activeRevision.revisionNumber}`);
+        setSelectedRevNum(data.activeRevision.revisionNumber);
+        await fetchQuotation(data.activeRevision.revisionNumber, null);
+      } else if (action === "freeze") {
+        toast.success(`Rev ${data.activeRevision.revisionNumber} frozen`);
+        await fetchQuotation(data.activeRevision.revisionNumber, null);
+      } else {
+        toast.success(`Saved Rev ${data.activeRevision.revisionNumber}`);
+        await fetchQuotation(data.activeRevision.revisionNumber, null);
+      }
+    } catch {
+      toast.error("Network error saving revision");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStatusChange = async (nextStatus: string) => {
+    if (!quote) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/quotations/${quote.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus, version: quote.version }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Failed to update status");
+        return;
+      }
+      toast.success(`Status updated to ${nextStatus}`);
+      await fetchQuotation();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCloneAsQuote = async () => {
+    if (!quote) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/quotations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: `${quote.title} (Template Copy)`,
+          opportunityId: quote.opportunity?.id || null,
+          companyId: quote.company?.id || null,
+          vatDisplayMode: quote.vatDisplayMode,
+          templateQuotationId: quote.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Failed to clone quotation");
+        return;
+      }
+      toast.success(`Cloned to ${data.quoteNumber}`);
+      router.push(`/quotations/${data.id}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBoqUpload = async () => {
+    if (!quote || !activeRev || !fileRef.current?.files?.[0]) {
+      toast.error("Choose an .xlsx BOQ file first");
+      return;
+    }
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", fileRef.current.files[0]);
+      fd.append("revisionNumber", String(activeRev.revisionNumber));
+      fd.append("replaceExisting", String(replaceOnImport));
+      const res = await fetch(`/api/quotations/${quote.id}/import-boq`, {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "BOQ import failed");
+        return;
+      }
+      toast.success(`Imported ${data.importedCount} BOQ rows`);
+      setImportOpen(false);
+      await fetchQuotation(activeRev.revisionNumber, null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addOptionGroup = () => {
+    const trimmed = newGroupName.trim();
+    if (!trimmed) return;
+    setOptionGroups((prev) => [
+      ...prev,
+      {
+        id: `temp-group-${Date.now()}`,
+        name: trimmed,
+        sortOrder: prev.length,
+        isSelected: true,
+      },
+    ]);
+    setNewGroupName("");
+    setDirty(true);
+  };
+
+  const addFromItemMaster = (item: ItemMasterPick) => {
+    setLines((prev) => [
+      ...prev,
+      {
+        id: `temp-${Date.now()}-${prev.length}`,
+        optionGroupId: null,
+        sortOrder: prev.length,
+        section: "Ground Floor",
+        category: item.category || "A. EQUIPMENT",
+        subcategory: item.subcategory || null,
+        area: null,
+        description: item.name,
+        quantity: "1",
+        unit: item.unit || "unit",
+        equipmentType: item.equipmentType || null,
+        internalMaterialUnitCost:
+          canViewCost && item.defaultMaterialCost !== undefined && item.defaultMaterialCost !== null
+            ? String(item.defaultMaterialCost)
+            : "0.00",
+        internalLaborUnitCost:
+          canViewCost && item.defaultLaborCost !== undefined && item.defaultLaborCost !== null
+            ? String(item.defaultLaborCost)
+            : "0.00",
+        supplier: null,
+        leadTimeDays: item.defaultLeadTimeDays ?? null,
+        itemMasterId: item.id,
+        vendorId: null,
+        brand: item.brand || null,
+        priceBookEntryId: null,
+        clientUnitPrice: "0.00",
+        clientLineTotal: "0.00",
+      },
+    ]);
+    setDirty(true);
+    toast.success(`Added "${item.name}" to draft lines (save revision to recalculate)`);
+  };
+
+  const updateLine = (idx: number, patch: Partial<QuotationLineRow>) => {
+    setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
+    setDirty(true);
+  };
+
+  const filteredCatalog = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    if (!q) return itemCatalog;
+    return itemCatalog.filter(
+      (i) =>
+        i.name.toLowerCase().includes(q) ||
+        (i.sku && i.sku.toLowerCase().includes(q)) ||
+        (i.brand && i.brand.toLowerCase().includes(q))
+    );
+  }, [itemCatalog, catalogSearch]);
+
+  if (loading) return <LoadingState message="Loading Quotation Builder..." />;
+  if (error || !quote) {
+    return (
+      <div>
+        <ErrorBanner message={error || "Quotation not found"}>
+          <Button variant="secondary" size="sm" onClick={() => fetchQuotation()}>
+            Retry
+          </Button>
+        </ErrorBanner>
+        <Link href="/quotations" className="text-[13px] text-navy hover:underline">
+          ← Back to Quotations
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Header Bar */}
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-line bg-white p-4 shadow-xs">
+        <div>
+          <Link
+            href="/quotations"
+            className="mb-1 inline-flex items-center gap-1 text-[12px] text-ink-muted hover:text-navy"
+          >
+            <ArrowLeft size={13} /> Quotations
+          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="m-0 font-mono text-[20px] font-bold text-ink">{quote.quoteNumber}</h1>
+            <span className="text-[18px] font-semibold text-ink">{quote.title}</span>
+            <Badge color="navy">{quote.status}</Badge>
+            {isFrozen && (
+              <Badge color="blue">
+                <Lock size={11} className="mr-1 inline" /> Rev {activeRev?.revisionNumber} Frozen
+              </Badge>
+            )}
+            {dirty && <Badge color="yellow">Unsaved edits</Badge>}
+          </div>
+          <div className="mt-1 flex flex-wrap gap-4 text-[12px] text-ink-muted">
+            {quote.company && (
+              <span>
+                Account:{" "}
+                <Link href={`/companies/${quote.company.id}`} className="font-medium text-navy hover:underline">
+                  {quote.company.name}
+                </Link>
+              </span>
+            )}
+            {quote.opportunity && (
+              <span>
+                Opportunity:{" "}
+                <Link href={`/opportunities/${quote.opportunity.id}`} className="font-medium text-navy hover:underline">
+                  {quote.opportunity.company?.name || "View Opportunity"} ({quote.opportunity.status})
+                </Link>
+              </span>
+            )}
+            <span>{lines.length} BOQ line(s)</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canWrite && (
+            <select
+              aria-label="Quotation status"
+              className="w-36 text-[12.5px]"
+              value={quote.status}
+              disabled={busy}
+              onChange={(e) => handleStatusChange(e.target.value)}
+            >
+              <option value="DRAFT">DRAFT</option>
+              <option value="IN_REVIEW">IN_REVIEW</option>
+              <option value="ISSUED">ISSUED</option>
+              <option value="ACCEPTED">ACCEPTED</option>
+              <option value="SUPERSEDED">SUPERSEDED</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+          )}
+          {canExport && activeRev && (
+            <a
+              href={`/api/quotations/${quote.id}/export-boq?revision=${activeRev.revisionNumber}`}
+              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-1.5 text-[12.5px] font-medium text-ink hover:bg-shell"
+            >
+              <Download size={14} /> Export Excel
+            </a>
+          )}
+          {canImport && canWrite && !isFrozen && (
+            <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
+              <Upload size={14} /> Import BOQ
+            </Button>
+          )}
+          {canWrite && (
+            <Button variant="secondary" size="sm" disabled={busy} onClick={handleCloneAsQuote}>
+              <Copy size={14} /> Clone Quote
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Revisions + Actions Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[12px] font-semibold uppercase tracking-wider text-ink-muted">
+            Revision:
+          </span>
+          <select
+            aria-label="Active revision"
+            className="w-48 text-[13px]"
+            value={activeRev?.revisionNumber ?? 1}
+            onChange={(e) => {
+              const num = parseInt(e.target.value, 10);
+              setSelectedRevNum(num);
+              fetchQuotation(num, compareRevNum);
+            }}
+          >
+            {quote.revisions.map((r) => (
+              <option key={r.id} value={r.revisionNumber}>
+                Rev {r.revisionNumber} {r.isFrozen ? "(Frozen)" : "(Editable)"}
+              </option>
+            ))}
+          </select>
+
+          {quote.revisions.length > 1 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                const other = quote.revisions.find(
+                  (r) => r.revisionNumber !== activeRev?.revisionNumber
+                );
+                const cmp = compareRevNum ?? other?.revisionNumber ?? null;
+                setCompareRevNum(cmp);
+                fetchQuotation(activeRev?.revisionNumber, cmp);
+                setCompareOpen(true);
+              }}
+            >
+              <GitCompare size={14} /> Compare Revisions
+            </Button>
+          )}
+        </div>
+
+        {canWrite && (
+          <div className="flex flex-wrap items-center gap-2">
+            {!isFrozen && (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={busy}
+                onClick={() => persistRevision("save")}
+              >
+                <Save size={14} /> Save & Recalculate
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() => persistRevision("new_revision")}
+            >
+              <Plus size={14} /> New Revision
+            </Button>
+            {!isFrozen && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => persistRevision("freeze")}
+              >
+                <Lock size={14} /> Freeze Revision
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Totals & Pricing Profile Summary */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="rounded-lg border border-line bg-white p-4 lg:col-span-2">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="m-0 text-[14px] font-semibold text-ink">
+              Pricing Summary — Rev {activeRev?.revisionNumber}
+            </h2>
+            <span className="text-[11.5px] text-ink-muted">
+              {activeRev?.totals?.amountInWordsInclusive || ""}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
+              <div className="text-[11px] text-ink-muted">Gross (VAT Incl.)</div>
+              <div className="mt-0.5 text-[16px] font-bold text-ink">
+                {fmtMoney(activeRev?.grossInclusive)}
+              </div>
+            </div>
+            <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
+              <div className="text-[11px] text-ink-muted">Net Exclusive</div>
+              <div className="mt-0.5 text-[14px] font-semibold text-ink">
+                {fmtMoney(activeRev?.netExclusive)}
+              </div>
+            </div>
+            <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
+              <div className="text-[11px] text-ink-muted">Total Discount</div>
+              <div className="mt-0.5 text-[14px] font-semibold text-ink">
+                {fmtMoney(activeRev?.discountAmount)}
+              </div>
+            </div>
+            <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
+              <div className="text-[11px] text-ink-muted">12% VAT</div>
+              <div className="mt-0.5 text-[14px] font-semibold text-ink">
+                {fmtMoney(activeRev?.vatAmount)}
+              </div>
+            </div>
+            {canViewCost && (
+              <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
+                <div className="text-[11px] text-ink-muted">Internal COGS</div>
+                <div className="mt-0.5 text-[14px] font-semibold text-ink">
+                  {fmtMoney(activeRev?.internalCost)}
+                </div>
+              </div>
+            )}
+            {canViewMargin && (
+              <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
+                <div className="text-[11px] text-ink-muted">Gross Profit / Margin</div>
+                <div className="mt-0.5 text-[14px] font-semibold text-[#1d6b34]">
+                  {fmtMoney(activeRev?.marginAmount)}
+                  {activeRev?.marginPct ? ` (${activeRev.marginPct}%)` : ""}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-line pt-3 text-[12.5px]">
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={applyClientDiscount}
+                disabled={isFrozen || !canWrite}
+                onChange={(e) => {
+                  setApplyClientDiscount(e.target.checked);
+                  setDirty(true);
+                }}
+              />
+              Apply Equipment Client Discounts
+            </label>
+            <div className="flex items-center gap-1.5">
+              <span className="text-ink-muted">Extra Discount (PHP):</span>
+              <div className="w-32">
+                <MoneyInput
+                  value={extraDiscount}
+                  disabled={isFrozen || !canWrite}
+                  onChange={(v) => {
+                    setExtraDiscount(v);
+                    setDirty(true);
+                  }}
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-ink-muted">VAT Mode:</span>
+              <select
+                className="w-32 text-[12.5px]"
+                value={vatDisplayMode}
+                disabled={isFrozen || !canWrite}
+                onChange={(e) => {
+                  setVatDisplayMode(e.target.value as "exclusive" | "inclusive" | "both");
+                  setDirty(true);
+                }}
+              >
+                <option value="exclusive">Exclusive</option>
+                <option value="inclusive">Inclusive</option>
+                <option value="both">Both</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Option Groups & Linter Findings */}
+        <div className="space-y-3">
+          <div className="rounded-lg border border-line bg-white p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="m-0 flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                <Layers size={14} /> Option Groups
+              </h3>
+            </div>
+            {optionGroups.length === 0 ? (
+              <p className="m-0 text-[12px] text-ink-muted">
+                All lines included in base scope. Add an option group for alternates.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {optionGroups.map((g, idx) => (
+                  <label
+                    key={g.id}
+                    className="flex items-center justify-between rounded border border-line/70 px-2.5 py-1.5 text-[12.5px]"
+                  >
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={g.isSelected}
+                        disabled={isFrozen || !canWrite}
+                        onChange={(e) => {
+                          setOptionGroups((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, isSelected: e.target.checked } : item
+                            )
+                          );
+                          setDirty(true);
+                        }}
+                      />
+                      <span className={g.isSelected ? "font-medium text-ink" : "text-ink-muted line-through"}>
+                        {g.name}
+                      </span>
+                    </span>
+                    <Badge color={g.isSelected ? "green" : "gray"}>
+                      {g.isSelected ? "Included" : "Excluded"}
+                    </Badge>
+                  </label>
+                ))}
+              </div>
+            )}
+            {canWrite && !isFrozen && (
+              <div className="mt-2.5 flex gap-1.5">
+                <input
+                  value={newGroupName}
+                  onChange={(e) => setNewGroupName(e.target.value)}
+                  placeholder="e.g. Option B: Carrier Inverter"
+                  className="text-[12px]"
+                />
+                <Button variant="secondary" size="sm" onClick={addOptionGroup}>
+                  Add
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-lg border border-line bg-white p-4">
+            <h3 className="m-0 mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+              {quote.findings.length === 0 ? (
+                <CheckCircle2 size={14} className="text-[#1d6b34]" />
+              ) : (
+                <AlertTriangle size={14} className="text-[#b45309]" />
+              )}
+              Linter Checks ({quote.findings.length})
+            </h3>
+            {quote.findings.length === 0 ? (
+              <p className="m-0 text-[12px] text-[#1d6b34]">No lint errors or warnings.</p>
+            ) : (
+              <ul className="m-0 max-h-36 space-y-1 overflow-y-auto pl-4 text-[12px]">
+                {quote.findings.map((f, i) => (
+                  <li
+                    key={`${f.code}-${i}`}
+                    className={f.severity === "error" ? "text-[#b91c1c]" : "text-[#92400e]"}
+                  >
+                    <strong>{f.code}:</strong> {f.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* BOQ Line Items Table */}
+      <div className="rounded-lg border border-line bg-white shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+          <h2 className="m-0 text-[14px] font-semibold text-ink">Bill of Quantities (BOQ)</h2>
+          {canWrite && !isFrozen && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setCatalogOpen(true)}>
+                <FileSpreadsheet size={14} /> Add from Item Master
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setLines((prev) => [...prev, newBlankLine(prev.length)]);
+                  setDirty(true);
+                }}
+              >
+                <Plus size={14} /> Add Blank Line
+              </Button>
+            </div>
+          )}
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-[12.5px]">
+            <thead>
+              <tr className="border-b border-line bg-[#fafaf9] text-left text-[11px] uppercase tracking-wider text-ink-muted">
+                <th className="px-2.5 py-2">#</th>
+                <th className="px-2.5 py-2">Section</th>
+                <th className="px-2.5 py-2">Category</th>
+                <th className="px-2.5 py-2 min-w-[220px]">Description</th>
+                <th className="px-2.5 py-2 w-24">Qty</th>
+                <th className="px-2.5 py-2 w-24">Unit</th>
+                <th className="px-2.5 py-2 w-28">Equip Type</th>
+                {canViewCost && <th className="px-2.5 py-2 w-28">Mat Cost</th>}
+                {canViewCost && <th className="px-2.5 py-2 w-28">Lab Cost</th>}
+                {optionGroups.length > 0 && <th className="px-2.5 py-2 w-32">Option Group</th>}
+                <th className="px-2.5 py-2 text-right">Unit Price</th>
+                <th className="px-2.5 py-2 text-right">Client Total</th>
+                {canWrite && !isFrozen && <th className="px-2.5 py-2" />}
+              </tr>
+            </thead>
+            <tbody>
+              {lines.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={canViewCost ? 13 : 11}
+                    className="p-8 text-center text-[13px] text-ink-muted"
+                  >
+                    No BOQ lines yet. Add items from Item Master, add a blank line, or import an Excel BOQ.
+                  </td>
+                </tr>
+              ) : (
+                lines.map((line, idx) => {
+                  const disabled = isFrozen || !canWrite;
+                  return (
+                    <tr key={line.id} className="border-b border-line/60 hover:bg-[#fafaf9]/70">
+                      <td className="px-2.5 py-1.5 text-ink-muted">{idx + 1}</td>
+                      <td className="px-1.5 py-1.5">
+                        <input
+                          value={line.section}
+                          disabled={disabled}
+                          onChange={(e) => updateLine(idx, { section: e.target.value })}
+                          className="w-32 text-[12px]"
+                        />
+                      </td>
+                      <td className="px-1.5 py-1.5">
+                        <select
+                          value={
+                            DEFAULT_CATEGORIES.includes(line.category) ? line.category : "__custom"
+                          }
+                          disabled={disabled}
+                          onChange={(e) => {
+                            if (e.target.value !== "__custom") {
+                              updateLine(idx, { category: e.target.value });
+                            }
+                          }}
+                          className="w-40 text-[12px]"
+                        >
+                          {DEFAULT_CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                          {!DEFAULT_CATEGORIES.includes(line.category) && (
+                            <option value="__custom">{line.category}</option>
+                          )}
+                        </select>
+                      </td>
+                      <td className="px-1.5 py-1.5">
+                        <input
+                          value={line.description}
+                          disabled={disabled}
+                          onChange={(e) => updateLine(idx, { description: e.target.value })}
+                          placeholder="Line description..."
+                          className="w-full min-w-[200px] text-[12px]"
+                        />
+                      </td>
+                      <td className="px-1.5 py-1.5">
+                        <MoneyInput
+                          value={line.quantity}
+                          disabled={disabled}
+                          onChange={(val) => updateLine(idx, { quantity: val })}
+                          className="w-20 text-right text-[12px]"
+                        />
+                      </td>
+                      <td className="px-1.5 py-1.5">
+                        <input
+                          value={line.unit}
+                          disabled={disabled}
+                          onChange={(e) => updateLine(idx, { unit: e.target.value })}
+                          className="w-16 text-[12px]"
+                        />
+                      </td>
+                      <td className="px-1.5 py-1.5">
+                        <input
+                          value={line.equipmentType || ""}
+                          disabled={disabled}
+                          onChange={(e) =>
+                            updateLine(idx, { equipmentType: e.target.value || null })
+                          }
+                          placeholder="VRV..."
+                          className="w-24 text-[12px]"
+                        />
+                      </td>
+                      {canViewCost && (
+                        <td className="px-1.5 py-1.5">
+                          <MoneyInput
+                            value={line.internalMaterialUnitCost || "0"}
+                            disabled={disabled}
+                            onChange={(val) =>
+                              updateLine(idx, { internalMaterialUnitCost: val })
+                            }
+                            className="w-24 text-right text-[12px]"
+                          />
+                        </td>
+                      )}
+                      {canViewCost && (
+                        <td className="px-1.5 py-1.5">
+                          <MoneyInput
+                            value={line.internalLaborUnitCost || "0"}
+                            disabled={disabled}
+                            onChange={(val) =>
+                              updateLine(idx, { internalLaborUnitCost: val })
+                            }
+                            className="w-24 text-right text-[12px]"
+                          />
+                        </td>
+                      )}
+                      {optionGroups.length > 0 && (
+                        <td className="px-1.5 py-1.5">
+                          <select
+                            value={line.optionGroupId || ""}
+                            disabled={disabled}
+                            onChange={(e) =>
+                              updateLine(idx, { optionGroupId: e.target.value || null })
+                            }
+                            className="w-28 text-[12px]"
+                          >
+                            <option value="">Base Scope</option>
+                            {optionGroups.map((g) => (
+                              <option key={g.id} value={g.id}>
+                                {g.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      )}
+                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap text-ink-muted">
+                        {fmtMoney(line.clientUnitPrice)}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap font-semibold text-ink">
+                        {fmtMoney(line.clientLineTotal)}
+                      </td>
+                      {canWrite && !isFrozen && (
+                        <td className="px-2 py-1.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLines((prev) => prev.filter((_, i) => i !== idx));
+                              setDirty(true);
+                            }}
+                            className="rounded p-1 text-ink-muted hover:bg-red-50 hover:text-red-700"
+                            title="Remove line"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Item Master Quick Pick Modal */}
+      <Modal
+        open={catalogOpen}
+        title="Add from Item Master"
+        width={680}
+        onClose={() => setCatalogOpen(false)}
+      >
+        <div className="space-y-3">
+          <input
+            value={catalogSearch}
+            onChange={(e) => setCatalogSearch(e.target.value)}
+            placeholder="Filter catalog by name, SKU, brand..."
+            className="w-full"
+          />
+          <div className="max-h-80 overflow-y-auto divide-y divide-line/60 rounded border border-line">
+            {filteredCatalog.length === 0 ? (
+              <div className="p-4 text-center text-[13px] text-ink-muted">
+                No active Item Master entries match.
+              </div>
+            ) : (
+              filteredCatalog.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 px-3 py-2 text-[12.5px] hover:bg-shell"
+                >
+                  <div>
+                    <div className="font-medium text-ink">
+                      {item.sku ? `[${item.sku}] ` : ""}
+                      {item.name}
+                    </div>
+                    <div className="text-[11px] text-ink-muted">
+                      {[item.category, item.brand, item.unit, item.equipmentType]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      {canViewCost && item.defaultMaterialCost
+                        ? ` · Mat ${fmtMoney(item.defaultMaterialCost)}`
+                        : ""}
+                    </div>
+                  </div>
+                  <Button variant="secondary" size="sm" onClick={() => addFromItemMaster(item)}>
+                    <Plus size={13} /> Add
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </Modal>
+
+      {/* Import BOQ Modal */}
+      <Modal
+        open={importOpen}
+        title="Import Excel BOQ (.xlsx)"
+        onClose={() => setImportOpen(false)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setImportOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" disabled={busy} onClick={handleBoqUpload}>
+              Import Rows
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-[13px]">
+          <p className="m-0 text-ink-muted">
+            Upload an Excel BOQ with columns for Section, Category, Description, Qty, Unit
+            {canViewCost ? ", Material Cost, Labor Cost, Supplier" : ""}.
+          </p>
+          <FormField label="Excel File (.xlsx)">
+            <input ref={fileRef} type="file" accept=".xlsx" />
+          </FormField>
+          <label className="flex items-center gap-2 text-[12.5px]">
+            <input
+              type="checkbox"
+              checked={replaceOnImport}
+              onChange={(e) => setReplaceOnImport(e.target.checked)}
+            />
+            Replace existing lines in Rev {activeRev?.revisionNumber}
+          </label>
+        </div>
+      </Modal>
+
+      {/* Compare Revisions Modal */}
+      <Modal
+        open={compareOpen}
+        title={`Revision Diff → vs Rev ${activeRev?.revisionNumber}`}
+        width={720}
+        onClose={() => setCompareOpen(false)}
+      >
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 text-[13px]">
+            <span className="text-ink-muted">Compare against base revision:</span>
+            <select
+              className="w-44"
+              value={compareRevNum ?? ""}
+              onChange={(e) => {
+                const base = parseInt(e.target.value, 10) || null;
+                setCompareRevNum(base);
+                fetchQuotation(activeRev?.revisionNumber, base);
+              }}
+            >
+              {quote.revisions
+                .filter((r) => r.revisionNumber !== activeRev?.revisionNumber)
+                .map((r) => (
+                  <option key={r.id} value={r.revisionNumber}>
+                    Rev {r.revisionNumber}
+                  </option>
+                ))}
+            </select>
+          </div>
+          {quote.diff ? (
+            <div className="max-h-96 space-y-2 overflow-y-auto text-[12.5px]">
+              <div className="flex gap-3 text-[12px]">
+                <Badge color="green">Added: {quote.diff.added.length}</Badge>
+                <Badge color="red">Removed: {quote.diff.removed.length}</Badge>
+                <Badge color="yellow">Changed: {quote.diff.changed.length}</Badge>
+                <Badge color="gray">Unchanged: {quote.diff.unchangedCount}</Badge>
+              </div>
+              {[...quote.diff.changed, ...quote.diff.added, ...quote.diff.removed].map(
+                (item, idx) => (
+                  <div
+                    key={`${item.key}-${idx}`}
+                    className="rounded border border-line px-3 py-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-ink">{item.description}</span>
+                      <Badge
+                        color={
+                          item.status === "added"
+                            ? "green"
+                            : item.status === "removed"
+                            ? "red"
+                            : "yellow"
+                        }
+                      >
+                        {item.status}
+                      </Badge>
+                    </div>
+                    <div className="text-[11.5px] text-ink-muted">
+                      {item.section} · {item.category} · Qty:{" "}
+                      {item.oldQty ?? "—"} → {item.newQty ?? "—"} · Client:{" "}
+                      {item.oldClientTotal ? fmtMoney(item.oldClientTotal) : "—"} →{" "}
+                      {item.newClientTotal ? fmtMoney(item.newClientTotal) : "—"}
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
+          ) : (
+            <p className="text-[13px] text-ink-muted">Select another revision to compare.</p>
+          )}
+        </div>
+      </Modal>
+    </div>
+  );
+}

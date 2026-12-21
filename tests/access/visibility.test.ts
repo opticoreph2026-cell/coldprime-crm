@@ -65,6 +65,7 @@ describe("capability-driven app and tab visibility", () => {
       "company",
       "contact",
       "opportunity",
+      "quotation",
       "accreditation",
       "competitor",
       "project",

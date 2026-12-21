@@ -10,6 +10,7 @@ import {
   EmptyState,
   ErrorBanner,
   FormField,
+  IntegerInput,
   LoadingState,
   Modal,
   NoticeBanner,
@@ -231,24 +232,22 @@ export default function SequencesAdminPage() {
             label={`Last Issued Number (min ${editing?.lastNumber ?? 0})`}
             required
           >
-            <input
-              type="number"
+            <IntegerInput
               className="w-full font-mono"
               value={lastNumber}
               min={editing?.lastNumber ?? 0}
               max={9999999}
-              onChange={(e) => setLastNumber(e.target.value)}
+              onChange={setLastNumber}
               required
             />
           </FormField>
           <FormField label="Zero-Pad Width (1–8 digits)" required>
-            <input
-              type="number"
+            <IntegerInput
               className="w-full font-mono"
               value={padWidth}
               min={1}
               max={8}
-              onChange={(e) => setPadWidth(e.target.value)}
+              onChange={setPadWidth}
               required
             />
           </FormField>

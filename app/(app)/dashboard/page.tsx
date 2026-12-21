@@ -36,10 +36,10 @@ import {
   YAxis,
 } from "recharts";
 import type { DashboardStats } from "@/lib/types";
+import { fmtMoney } from "@/lib/format-number";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 
-const peso = (v: number) =>
-  new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", maximumFractionDigits: 0 }).format(v);
+const peso = (v: number) => fmtMoney(v);
 
 const fmtDate = (d: string) =>
   new Date(d).toLocaleDateString("en-PH", { month: "short", day: "numeric" });

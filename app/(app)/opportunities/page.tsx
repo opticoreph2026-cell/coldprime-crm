@@ -16,6 +16,7 @@ import { bidDeadlineCountdown } from "@/lib/bid-deadline";
 import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
 import { ListView } from "@/components/crm/list-view";
 import { BidCalendar } from "@/components/crm/bid-calendar";
+import { fmtMoney } from "@/lib/format-number";
 import {
   Badge,
   Button,
@@ -23,6 +24,7 @@ import {
   ErrorBanner,
   FormField,
   Modal,
+  MoneyInput,
   PageHeader,
   Pagination,
   SearchInput,
@@ -59,15 +61,6 @@ const emptyForm = {
   assignedTo: "",
   notes: "",
 };
-
-const fmtMoney = (value?: number | null) =>
-  value === null || value === undefined
-    ? "—"
-    : new Intl.NumberFormat("en-PH", {
-        style: "currency",
-        currency: "PHP",
-        maximumFractionDigits: 0,
-      }).format(value);
 
 export default function OpportunitiesPage() {
   const router = useRouter();
@@ -448,12 +441,10 @@ export default function OpportunitiesPage() {
               </select>
             </FormField>
             <FormField label="Estimated Value (PHP)">
-              <input
-                type="number"
-                step="0.01"
-                className="w-full"
+              <MoneyInput
+                prefix={null}
                 value={form.estimatedValue}
-                onChange={(e) => setForm({ ...form, estimatedValue: e.target.value })}
+                onChange={(value) => setForm({ ...form, estimatedValue: value })}
                 placeholder="0.00"
               />
             </FormField>

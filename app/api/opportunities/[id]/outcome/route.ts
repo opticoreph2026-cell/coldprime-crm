@@ -10,6 +10,7 @@ import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { toNumberOrNull } from "@/lib/opportunities/util";
+import { notifyRecordUpdate } from "@/lib/notifications";
 
 const CLOSING_SEMANTICS = new Set(["won", "lost", "disqualified"]);
 
@@ -115,6 +116,18 @@ export async function POST(
       entity: "opportunity",
       entityId: id,
       details,
+    });
+
+    await notifyRecordUpdate({
+      branchId: existing.branchId,
+      actorId: session.id,
+      actorName: session.name,
+      recipientIds: [existing.ownerId],
+      type: "OPPORTUNITY_OUTCOME",
+      severity: semantic === "won" ? "info" : "warning",
+      recordName: label,
+      changeSummary: `Marked ${body.status} (${semantic})${updateData.outcomeReason ? ` — ${updateData.outcomeReason}` : ""}`,
+      recordUrl: `/opportunities/${id}`,
     });
 
     return NextResponse.json(opportunity);

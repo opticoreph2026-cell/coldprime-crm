@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
+import { BootSplash } from "@/components/brand/boot-splash";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
@@ -37,7 +38,11 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
+      <head>
+        <link rel="preload" as="image" href="/brand/coldprime-logo.png" />
+      </head>
       <body>
+        <BootSplash />
         <Providers>{children}</Providers>
         <Toaster position="top-right" richColors />
       </body>
