@@ -1,7 +1,7 @@
 # Phase 4 Report — Bundled CRM Polish, Notifications, Financial Summary, Item Master, Price Book & Quotation Builder
 
 **Date:** 2026-12-21  
-**Status:** Built & verified locally (CI / production DB rollout pending explicit backup + migration approval)  
+**Status:** Production live & verified (`f8a40a3`, deploy `P9q6DyEV3a1i6VUqAB3poHEZLgvU` on `https://coldprime-crm.vercel.app`)  
 **Additive migrations:** `024_notifications_and_financial_summary.sql`, `025_phase3b_item_master_pricebook.sql`, `026_phase4_quotations.sql`
 
 ---
@@ -50,13 +50,19 @@
 
 ## 2. Exit-Gate Verification
 - **Unit & access tests:** `lib/format-number.test.ts`, `lib/notifications.test.ts`, `lib/opportunities/financials.test.ts`, `lib/quotations/diff.test.ts`, `lib/quotations/boq-excel.test.ts` (includes BOQ Excel round-trip + 700-line pricing performance gate `< 1500ms`), `lib/quotations/project.test.ts` (FLS stripping), `tests/access/route-matrix.test.ts`, `tests/access/handlers.test.ts`, `tests/access/visibility.test.ts`.
-- **Database migrations:** Sequential files verified (`001`–`026`, `node scripts/check-migrations.mjs`); CI workflow (`.github/workflows/ci.yml`) updated to execute `024`, `025`, and `026` strictly against ephemeral PostgreSQL 16 and verify `34` models via `scripts/db-schema-audit.ts`.
+- **Database migrations:** Sequential files verified (`001`–`026`, `node scripts/check-migrations.mjs`); CI workflow (`.github/workflows/ci.yml`) passed on `7ac61e0` (`50723093921`) and `f8a40a3` (`50725609461`), rehearsing `024`–`026` strictly against ephemeral PostgreSQL 16 and auditing `35` models via `scripts/db-schema-audit.ts`.
 
 ---
 
-## 3. Production Rollout Checklist (Gated per C-18)
-1. Obtain explicit rollout authorization from Julius.
-2. Trigger fresh encrypted production backup (`backup.yml`) and verify artifact restoration.
-3. Apply `024_notifications_and_financial_summary.sql`, `025_phase3b_item_master_pricebook.sql`, and `026_phase4_quotations.sql` in `--strict --transactional` mode.
-4. Run `db-schema-audit.ts` against production (`34` models, `0` drift) and confirm `quote:CEC` sequence value (`last_number = 757` -> next `CEC0758`).
-5. Deploy verified build and execute read-only production smoke checks.
+## 3. Production Rollout Record (2026-12-21)
+1. **Encrypted pre-migration backup:** `Backup` workflow run `50725645650` passed (`1m44s`, restore verification passed and artifact uploaded).
+2. **Additive SQL migrations applied strictly & transactionally to live Supabase:**
+   - `024_notifications_and_financial_summary.sql`: `6/6` statements applied.
+   - `025_phase3b_item_master_pricebook.sql`: `8/8` statements applied.
+   - `026_phase4_quotations.sql`: `17/17` statements applied.
+3. **Live verification:**
+   - `db-schema-audit.ts`: `35` models parsed, `75/75` foreign keys matched, `120/120` indexes matched, `0` drift.
+   - `quote:CEC` sequence confirmed present (`lastNumber: 757` → next `CEC0758`).
+4. **Deployment & smoke checks:**
+   - Promoted verified `f8a40a3` build (`dpl_AcPF96Ft327uBoVPgubAW4v5SNHj` → `P9q6DyEV3a1i6VUqAB3poHEZLgvU`) to `https://coldprime-crm.vercel.app`.
+   - Read-only production route checks returned `200` on `/login`, `/manifest.webmanifest`, and `/brand/coldprime-logo.png`, and `307` auth redirects on `/quotations`, `/item-master`, `/price-book`, `/api/quotations`, `/api/notifications`, and `/api/opportunities`.
