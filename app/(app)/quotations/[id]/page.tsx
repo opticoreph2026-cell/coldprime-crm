@@ -19,7 +19,7 @@ import {
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
-import { fmtMoney } from "@/lib/format-number";
+import { finalizeMoneyString, fmtMoney } from "@/lib/format-number";
 import { useCapabilities } from "@/components/shell/capabilities-context";
 import type { LintFinding } from "@/lib/pricing/types";
 import type { RevisionDiffResult } from "@/lib/quotations/diff";
@@ -272,7 +272,8 @@ export default function QuotationBuilderPage() {
           action,
           revisionNumber: activeRev.revisionNumber,
           applyClientDiscount,
-          extraDiscount: extraDiscount || "0.00",
+          extraDiscount:
+            finalizeMoneyString(extraDiscount, { decimals: 2, padDecimals: true }) || "0.00",
           vatDisplayMode,
           optionGroups: optionGroups.map((g, idx) => ({
             id: g.id,
@@ -288,11 +289,21 @@ export default function QuotationBuilderPage() {
             subcategory: l.subcategory || null,
             area: l.area || null,
             description: l.description.trim() || "Line Item",
-            quantity: l.quantity || "1",
+            quantity: finalizeMoneyString(l.quantity, { decimals: 4 }) || "1",
             unit: l.unit || "lot",
             equipmentType: l.equipmentType || null,
-            internalMaterialUnitCost: canViewCost ? l.internalMaterialUnitCost || "0" : "0",
-            internalLaborUnitCost: canViewCost ? l.internalLaborUnitCost || "0" : "0",
+            internalMaterialUnitCost: canViewCost
+              ? finalizeMoneyString(l.internalMaterialUnitCost || "0", {
+                  decimals: 2,
+                  padDecimals: true,
+                }) || "0.00"
+              : "0.00",
+            internalLaborUnitCost: canViewCost
+              ? finalizeMoneyString(l.internalLaborUnitCost || "0", {
+                  decimals: 2,
+                  padDecimals: true,
+                }) || "0.00"
+              : "0.00",
             supplier: canViewCost ? l.supplier || null : null,
             leadTimeDays: l.leadTimeDays ?? null,
             itemMasterId: l.itemMasterId || null,
@@ -304,6 +315,21 @@ export default function QuotationBuilderPage() {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (Array.isArray(data.findings) || data.activeRevision) {
+          setQuote((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  ...(data.activeRevision ? { activeRevision: data.activeRevision } : {}),
+                  ...(Array.isArray(data.findings) ? { findings: data.findings } : {}),
+                }
+              : prev
+          );
+          if (data.activeRevision?.lines) {
+            setLines(data.activeRevision.lines);
+            setDirty(false);
+          }
+        }
         toast.error(data.error || "Failed to update revision");
         return;
       }
@@ -341,6 +367,30 @@ export default function QuotationBuilderPage() {
       }
       toast.success(`Status updated to ${nextStatus}`);
       await fetchQuotation();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSetCurrentRevision = async () => {
+    if (!quote || !activeRev) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/quotations/${quote.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentRevisionNumber: activeRev.revisionNumber,
+          version: quote.version,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Failed to set active revision");
+        return;
+      }
+      toast.success(`Rev ${activeRev.revisionNumber} is now the active revision`);
+      await fetchQuotation(activeRev.revisionNumber, compareRevNum);
     } finally {
       setBusy(false);
     }
@@ -589,6 +639,17 @@ export default function QuotationBuilderPage() {
               </option>
             ))}
           </select>
+
+          {activeRev && activeRev.revisionNumber !== quote.currentRevisionNumber && canWrite && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={handleSetCurrentRevision}
+            >
+              Set Rev {activeRev.revisionNumber} as Current
+            </Button>
+          )}
 
           {quote.revisions.length > 1 && (
             <Button
@@ -930,9 +991,11 @@ export default function QuotationBuilderPage() {
                       <td className="px-1.5 py-1.5">
                         <MoneyInput
                           value={line.quantity}
+                          decimals={4}
+                          prefix={null}
                           disabled={disabled}
                           onChange={(val) => updateLine(idx, { quantity: val })}
-                          className="w-20 text-right text-[12px]"
+                          className="w-24 text-right text-[12px]"
                         />
                       </td>
                       <td className="px-1.5 py-1.5">
@@ -962,7 +1025,7 @@ export default function QuotationBuilderPage() {
                             onChange={(val) =>
                               updateLine(idx, { internalMaterialUnitCost: val })
                             }
-                            className="w-24 text-right text-[12px]"
+                            className="w-28 text-right text-[12px]"
                           />
                         </td>
                       )}
@@ -974,7 +1037,7 @@ export default function QuotationBuilderPage() {
                             onChange={(val) =>
                               updateLine(idx, { internalLaborUnitCost: val })
                             }
-                            className="w-24 text-right text-[12px]"
+                            className="w-28 text-right text-[12px]"
                           />
                         </td>
                       )}

@@ -139,7 +139,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireRouteAccess(request, "POST");
-    const branchId = await requireBranchId();
+    const branchFilter = await getBranchFilter();
+    const defaultBranchId = await requireBranchId();
     const canViewCost = session.capabilities.has("cost.view");
     const canViewMargin = session.capabilities.has("margin.view");
 
@@ -149,6 +150,7 @@ export async function POST(request: Request) {
 
     let linkedOpportunity: {
       id: string;
+      branchId: string;
       companyId: string | null;
       ownerId: string | null;
       company?: { name: string } | null;
@@ -156,8 +158,8 @@ export async function POST(request: Request) {
 
     if (body.opportunityId) {
       const opp = await prisma.opportunity.findFirst({
-        where: { id: body.opportunityId, branchId, deletedAt: null },
-        select: { id: true, companyId: true, ownerId: true, company: { select: { name: true } } },
+        where: { id: body.opportunityId, ...branchFilter, deletedAt: null },
+        select: { id: true, branchId: true, companyId: true, ownerId: true, company: { select: { name: true } } },
       });
       if (!opp) {
         return NextResponse.json({ error: "Opportunity not found in your branch" }, { status: 400 });
@@ -165,14 +167,22 @@ export async function POST(request: Request) {
       linkedOpportunity = opp;
     }
 
+    let branchId = linkedOpportunity?.branchId ?? defaultBranchId;
     const companyId = body.companyId || linkedOpportunity?.companyId || null;
     if (companyId) {
       const company = await prisma.company.findFirst({
-        where: { id: companyId, branchId, deletedAt: null },
-        select: { id: true },
+        where: {
+          id: companyId,
+          ...(linkedOpportunity ? { branchId: linkedOpportunity.branchId } : branchFilter),
+          deletedAt: null,
+        },
+        select: { id: true, branchId: true },
       });
       if (!company) {
         return NextResponse.json({ error: "Company not found in your branch" }, { status: 400 });
+      }
+      if (!linkedOpportunity) {
+        branchId = company.branchId;
       }
     }
 
@@ -211,7 +221,7 @@ export async function POST(request: Request) {
 
       if (body.templateQuotationId) {
         const templateQuote = await tx.quotation.findFirst({
-          where: { id: body.templateQuotationId, branchId, deletedAt: null },
+          where: { id: body.templateQuotationId, ...branchFilter, deletedAt: null },
           include: {
             revisions: {
               include: {

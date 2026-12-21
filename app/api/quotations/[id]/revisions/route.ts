@@ -8,6 +8,7 @@ import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { logAudit } from "@/lib/audit";
 import { normalizeStoredProfile } from "@/lib/quotations/defaults";
+import { finalizeMoneyString } from "@/lib/format-number";
 import {
   projectQuotationRevisionForViewer,
   recomputeAndPersistRevision,
@@ -120,14 +121,17 @@ export async function POST(
     }
 
     const baseProfile = normalizeStoredProfile(sourceRevision.pricingProfile);
+    const normalizedExtraDiscount =
+      body.extraDiscount !== undefined
+        ? finalizeMoneyString(String(body.extraDiscount), { decimals: 2, padDecimals: true }) || "0.00"
+        : baseProfile.extraDiscount;
+
     const mergedProfile = {
       ...baseProfile,
       ...(body.applyClientDiscount !== undefined && {
         applyClientDiscount: body.applyClientDiscount,
       }),
-      ...(body.extraDiscount !== undefined && {
-        extraDiscount: String(body.extraDiscount),
-      }),
+      extraDiscount: normalizedExtraDiscount,
       ...(body.vatRateBps !== undefined && { vatRateBps: body.vatRateBps }),
       ...(body.vatDisplayMode !== undefined && { vatDisplayMode: body.vatDisplayMode }),
       ...(body.roundingMode !== undefined && { roundingMode: body.roundingMode }),
@@ -135,30 +139,16 @@ export async function POST(
     };
 
     const result = await prisma.$transaction(async (tx) => {
-      if (body.action === "freeze") {
+      if (body.action === "freeze" && sourceRevision.isFrozen) {
         const recomputed = await recomputeAndPersistRevision(
           tx,
           sourceRevision.id,
           existing.branchId,
-          mergedProfile
+          normalizeStoredProfile(sourceRevision.pricingProfile)
         );
-        const hasBlocking = recomputed.findings.some(
-          (f) => f.blocking || f.severity === "error"
-        );
-        if (hasBlocking) {
-          return { blocked: true as const, findings: recomputed.findings };
-        }
-        const frozen = await tx.quotationRevision.update({
-          where: { id: sourceRevision.id },
-          data: { isFrozen: true },
-          include: {
-            optionGroups: { orderBy: [{ sortOrder: "asc" }] },
-            lines: { orderBy: [{ sortOrder: "asc" }] },
-          },
-        });
         return {
           blocked: false as const,
-          revision: frozen,
+          revision: recomputed.revision,
           findings: recomputed.findings,
         };
       }
@@ -276,16 +266,24 @@ export async function POST(
             data: body.lines.map((line, index) => {
               const prev = line.id ? oldLineMap.get(line.id) : undefined;
               const masterDef = line.itemMasterId ? itemDefaultsMap.get(line.itemMasterId) : undefined;
+              const qtyNormalized =
+                finalizeMoneyString(String(line.quantity), { decimals: 4 }) || "0";
               const matCost = canViewCost
-                ? String(line.internalMaterialUnitCost)
+                ? finalizeMoneyString(String(line.internalMaterialUnitCost), {
+                    decimals: 2,
+                    padDecimals: true,
+                  }) || "0.00"
                 : prev
                 ? String(prev.internalMaterialUnitCost)
-                : masterDef?.defaultMaterialCost ?? "0";
+                : masterDef?.defaultMaterialCost ?? "0.00";
               const labCost = canViewCost
-                ? String(line.internalLaborUnitCost)
+                ? finalizeMoneyString(String(line.internalLaborUnitCost), {
+                    decimals: 2,
+                    padDecimals: true,
+                  }) || "0.00"
                 : prev
                 ? String(prev.internalLaborUnitCost)
-                : masterDef?.defaultLaborCost ?? "0";
+                : masterDef?.defaultLaborCost ?? "0.00";
 
               return {
                 revisionId: targetRevisionId,
@@ -298,7 +296,7 @@ export async function POST(
                 subcategory: line.subcategory?.trim() || null,
                 area: line.area?.trim() || null,
                 description: line.description.trim(),
-                quantity: String(line.quantity),
+                quantity: qtyNormalized,
                 unit: line.unit.trim(),
                 equipmentType: line.equipmentType?.trim() || null,
                 internalMaterialUnitCost: matCost,
@@ -323,7 +321,7 @@ export async function POST(
         }
       }
 
-      if (body.vatDisplayMode !== undefined && body.action === "save") {
+      if (body.vatDisplayMode !== undefined && (body.action === "save" || body.action === "freeze")) {
         await tx.quotation.update({
           where: { id: existing.id },
           data: { vatDisplayMode: body.vatDisplayMode, version: { increment: 1 } },
@@ -337,6 +335,32 @@ export async function POST(
         mergedProfile
       );
 
+      if (body.action === "freeze") {
+        const hasBlocking = recomputed.findings.some(
+          (f) => f.blocking || f.severity === "error"
+        );
+        if (hasBlocking) {
+          return {
+            blocked: true as const,
+            revision: recomputed.revision,
+            findings: recomputed.findings,
+          };
+        }
+        const frozen = await tx.quotationRevision.update({
+          where: { id: targetRevisionId },
+          data: { isFrozen: true },
+          include: {
+            optionGroups: { orderBy: [{ sortOrder: "asc" }] },
+            lines: { orderBy: [{ sortOrder: "asc" }] },
+          },
+        });
+        return {
+          blocked: false as const,
+          revision: frozen,
+          findings: recomputed.findings,
+        };
+      }
+
       return {
         blocked: false as const,
         revision: recomputed.revision,
@@ -348,6 +372,14 @@ export async function POST(
       return NextResponse.json(
         {
           error: "Cannot freeze revision while blocking linter errors exist.",
+          ...(result.revision
+            ? {
+                activeRevision: projectQuotationRevisionForViewer(
+                  result.revision as unknown as RawQuotationRevision,
+                  { canViewCost, canViewMargin }
+                ),
+              }
+            : {}),
           findings: result.findings,
         },
         { status: 422 }

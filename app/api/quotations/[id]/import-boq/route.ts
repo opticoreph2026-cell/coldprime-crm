@@ -6,6 +6,7 @@ import { accessErrorResponse } from "@/lib/api-errors";
 import { logAudit } from "@/lib/audit";
 import { parseBoqWorkbookBuffer, type BoqRowInput } from "@/lib/quotations/boq-excel";
 import { normalizeStoredProfile } from "@/lib/quotations/defaults";
+import { finalizeMoneyString } from "@/lib/format-number";
 import {
   projectQuotationRevisionForViewer,
   recomputeAndPersistRevision,
@@ -18,6 +19,12 @@ export async function POST(
 ) {
   try {
     const session = await requireRouteAccess(request, "POST");
+    if (!session.capabilities.has("crm.write")) {
+      return NextResponse.json(
+        { error: "Forbidden: crm.write capability required to import BOQ lines" },
+        { status: 403 }
+      );
+    }
     const branchFilter = await getBranchFilter();
     const canViewCost = session.capabilities.has("cost.view");
     const canViewMargin = session.capabilities.has("margin.view");
@@ -124,15 +131,21 @@ export async function POST(
           subcategory: row.subcategory ? String(row.subcategory).trim() : null,
           area: row.area ? String(row.area).trim() : null,
           description: String(row.description).trim(),
-          quantity: String(row.quantity || "1"),
+          quantity: finalizeMoneyString(String(row.quantity ?? "1"), { decimals: 4 }) || "0",
           unit: String(row.unit || "lot").trim(),
           equipmentType: row.equipmentType ? String(row.equipmentType).trim() : null,
           internalMaterialUnitCost: canViewCost
-            ? String(row.internalMaterialUnitCost || "0")
-            : "0",
+            ? finalizeMoneyString(String(row.internalMaterialUnitCost ?? "0"), {
+                decimals: 2,
+                padDecimals: true,
+              }) || "0.00"
+            : "0.00",
           internalLaborUnitCost: canViewCost
-            ? String(row.internalLaborUnitCost || "0")
-            : "0",
+            ? finalizeMoneyString(String(row.internalLaborUnitCost ?? "0"), {
+                decimals: 2,
+                padDecimals: true,
+              }) || "0.00"
+            : "0.00",
           supplier: canViewCost && row.supplier ? String(row.supplier).trim() : null,
           leadTimeDays:
             typeof row.leadTimeDays === "number" && Number.isInteger(row.leadTimeDays)
