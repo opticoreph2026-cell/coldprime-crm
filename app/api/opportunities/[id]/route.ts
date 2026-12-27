@@ -185,9 +185,13 @@ export async function PUT(
         return NextResponse.json({ error: "Contact not found in your branch" }, { status: 400 });
       }
     }
+    let resolvedOwnerName: string | null | undefined;
     if (body.ownerId) {
-      const owner = await prisma.user.findFirst({ where: { id: body.ownerId, isActive: true }, select: { id: true } });
+      const owner = await prisma.user.findFirst({ where: { id: body.ownerId, isActive: true }, select: { id: true, name: true } });
       if (!owner) return NextResponse.json({ error: "Owner not found" }, { status: 400 });
+      resolvedOwnerName = owner.name;
+    } else if (body.ownerId === null || body.ownerId === "") {
+      resolvedOwnerName = null;
     }
     if (body.competitorId) {
       const competitor = await prisma.competitor.findFirst({
@@ -255,7 +259,11 @@ export async function PUT(
       ...(body.manualTax !== undefined && { manualTax }),
       ...(body.manualDiscount !== undefined && { manualDiscount }),
       ...(body.legacyAmount !== undefined && { legacyAmount }),
-      ...(body.assignedTo !== undefined && { assignedTo: body.assignedTo?.trim() || null }),
+      ...(body.assignedTo !== undefined
+        ? { assignedTo: body.assignedTo?.trim() || (resolvedOwnerName ?? null) }
+        : resolvedOwnerName !== undefined
+          ? { assignedTo: resolvedOwnerName }
+          : {}),
       ...(body.ownerId !== undefined && { owner: body.ownerId ? { connect: { id: body.ownerId } } : { disconnect: true } }),
       ...(body.nextStep !== undefined && { nextStep: body.nextStep?.trim() || null }),
       ...(body.closeDate !== undefined && { closeDate: toDateOrNull(body.closeDate) }),
@@ -294,7 +302,11 @@ export async function PUT(
         ...(body.manualTax !== undefined && { manualTax }),
         ...(body.manualDiscount !== undefined && { manualDiscount }),
         ...(body.legacyAmount !== undefined && { legacyAmount }),
-        ...(body.assignedTo !== undefined && { assignedTo: body.assignedTo?.trim() || null }),
+        ...(body.assignedTo !== undefined
+          ? { assignedTo: body.assignedTo?.trim() || (resolvedOwnerName ?? null) }
+          : resolvedOwnerName !== undefined
+            ? { assignedTo: resolvedOwnerName }
+            : {}),
         ...(body.ownerId !== undefined && { ownerId: body.ownerId || null }),
         ...(body.nextStep !== undefined && { nextStep: body.nextStep?.trim() || null }),
         ...(body.closeDate !== undefined && { closeDate: toDateOrNull(body.closeDate) }),

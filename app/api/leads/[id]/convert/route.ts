@@ -52,6 +52,22 @@ export async function POST(
       recordUrl: `/opportunities/${result.opportunity.id}`,
     });
 
+    const assignedOwnerId = parsed.data.opportunity?.ownerId;
+    if (assignedOwnerId && assignedOwnerId !== session.id) {
+      await notifyRecordUpdate({
+        branchId: lead.branchId,
+        actorId: session.id,
+        actorName: session.name,
+        recipientIds: [assignedOwnerId],
+        includeBranchAdminsFallback: false,
+        type: "OPPORTUNITY_ASSIGNED",
+        severity: "info",
+        recordName: result.company.name || "Converted Opportunity",
+        changeSummary: "assigned converted Opportunity to you",
+        recordUrl: `/opportunities/${result.opportunity.id}`,
+      });
+    }
+
     return NextResponse.json({ success: true, ...result }, { status: 201 });
   } catch (error) {
     if (error instanceof LeadConversionError) {

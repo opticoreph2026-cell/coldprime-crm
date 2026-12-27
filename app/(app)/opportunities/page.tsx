@@ -60,6 +60,7 @@ const emptyForm = {
   nextFollowUp: "",
   closeDate: "",
   nextStep: "",
+  ownerId: "",
   assignedTo: "",
   notes: "",
 };
@@ -70,6 +71,7 @@ export default function OpportunitiesPage() {
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
+  const [assignableUsers, setAssignableUsers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [statusDefs, setStatusDefs] = useState<StatusDefinitionRow[]>([]);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -179,6 +181,10 @@ export default function OpportunitiesPage() {
       .then((r) => r.json())
       .then((d) => setCompanies((d.data || []).map((c: CompanyOption) => ({ id: c.id, name: c.name }))))
       .catch(console.error);
+    fetch("/api/users/assignable")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setAssignableUsers(Array.isArray(d?.data) ? d.data : []))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -208,6 +214,7 @@ export default function OpportunitiesPage() {
       const payload = {
         ...form,
         companyId: form.companyId || null,
+        ownerId: form.ownerId || null,
         estimatedValue: form.estimatedValue || null,
         nextFollowUp: form.nextFollowUp || null,
         closeDate: form.closeDate || null,
@@ -258,7 +265,8 @@ export default function OpportunitiesPage() {
       nextFollowUp: row.nextFollowUp ? String(row.nextFollowUp).slice(0, 10) : "",
       closeDate: row.closeDate ? String(row.closeDate).slice(0, 10) : "",
       nextStep: row.nextStep || "",
-      assignedTo: row.assignedTo || "",
+      ownerId: row.ownerId || row.owner?.id || "",
+      assignedTo: row.assignedTo || row.owner?.name || "",
       notes: row.notes || "",
     });
     setEditingId(row.id);
@@ -502,13 +510,26 @@ export default function OpportunitiesPage() {
                 onChange={(e) => setForm({ ...form, industry: e.target.value })}
               />
             </FormField>
-            <FormField label="Assigned To">
-              <input
+            <FormField label="Sales Owner">
+              <select
                 className="w-full"
-                value={form.assignedTo}
-                onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}
-                placeholder="Sales owner name"
-              />
+                value={form.ownerId}
+                onChange={(e) => {
+                  const u = assignableUsers.find((user) => user.id === e.target.value);
+                  setForm({
+                    ...form,
+                    ownerId: e.target.value,
+                    assignedTo: u ? u.name : form.assignedTo,
+                  });
+                }}
+              >
+                <option value="">Unassigned</option>
+                {assignableUsers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
             </FormField>
             <FormField label="Notes" span={2}>
               <textarea

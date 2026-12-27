@@ -196,9 +196,11 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Contact not found in your branch" }, { status: 400 });
       }
     }
+    let ownerName: string | null = null;
     if (body.ownerId) {
-      const owner = await prisma.user.findFirst({ where: { id: body.ownerId, isActive: true }, select: { id: true } });
+      const owner = await prisma.user.findFirst({ where: { id: body.ownerId, isActive: true }, select: { id: true, name: true } });
       if (!owner) return NextResponse.json({ error: "Owner not found" }, { status: 400 });
+      ownerName = owner.name;
     }
     if (body.competitorId) {
       const competitor = await prisma.competitor.findFirst({
@@ -236,7 +238,7 @@ export async function POST(request: Request) {
         manualTax,
         manualDiscount,
         legacyAmount,
-        assignedTo: body.assignedTo?.trim() || null,
+        assignedTo: body.assignedTo?.trim() || ownerName || null,
         ownerId: body.ownerId || null,
         nextStep: body.nextStep?.trim() || null,
         closeDate: toDateOrNull(body.closeDate),

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -208,6 +209,8 @@ function newBlankLine(index: number): QuotationLineRow {
 export default function QuotationBuilderPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const { data: session } = useSession();
+  const currentUserId = session?.user?.id || "";
   const caps = useCapabilities();
   const canViewCost = caps.has("cost.view");
   const canViewMargin = caps.has("margin.view");
@@ -739,6 +742,16 @@ export default function QuotationBuilderPage() {
             <div className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-line/70 bg-[#fafaf9] px-3 py-2 text-[12px]">
               <label className="flex items-center gap-1.5">
                 <span className="font-medium text-ink-muted">Assignee:</span>
+                {quote.assignee && (
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-navy/15 text-[10px] font-bold text-navy">
+                    {quote.assignee.name
+                      .split(/\s+/)
+                      .map((p) => p[0])
+                      .slice(0, 2)
+                      .join("")
+                      .toUpperCase()}
+                  </span>
+                )}
                 <select
                   aria-label="Quotation assignee"
                   className="w-40 text-[12px]"
@@ -754,6 +767,16 @@ export default function QuotationBuilderPage() {
                   ))}
                 </select>
               </label>
+              {currentUserId && quote.assignee?.id !== currentUserId && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleMetaUpdate({ assigneeId: currentUserId })}
+                  className="rounded border border-line bg-white px-2 py-0.5 text-[11px] font-medium text-navy hover:bg-shell"
+                >
+                  Assign to me
+                </button>
+              )}
               <label className="flex items-center gap-1.5">
                 <span className="font-medium text-ink-muted">Priority:</span>
                 <select
@@ -785,6 +808,11 @@ export default function QuotationBuilderPage() {
                 const c = bidDeadlineCountdown(quote.dueDate);
                 return c ? <Badge color={c.tone}>{c.label}</Badge> : null;
               })()}
+              {quote.assignedBy?.name && (
+                <span className="text-[11px] text-ink-muted">
+                  Assigned by {quote.assignedBy.name}
+                </span>
+              )}
             </div>
           )}
         </div>

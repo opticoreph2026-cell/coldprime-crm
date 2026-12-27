@@ -27,6 +27,7 @@ import {
 import type { CompanyOption, Competitor, Opportunity, OpportunityContactRole } from "@/lib/types";
 import { bidDeadlineCountdown } from "@/lib/bid-deadline";
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
+import { ActivityFeed } from "@/components/crm/activity-feed";
 import { RecordPath } from "@/components/crm/record-path";
 import { useCapabilities } from "@/components/shell/capabilities-context";
 import { fmtMoney } from "@/lib/format-number";
@@ -84,6 +85,7 @@ const emptyForm = {
   nextFollowUp: "",
   closeDate: "",
   nextStep: "",
+  ownerId: "",
   assignedTo: "",
   competitorId: "",
   productsOfInterest: "",
@@ -111,6 +113,7 @@ export default function OpportunityDetailPage() {
     { id: string; firstName: string; lastName: string | null }[]
   >([]);
   const [competitors, setCompetitors] = useState<Competitor[]>([]);
+  const [assignableUsers, setAssignableUsers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [duplicates, setDuplicates] = useState<{ id: string; status: string; type: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -204,6 +207,10 @@ export default function OpportunityDetailPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setCompetitors(Array.isArray(d?.data) ? d.data : []))
       .catch(() => {});
+    fetch("/api/users/assignable")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setAssignableUsers(Array.isArray(d?.data) ? d.data : []))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -288,7 +295,8 @@ export default function OpportunityDetailPage() {
       nextFollowUp: opportunity.nextFollowUp ? String(opportunity.nextFollowUp).slice(0, 10) : "",
       closeDate: opportunity.closeDate ? String(opportunity.closeDate).slice(0, 10) : "",
       nextStep: opportunity.nextStep || "",
-      assignedTo: opportunity.assignedTo || "",
+      ownerId: opportunity.ownerId || opportunity.owner?.id || "",
+      assignedTo: opportunity.assignedTo || opportunity.owner?.name || "",
       competitorId: opportunity.competitor?.id || "",
       productsOfInterest: (opportunity.productsOfInterest || []).join(", "),
       teamMembers: (opportunity.teamMembers || []).join(", "),
@@ -336,6 +344,7 @@ export default function OpportunityDetailPage() {
           ...restForm,
           companyId: form.companyId || null,
           contactId: form.contactId || null,
+          ownerId: form.ownerId || null,
           competitorId: form.competitorId || null,
           ...(!isLocked
             ? {
@@ -593,6 +602,7 @@ export default function OpportunityDetailPage() {
         stages={stages.map((stage) => ({ key: stage, label: stage }))}
         currentStageKey={opportunity.status}
         terminalBadge={terminal}
+        onStageClick={applyStatus}
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -712,7 +722,10 @@ export default function OpportunityDetailPage() {
             <Detail label="Priority" value={opportunity.priority} />
             <Detail label="Source" value={opportunity.source || "—"} />
             <Detail label="Industry" value={opportunity.industry || "—"} />
-            <Detail label="Assigned to" value={opportunity.assignedTo || "—"} />
+            <Detail
+              label="Sales Owner"
+              value={opportunity.owner?.name || opportunity.assignedTo || "Unassigned"}
+            />
             <Detail label="Next step" value={opportunity.nextStep || "—"} />
             <Detail label="Next follow-up" value={fmtDate(opportunity.nextFollowUp)} />
             <Detail label="Expected close" value={fmtDate(opportunity.closeDate)} />
@@ -747,7 +760,7 @@ export default function OpportunityDetailPage() {
             </p>
           </div>
 
-          <div className="mt-4 border-t border-line pt-3">
+            <div className="mt-4 border-t border-line pt-3">
             <h3 className="mb-2 text-[13px] font-semibold text-ink">Bid tracker</h3>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
               <Detail label="Invitation date" value={fmtDate(opportunity.bidInvitationDate)} />
@@ -767,6 +780,14 @@ export default function OpportunityDetailPage() {
             </dl>
           </div>
         </section>
+
+          <ActivityFeed
+            opportunityId={opportunity.id}
+            companyId={opportunity.company?.id || undefined}
+            activities={opportunity.activities || []}
+            onCreated={load}
+            emptyMessage="No calls, meetings, or tasks on this opportunity yet."
+          />
         </div>
 
         <aside className="space-y-4">
@@ -824,7 +845,7 @@ export default function OpportunityDetailPage() {
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-[13px] font-semibold text-ink">Quotations & Projects</h2>
               <Link
-                href={`/quotations?opportunityId=${opportunity.id}&new=1`}
+                href={`/quotations?opportunityId=${opportunity.id}${opportunity.company?.id ? `&companyId=${opportunity.company.id}` : ""}&new=1`}
                 className="text-[11px] font-medium text-navy hover:underline"
               >
                 + New Quote
@@ -833,17 +854,35 @@ export default function OpportunityDetailPage() {
             {(opportunity.quotations?.length ?? 0) === 0 ? (
               <p className="text-[12px] text-ink-muted">No quotations linked yet.</p>
             ) : (
-              <ul className="space-y-1.5 text-[12px]">
-                {(opportunity.quotations ?? []).map((q) => (
-                  <li key={q.id} className="flex items-center justify-between gap-2">
-                    <Link href={`/quotations/${q.id}`} className="font-mono font-semibold text-navy hover:underline">
-                      {q.quoteNumber}
-                    </Link>
-                    <Badge color={q.status === "ACCEPTED" ? "green" : q.status === "ISSUED" ? "blue" : "gray"}>
-                      {q.status}
-                    </Badge>
-                  </li>
-                ))}
+              <ul className="space-y-2 text-[12px]">
+                {(opportunity.quotations ?? []).map((q) => {
+                  const due = q.dueDate && (q.status === "DRAFT" || q.status === "IN_REVIEW")
+                    ? bidDeadlineCountdown(q.dueDate)
+                    : null;
+                  return (
+                    <li key={q.id} className="rounded border border-line/70 px-2.5 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Link href={`/quotations/${q.id}`} className="font-mono font-semibold text-navy hover:underline">
+                          {q.quoteNumber}
+                        </Link>
+                        <div className="flex items-center gap-1">
+                          {q.priority && q.priority !== "Normal" && (
+                            <Badge color={q.priority === "Urgent" ? "red" : q.priority === "High" ? "yellow" : "gray"}>
+                              {q.priority}
+                            </Badge>
+                          )}
+                          <Badge color={q.status === "ACCEPTED" ? "green" : q.status === "ISSUED" ? "blue" : "gray"}>
+                            {q.status}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink-muted">
+                        <span>{q.assignee?.name ? `Assignee: ${q.assignee.name}` : "Unassigned"}</span>
+                        {due && <Badge color={due.tone}>{due.label}</Badge>}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
             {(opportunity.projects?.length ?? 0) > 0 && (
@@ -951,7 +990,7 @@ export default function OpportunityDetailPage() {
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-[13px] font-semibold text-ink">Quotations & Projects</h2>
               <Link
-                href={`/quotations?opportunityId=${opportunity.id}&new=1`}
+                href={`/quotations?opportunityId=${opportunity.id}${opportunity.company?.id ? `&companyId=${opportunity.company.id}` : ""}&new=1`}
                 className="text-[11px] font-medium text-navy hover:underline"
               >
                 + New Quote
@@ -960,17 +999,35 @@ export default function OpportunityDetailPage() {
             {(opportunity.quotations?.length ?? 0) === 0 ? (
               <p className="text-[12px] text-ink-muted">No quotations linked yet.</p>
             ) : (
-              <ul className="space-y-1.5 text-[12px]">
-                {(opportunity.quotations ?? []).map((q) => (
-                  <li key={q.id} className="flex items-center justify-between gap-2">
-                    <Link href={`/quotations/${q.id}`} className="font-mono font-semibold text-navy hover:underline">
-                      {q.quoteNumber}
-                    </Link>
-                    <Badge color={q.status === "ACCEPTED" ? "green" : q.status === "ISSUED" ? "blue" : "gray"}>
-                      {q.status}
-                    </Badge>
-                  </li>
-                ))}
+              <ul className="space-y-2 text-[12px]">
+                {(opportunity.quotations ?? []).map((q) => {
+                  const due = q.dueDate && (q.status === "DRAFT" || q.status === "IN_REVIEW")
+                    ? bidDeadlineCountdown(q.dueDate)
+                    : null;
+                  return (
+                    <li key={q.id} className="rounded border border-line/70 px-2.5 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Link href={`/quotations/${q.id}`} className="font-mono font-semibold text-navy hover:underline">
+                          {q.quoteNumber}
+                        </Link>
+                        <div className="flex items-center gap-1">
+                          {q.priority && q.priority !== "Normal" && (
+                            <Badge color={q.priority === "Urgent" ? "red" : q.priority === "High" ? "yellow" : "gray"}>
+                              {q.priority}
+                            </Badge>
+                          )}
+                          <Badge color={q.status === "ACCEPTED" ? "green" : q.status === "ISSUED" ? "blue" : "gray"}>
+                            {q.status}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink-muted">
+                        <span>{q.assignee?.name ? `Assignee: ${q.assignee.name}` : "Unassigned"}</span>
+                        {due && <Badge color={due.tone}>{due.label}</Badge>}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
             {(opportunity.projects?.length ?? 0) > 0 && (
@@ -1180,12 +1237,26 @@ export default function OpportunityDetailPage() {
                 onChange={(event) => setForm({ ...form, industry: event.target.value })}
               />
             </FormField>
-            <FormField label="Assigned To">
-              <input
+            <FormField label="Sales Owner">
+              <select
                 className="w-full"
-                value={form.assignedTo}
-                onChange={(event) => setForm({ ...form, assignedTo: event.target.value })}
-              />
+                value={form.ownerId}
+                onChange={(event) => {
+                  const u = assignableUsers.find((user) => user.id === event.target.value);
+                  setForm({
+                    ...form,
+                    ownerId: event.target.value,
+                    assignedTo: u ? u.name : form.assignedTo,
+                  });
+                }}
+              >
+                <option value="">Unassigned</option>
+                {assignableUsers.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.name}
+                  </option>
+                ))}
+              </select>
             </FormField>
             <FormField label="Products of Interest (comma-separated)">
               <input

@@ -66,6 +66,7 @@ const emptyConvert = {
   title: "",
   confirmDuplicate: false,
   opportunityType: "PROJECT_BID",
+  opportunityOwnerId: "",
   estimatedValue: "",
   nextFollowUp: "",
 };
@@ -77,6 +78,7 @@ export default function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
+  const [assignableUsers, setAssignableUsers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [statusDefs, setStatusDefs] = useState<StatusDefinitionRow[]>([]);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -140,6 +142,10 @@ export default function LeadsPage() {
     fetch("/api/companies?limit=999")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setCompanies((d?.data || []).map((c: CompanyOption) => ({ id: c.id, name: c.name }))))
+      .catch(() => {});
+    fetch("/api/users/assignable")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setAssignableUsers(Array.isArray(d?.data) ? d.data : []))
       .catch(() => {});
   }, []);
 
@@ -260,6 +266,7 @@ export default function LeadsPage() {
       title: lead.title || "",
       confirmDuplicate: false,
       opportunityType: lead.type,
+      opportunityOwnerId: "",
       estimatedValue: "",
       nextFollowUp: "",
     });
@@ -272,6 +279,7 @@ export default function LeadsPage() {
     setFormError("");
     setDuplicates([]);
     try {
+      const assignedOwner = assignableUsers.find((u) => u.id === convertForm.opportunityOwnerId);
       const res = await fetch(`/api/leads/${convertTarget.id}/convert`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -285,6 +293,8 @@ export default function LeadsPage() {
           confirmDuplicate: convertForm.confirmDuplicate,
           opportunity: {
             type: convertForm.opportunityType,
+            ownerId: convertForm.opportunityOwnerId || null,
+            assignedTo: assignedOwner?.name || null,
             estimatedValue: convertForm.estimatedValue || null,
             nextFollowUp: convertForm.nextFollowUp || null,
           },
@@ -631,6 +641,22 @@ export default function LeadsPage() {
                 value={convertForm.nextFollowUp}
                 onChange={(event) => setConvertForm({ ...convertForm, nextFollowUp: event.target.value })}
               />
+            </FormField>
+            <FormField label="Opportunity Owner" span={2}>
+              <select
+                className="w-full"
+                value={convertForm.opportunityOwnerId}
+                onChange={(event) =>
+                  setConvertForm({ ...convertForm, opportunityOwnerId: event.target.value })
+                }
+              >
+                <option value="">Assign later</option>
+                {assignableUsers.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.name}
+                  </option>
+                ))}
+              </select>
             </FormField>
           </div>
           <div className="mt-4 flex justify-end gap-2">

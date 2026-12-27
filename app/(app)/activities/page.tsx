@@ -27,6 +27,7 @@ import {
   LEAD_TYPE_LABELS,
 } from "@/lib/enums";
 import type { Activity, CompanyOption, Lead, Opportunity, ProjectOption } from "@/lib/types";
+import { bidDeadlineCountdown } from "@/lib/bid-deadline";
 import { MonthCalendar, type CalendarEvent } from "@/components/crm/month-calendar";
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import {
@@ -173,11 +174,22 @@ type ActivityForm = ReturnType<typeof emptyForm>;
 
 type UserOption = { id: string; name: string };
 
+interface AssignedQuoteItem {
+  id: string;
+  quoteNumber: string;
+  title: string;
+  status: string;
+  priority: string;
+  dueDate: string | null;
+  company?: { id: string; name: string } | null;
+}
+
 const dateOnly = (value?: string | null) => (value ? String(value).slice(0, 10) : "");
 
 export default function ActivitiesPage() {
   const [view, setView] = useState<View>("all");
   const [activities, setActivities] = useState<Activity[]>([]);
+  const [assignedQuotes, setAssignedQuotes] = useState<AssignedQuoteItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -233,9 +245,14 @@ export default function ActivitiesPage() {
         params.set("limit", "200");
       }
       if (view === "my") {
-        const res = await fetch(`/api/activities?${params}`);
-        const data = await res.json();
-        if (!res.ok) {
+        const [actRes, qRes] = await Promise.all([
+          fetch(`/api/activities?${params}`),
+          profileId
+            ? fetch(`/api/quotations?assigneeId=${encodeURIComponent(profileId)}&limit=100`)
+            : Promise.resolve(null),
+        ]);
+        const data = await actRes.json();
+        if (!actRes.ok) {
           setError(data.error || "Failed to load activities");
           return;
         }
@@ -246,6 +263,17 @@ export default function ActivitiesPage() {
           )
         );
         setTotal(data.pagination?.total || 0);
+        if (qRes && qRes.ok) {
+          const qData = await qRes.json().catch(() => ({}));
+          const openQuotes = Array.isArray(qData.data)
+            ? qData.data.filter(
+                (q: AssignedQuoteItem) => q.status === "DRAFT" || q.status === "IN_REVIEW"
+              )
+            : [];
+          setAssignedQuotes(openQuotes);
+        } else {
+          setAssignedQuotes([]);
+        }
         return;
       }
       if (view === "calendar") return;
@@ -269,7 +297,7 @@ export default function ActivitiesPage() {
     fetchActivities();
   }, [fetchActivities]);
 
-  useCrmSync(["activity", "opportunity", "lead", "company", "notification"], fetchActivities);
+  useCrmSync(["activity", "quotation", "opportunity", "lead", "company", "notification"], fetchActivities);
 
   useEffect(() => {
     fetch("/api/companies?limit=999")
@@ -493,10 +521,32 @@ export default function ActivitiesPage() {
     });
     if (res.ok) {
       toast.success("Task completed");
+      notifyCrmMutation(["activity", "opportunity", "lead", "dashboard", "notification"]);
       fetchActivities();
     } else {
       const data = await res.json().catch(() => ({}));
       toast.error(data.error || "Failed to complete task");
+    }
+  };
+
+  const quickUpdateActivity = async (
+    activityId: string,
+    patch: { status?: string; assigneeId?: string | null }
+  ) => {
+    const res = await fetch(`/api/activities/${activityId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      toast.success(
+        patch.assigneeId !== undefined ? "Task reassigned & user notified" : `Status -> ${patch.status}`
+      );
+      notifyCrmMutation(["activity", "opportunity", "lead", "dashboard", "notification"]);
+      fetchActivities();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error || "Failed to update task");
     }
   };
 
@@ -659,18 +709,78 @@ export default function ActivitiesPage() {
       )}
 
       {view === "my" && (
-        <div className="page-scroll">
-          {!loading && myTasks.length === 0 ? (
+        <div className="page-scroll space-y-4">
+          {assignedQuotes.length > 0 && (
+            <div className="rounded-md border border-line bg-white p-3.5">
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="m-0 text-[13px] font-semibold text-ink">
+                  Assigned Quotation Prep ({assignedQuotes.length})
+                </h2>
+                <Link href="/quotations" className="text-[11.5px] font-medium text-navy hover:underline">
+                  View all quotations →
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {assignedQuotes.map((q) => {
+                  const countdown = q.dueDate ? bidDeadlineCountdown(q.dueDate) : null;
+                  return (
+                    <Link
+                      key={q.id}
+                      href={`/quotations/${q.id}`}
+                      className="block rounded border border-line/80 bg-[#fafaf9] p-2.5 no-underline transition-colors hover:border-brand hover:bg-white"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[12px] font-bold text-navy">
+                          {q.quoteNumber}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <Badge
+                            color={
+                              q.priority === "Urgent"
+                                ? "red"
+                                : q.priority === "High"
+                                  ? "yellow"
+                                  : "blue"
+                            }
+                          >
+                            {q.priority || "Normal"}
+                          </Badge>
+                          <Badge color={q.status === "IN_REVIEW" ? "yellow" : "gray"}>
+                            {q.status}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="mt-1 truncate text-[12.5px] font-medium text-ink">
+                        {q.title}
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-[11px] text-ink-muted">
+                        <span className="truncate">{q.company?.name || "No account"}</span>
+                        {countdown ? (
+                          <Badge color={countdown.tone}>{countdown.label}</Badge>
+                        ) : q.dueDate ? (
+                          <span>Due {new Date(q.dueDate).toLocaleDateString("en-PH")}</span>
+                        ) : (
+                          <span>No deadline</span>
+                        )}
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {!loading && myTasks.length === 0 && assignedQuotes.length === 0 ? (
             <EmptyState
-              message="No tasks or events are assigned to you."
+              message="No tasks or quotation assignments are assigned to you."
               action={
                 <Button variant="primary" size="sm" onClick={() => openCreate("task")}>
                   <Plus size={14} /> New Task
                 </Button>
               }
             />
-          ) : (
-            <Table columns={["Due", "Category", "Task / Event", "Account / Record", "Status", "Recurrence", "Actions"]}>
+          ) : myTasks.length > 0 ? (
+            <Table columns={["Due", "Task / Event", "Account / Record", "Assignee", "Status", "Actions"]}>
               {myTasks.map((activity) => {
                 const dueKey = dateOnly(activity.dueDate || activity.date);
                 const overdue = !isClosedStatus(activity.status) && dueKey && dueKey < today;
@@ -678,17 +788,24 @@ export default function ActivitiesPage() {
                   <tr key={activity.id} className="text-[12px]">
                     <td className={`whitespace-nowrap ${overdue ? "font-semibold text-danger" : "text-ink-muted"}`}>
                       {dueKey ? new Date(`${dueKey}T00:00:00`).toLocaleDateString("en-PH") : "—"}
-                      {overdue && " · Overdue"}
-                    </td>
-                    <td>
-                      <Badge color={CATEGORY_BADGE[activity.category || "call"] || "gray"}>
-                        {CATEGORY_LABELS[activity.category || "call"] || activity.category}
-                      </Badge>
+                      {overdue && (
+                        <div className="mt-0.5">
+                          <Badge color="red">Overdue</Badge>
+                        </div>
+                      )}
                     </td>
                     <td className="max-w-[280px]">
-                      <div className="font-medium text-ink">{activity.type}</div>
-                      <div className="truncate text-ink-muted" title={activity.description || undefined}>
+                      <div className="flex items-center gap-1.5">
+                        <Badge color={CATEGORY_BADGE[activity.category || "call"] || "gray"}>
+                          {CATEGORY_LABELS[activity.category || "call"] || activity.category}
+                        </Badge>
+                        <span className="font-medium text-ink">{activity.type}</span>
+                      </div>
+                      <div className="mt-0.5 truncate text-ink-muted" title={activity.description || undefined}>
                         {activity.description || "—"}
+                        {activity.recurrenceRule
+                          ? ` · Repeats ${RECURRENCE_LABELS[activity.recurrenceRule] || activity.recurrenceRule}`
+                          : ""}
                       </div>
                     </td>
                     <td className="text-ink-muted">
@@ -707,14 +824,35 @@ export default function ActivitiesPage() {
                       )}
                     </td>
                     <td>
-                      <Badge color={isClosedStatus(activity.status) ? "green" : "yellow"}>
-                        {activity.status || "Open"}
-                      </Badge>
+                      <select
+                        aria-label="Task assignee"
+                        className="w-32 text-[11.5px]"
+                        value={activity.assigneeId || activity.assignee?.id || ""}
+                        onChange={(e) =>
+                          quickUpdateActivity(activity.id, { assigneeId: e.target.value || null })
+                        }
+                      >
+                        <option value="">Unassigned</option>
+                        {users.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name}
+                          </option>
+                        ))}
+                      </select>
                     </td>
-                    <td className="whitespace-nowrap text-ink-muted">
-                      {activity.recurrenceRule
-                        ? RECURRENCE_LABELS[activity.recurrenceRule] || activity.recurrenceRule
-                        : "—"}
+                    <td>
+                      <select
+                        aria-label="Task status"
+                        className="w-28 text-[11.5px]"
+                        value={activity.status || "Open"}
+                        onChange={(e) => quickUpdateActivity(activity.id, { status: e.target.value })}
+                      >
+                        {ACTIVITY_STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     <td className="whitespace-nowrap">
                       {!isClosedStatus(activity.status) && (
@@ -729,11 +867,8 @@ export default function ActivitiesPage() {
                   </tr>
                 );
               })}
-              {myTasks.length === 0 && (
-                <EmptyRow colSpan={7} message={loading ? "Loading…" : "No tasks found"} />
-              )}
             </Table>
-          )}
+          ) : null}
         </div>
       )}
 
@@ -890,18 +1025,30 @@ export default function ActivitiesPage() {
               </select>
             </FormField>
             <FormField label="Assigned To">
-              <select
-                className="w-full"
-                value={form.assigneeId}
-                onChange={(e) => setForm({ ...form, assigneeId: e.target.value })}
-              >
-                <option value="">Unassigned</option>
-                {users.map((user) => (
-                  <option key={user.id} value={user.id}>
-                    {user.name}
-                  </option>
-                ))}
-              </select>
+              <div className="flex gap-1.5">
+                <select
+                  className="w-full"
+                  value={form.assigneeId}
+                  onChange={(e) => setForm({ ...form, assigneeId: e.target.value })}
+                >
+                  <option value="">Unassigned</option>
+                  {users.map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.name}
+                    </option>
+                  ))}
+                </select>
+                {profileId && form.assigneeId !== profileId && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setForm({ ...form, assigneeId: profileId })}
+                  >
+                    Me
+                  </Button>
+                )}
+              </div>
             </FormField>
             {!editingId && (
               <>
