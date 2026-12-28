@@ -193,6 +193,12 @@ export const APPS: AppDefinition[] = [
       },
       { id: "statuses", label: "Statuses", href: "/admin/statuses", capability: "statuses.manage" },
       {
+        id: "company-setup",
+        label: "Company & Approvals",
+        href: "/admin/company-setup",
+        capability: "statuses.manage",
+      },
+      {
         id: "sequences",
         label: "Numbering",
         href: "/admin/sequences",

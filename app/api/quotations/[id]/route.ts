@@ -27,6 +27,7 @@ import {
   canTransitionQuotationStatus,
   describeQuotationTransitionRule,
 } from "@/lib/quotations/transitions";
+import { evaluateQuotationApprovalPolicy } from "@/lib/quotations/approvals";
 
 export async function GET(
   request: Request,
@@ -58,6 +59,14 @@ export async function GET(
         owner: { select: { id: true, name: true, email: true } },
         assignee: { select: { id: true, name: true, email: true } },
         assignedBy: { select: { id: true, name: true } },
+        approvedBy: { select: { id: true, name: true } },
+        approvalRequests: {
+          orderBy: [{ createdAt: "desc" }],
+          include: {
+            requestedBy: { select: { id: true, name: true } },
+            approver: { select: { id: true, name: true } },
+          },
+        },
         projects: {
           where: { deletedAt: null },
           select: { id: true, projectName: true, status: true },
@@ -147,6 +156,28 @@ export async function GET(
       }
     }
 
+    const branchProfile = await prisma.branchProfile.findUnique({
+      where: { branchId: quotation.branchId },
+    });
+
+    const activeTotals = (activeRevisionFull?.totals ?? {}) as {
+      clientTotalBeforeDiscount?: string;
+      totalDiscount?: string;
+      netExclusive?: string;
+      margin?: string;
+    };
+
+    const approvalEval = evaluateQuotationApprovalPolicy(activeTotals, {
+      discountApprovalEnabled: branchProfile?.discountApprovalEnabled ?? false,
+      maxAutoDiscountBps: branchProfile?.maxAutoDiscountBps ?? 2500,
+      minAutoMarginBps: branchProfile?.minAutoMarginBps ?? 1500,
+      poApprovalThreshold: Number(branchProfile?.poApprovalThreshold ?? 500000),
+      approverRole: branchProfile?.approverRole ?? "HEAD_ADMIN",
+    });
+
+    const hasApprovedRequest = quotation.approvalRequests.some((r) => r.status === "APPROVED");
+    const hasPendingRequest = quotation.approvalRequests.some((r) => r.status === "PENDING");
+
     return NextResponse.json({
       id: quotation.id,
       branchId: quotation.branchId,
@@ -159,6 +190,11 @@ export async function GET(
       priority: quotation.priority,
       issuedAt: quotation.issuedAt,
       acceptedAt: quotation.acceptedAt,
+      approvedAt: quotation.approvedAt,
+      approvedBy: quotation.approvedBy,
+      customerPoNumber: quotation.customerPoNumber,
+      customerPoDate: quotation.customerPoDate,
+      customerPoNotes: quotation.customerPoNotes,
       assignedAt: quotation.assignedAt,
       currentRevisionNumber: quotation.currentRevisionNumber,
       notes: quotation.notes,
@@ -171,6 +207,15 @@ export async function GET(
       assignee: quotation.assignee,
       assignedBy: quotation.assignedBy,
       projects: quotation.projects,
+      approvalRequests: quotation.approvalRequests,
+      approvalEvaluation: {
+        requiresApproval: approvalEval.requiresApproval,
+        reasons: canViewMargin ? approvalEval.reasons : [],
+        discountBps: approvalEval.discountBps,
+        ...(canViewMargin ? { marginBps: approvalEval.marginBps } : {}),
+        hasApprovedRequest,
+        hasPendingRequest,
+      },
       revisions: quotation.revisions.map((rev) => ({
         ...projectQuotationRevisionForViewer(rev as unknown as RawQuotationRevision, {
           canViewCost,
@@ -301,6 +346,9 @@ export async function PUT(
       ...(dueDateParsed !== undefined && { dueDate: dueDateParsed }),
       ...(body.priority !== undefined && { priority: body.priority }),
       ...(body.notes !== undefined && { notes: body.notes?.trim() || null }),
+      ...(body.customerPoNumber !== undefined && { customerPoNumber: body.customerPoNumber?.trim() || null }),
+      ...(body.customerPoDate !== undefined && { customerPoDate: toDateOrNull(body.customerPoDate) }),
+      ...(body.customerPoNotes !== undefined && { customerPoNotes: body.customerPoNotes?.trim() || null }),
       ...(body.currentRevisionNumber !== undefined && {
         currentRevisionNumber: body.currentRevisionNumber,
       }),
@@ -370,6 +418,33 @@ export async function PUT(
           };
         }
 
+        // Enforce Setup approval thresholds when issuing a quotation
+        if (body.status === "ISSUED") {
+          const branchProfile = await tx.branchProfile.findUnique({
+            where: { branchId: existing.branchId },
+          });
+          const approvalCheck = evaluateQuotationApprovalPolicy(priced.pricing.totals, {
+            discountApprovalEnabled: branchProfile?.discountApprovalEnabled ?? false,
+            maxAutoDiscountBps: branchProfile?.maxAutoDiscountBps ?? 2500,
+            minAutoMarginBps: branchProfile?.minAutoMarginBps ?? 1500,
+            poApprovalThreshold: Number(branchProfile?.poApprovalThreshold ?? 500000),
+            approverRole: branchProfile?.approverRole ?? "HEAD_ADMIN",
+          });
+          if (approvalCheck.requiresApproval) {
+            const approvedReq = await tx.approvalRequest.findFirst({
+              where: { quotationId: id, status: "APPROVED" },
+              select: { id: true },
+            });
+            if (!approvedReq) {
+              return {
+                blocked: true as const,
+                message: `Manager approval required before issuing Rev ${targetRevNum}: ${approvalCheck.reasons.join(" ")}`,
+                findings: priced.findings,
+              };
+            }
+          }
+        }
+
         targetRevForGate = { id: targetRev.id, isFrozen: targetRev.isFrozen };
       }
 
@@ -386,6 +461,15 @@ export async function PUT(
             ...(dueDateParsed !== undefined && { dueDate: dueDateParsed }),
             ...(body.priority !== undefined && { priority: body.priority }),
             ...(body.notes !== undefined && { notes: body.notes?.trim() || null }),
+            ...(body.customerPoNumber !== undefined && {
+              customerPoNumber: body.customerPoNumber?.trim() || null,
+            }),
+            ...(body.customerPoDate !== undefined && {
+              customerPoDate: toDateOrNull(body.customerPoDate),
+            }),
+            ...(body.customerPoNotes !== undefined && {
+              customerPoNotes: body.customerPoNotes?.trim() || null,
+            }),
             ...(body.currentRevisionNumber !== undefined && {
               currentRevisionNumber: body.currentRevisionNumber,
             }),
@@ -416,9 +500,21 @@ export async function PUT(
       }
 
       if (targetRevForGate && !targetRevForGate.isFrozen) {
+        const branchProf = await tx.branchProfile.findUnique({
+          where: { branchId: existing.branchId },
+          select: { termsTitle: true, termsItems: true },
+        });
         await tx.quotationRevision.update({
           where: { id: targetRevForGate.id },
-          data: { isFrozen: true },
+          data: {
+            isFrozen: true,
+            termsSnapshot: branchProf
+              ? ({
+                  termsTitle: branchProf.termsTitle,
+                  termsItems: branchProf.termsItems,
+                } as unknown as Prisma.InputJsonValue)
+              : undefined,
+          },
         });
       }
 

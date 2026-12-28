@@ -146,6 +146,27 @@ async function main() {
     },
   });
 
+  // Seed default branch profile settings leaving PCAB, VAT TIN, SEC Reg, and Terms blank
+  for (const branch of [cebuBranch, manilaBranch]) {
+    await prisma.branchProfile.upsert({
+      where: { branchId: branch.id },
+      update: {},
+      create: {
+        id: `bp_${branch.id}`,
+        branchId: branch.id,
+        letterheadName: `Coldprime HVAC & IAQ Solutions (${branch.name})`,
+        city: branch.name,
+        termsTitle: "Terms and Conditions",
+        termsItems: [],
+        discountApprovalEnabled: false,
+        maxAutoDiscountBps: 2500,
+        minAutoMarginBps: 1500,
+        poApprovalThreshold: 500000,
+        approverRole: "HEAD_ADMIN",
+      },
+    });
+  }
+
   console.log("Seeded reference data for both branches");
   console.log("Seeding complete!");
 }

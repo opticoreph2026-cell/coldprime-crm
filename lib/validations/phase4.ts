@@ -88,6 +88,9 @@ export const quotationUpdateSchema = z.object({
   vatDisplayMode: z.enum(VAT_DISPLAY_MODES).optional(),
   validUntil: optDate(),
   notes: optString(5000),
+  customerPoNumber: optString(120),
+  customerPoDate: optDate(),
+  customerPoNotes: optString(2000),
   currentRevisionNumber: z.number().int().positive().optional(),
   version: z.number().int().positive().optional(),
 });

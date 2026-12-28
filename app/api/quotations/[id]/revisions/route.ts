@@ -351,9 +351,23 @@ export async function POST(
             findings: recomputed.findings,
           };
         }
+        const branchProf = await tx.branchProfile.findUnique({
+          where: { branchId: existing.branchId },
+          select: { termsTitle: true, termsItems: true },
+        });
         const frozen = await tx.quotationRevision.update({
           where: { id: targetRevisionId },
-          data: { isFrozen: true },
+          data: {
+            isFrozen: true,
+            ...(branchProf
+              ? {
+                  termsSnapshot: {
+                    termsTitle: branchProf.termsTitle,
+                    termsItems: branchProf.termsItems,
+                  } as unknown as Prisma.InputJsonValue,
+                }
+              : {}),
+          },
           include: {
             optionGroups: { orderBy: [{ sortOrder: "asc" }] },
             lines: { orderBy: [{ sortOrder: "asc" }] },

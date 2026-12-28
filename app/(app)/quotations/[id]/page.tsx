@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   FileSpreadsheet,
+  FileText,
   GitCompare,
   Layers,
   Lock,
@@ -122,6 +123,17 @@ interface RevisionMeta {
   lines?: QuotationLineRow[];
 }
 
+interface ApprovalRequestRow {
+  id: string;
+  type: string;
+  status: string;
+  reason: string;
+  decisionNotes: string | null;
+  createdAt: string;
+  requestedBy: { id: string; name: string };
+  approver: { id: string; name: string } | null;
+}
+
 interface QuotationDetail {
   id: string;
   quoteNumber: string;
@@ -133,6 +145,11 @@ interface QuotationDetail {
   priority: string;
   issuedAt: string | null;
   acceptedAt: string | null;
+  approvedAt: string | null;
+  approvedBy?: { id: string; name: string } | null;
+  customerPoNumber: string | null;
+  customerPoDate: string | null;
+  customerPoNotes: string | null;
   currentRevisionNumber: number;
   notes: string | null;
   version: number;
@@ -141,6 +158,15 @@ interface QuotationDetail {
   assignee: { id: string; name: string; email: string } | null;
   assignedBy: { id: string; name: string } | null;
   projects?: Array<{ id: string; projectName: string; status: string }>;
+  approvalRequests?: ApprovalRequestRow[];
+  approvalEvaluation?: {
+    requiresApproval: boolean;
+    reasons: string[];
+    discountBps: number;
+    marginBps?: number;
+    hasApprovedRequest: boolean;
+    hasPendingRequest: boolean;
+  };
   revisions: RevisionMeta[];
   activeRevision: RevisionMeta | null;
   findings: LintFinding[];
@@ -218,6 +244,7 @@ export default function QuotationBuilderPage() {
   const canWrite = caps.has("crm.write");
   const canImport = caps.has("import.run");
   const canExport = caps.has("export.run");
+  const canApprove = caps.has("statuses.manage");
 
   const [quote, setQuote] = useState<QuotationDetail | null>(null);
   const [selectedRevNum, setSelectedRevNum] = useState<number | null>(null);
@@ -248,6 +275,14 @@ export default function QuotationBuilderPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [compareOpen, setCompareOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
+  const [approvalOpen, setApprovalOpen] = useState(false);
+  const [approvalReason, setApprovalReason] = useState("");
+  const [poOpen, setPoOpen] = useState(false);
+  const [poForm, setPoForm] = useState({
+    customerPoNumber: "",
+    customerPoDate: "",
+    customerPoNotes: "",
+  });
 
   const fetchQuotation = useCallback(
     async (revOverride?: number | null, compareOverride?: number | null) => {
@@ -460,6 +495,9 @@ export default function QuotationBuilderPage() {
     assigneeId?: string | null;
     dueDate?: string | null;
     priority?: string;
+    customerPoNumber?: string | null;
+    customerPoDate?: string | null;
+    customerPoNotes?: string | null;
   }) => {
     if (!quote) return;
     setBusy(true);
@@ -553,6 +591,77 @@ export default function QuotationBuilderPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleRequestApproval = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quote || !approvalReason.trim()) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/approvals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          quotationId: quote.id,
+          type: "QUOTATION_DISCOUNT",
+          reason: approvalReason.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || "Failed to request approval");
+        return;
+      }
+      toast.success("Approval request submitted and managers notified");
+      setApprovalOpen(false);
+      setApprovalReason("");
+      notifyCrmMutation(["quotation", "notification"]);
+      await fetchQuotation();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDecideApproval = async (approvalId: string, decision: "APPROVED" | "REJECTED") => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/approvals/${approvalId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || "Failed to record decision");
+        return;
+      }
+      toast.success(`Quotation approval ${decision.toLowerCase()}`);
+      notifyCrmMutation(["quotation", "notification"]);
+      await fetchQuotation();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openPoModal = () => {
+    if (!quote) return;
+    setPoForm({
+      customerPoNumber: quote.customerPoNumber || "",
+      customerPoDate: quote.customerPoDate ? String(quote.customerPoDate).slice(0, 10) : "",
+      customerPoNotes: quote.customerPoNotes || "",
+    });
+    setPoOpen(true);
+  };
+
+  const saveCustomerPo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quote) return;
+    await handleMetaUpdate({
+      customerPoNumber: poForm.customerPoNumber || null,
+      customerPoDate: poForm.customerPoDate || null,
+      customerPoNotes: poForm.customerPoNotes || null,
+    });
+    setPoOpen(false);
   };
 
   const handleBoqUpload = async () => {
@@ -705,6 +814,12 @@ export default function QuotationBuilderPage() {
             <h1 className="m-0 font-mono text-[20px] font-bold text-ink">{quote.quoteNumber}</h1>
             <span className="text-[18px] font-semibold text-ink">{quote.title}</span>
             <Badge color="navy">{quote.status}</Badge>
+            {quote.customerPoNumber && (
+              <Badge color="green">PO: {quote.customerPoNumber}</Badge>
+            )}
+            {quote.approvedAt && (
+              <Badge color="green">Approved</Badge>
+            )}
             {isFrozen && (
               <Badge color="blue">
                 <Lock size={11} className="mr-1 inline" /> Rev {activeRev?.revisionNumber} Frozen
@@ -835,12 +950,25 @@ export default function QuotationBuilderPage() {
             </select>
           )}
           {canExport && activeRev && (
-            <a
-              href={`/api/quotations/${quote.id}/export-boq?revision=${activeRev.revisionNumber}`}
-              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-1.5 text-[12.5px] font-medium text-ink hover:bg-shell"
-            >
-              <Download size={14} /> Export Excel
-            </a>
+            <>
+              <a
+                href={`/api/quotations/${quote.id}/pdf?revision=${activeRev.revisionNumber}`}
+                className="inline-flex items-center gap-1.5 rounded-md border border-navy/30 bg-navy/5 px-3 py-1.5 text-[12.5px] font-medium text-navy hover:bg-navy/10"
+              >
+                <FileText size={14} /> Client PDF
+              </a>
+              <a
+                href={`/api/quotations/${quote.id}/export-boq?revision=${activeRev.revisionNumber}`}
+                className="inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-1.5 text-[12.5px] font-medium text-ink hover:bg-shell"
+              >
+                <Download size={14} /> Export Excel
+              </a>
+            </>
+          )}
+          {canWrite && (
+            <Button variant="secondary" size="sm" disabled={busy} onClick={openPoModal}>
+              Customer PO
+            </Button>
           )}
           {canImport && canWrite && !isFrozen && (
             <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
@@ -854,6 +982,64 @@ export default function QuotationBuilderPage() {
           )}
         </div>
       </div>
+
+      {/* Phase 5: Commercial Approval & Customer PO Bar */}
+      {(quote.approvalEvaluation?.requiresApproval || (quote.approvalRequests && quote.approvalRequests.length > 0)) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-[12.5px]">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 font-semibold text-ink">
+              <Lock size={15} className="text-amber-700" />
+              Commercial Approval Policy
+              {quote.approvalEvaluation?.hasApprovedRequest ? (
+                <Badge color="green">Approved{quote.approvedBy ? ` by ${quote.approvedBy.name}` : ""}</Badge>
+              ) : quote.approvalEvaluation?.hasPendingRequest ? (
+                <Badge color="yellow">Pending Manager Review</Badge>
+              ) : (
+                <Badge color="red">Approval Required Before Issue</Badge>
+              )}
+            </div>
+            {quote.approvalEvaluation?.reasons && quote.approvalEvaluation.reasons.length > 0 && (
+              <p className="m-0 text-[12px] text-amber-900">
+                {quote.approvalEvaluation.reasons.join(" ")}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canWrite &&
+              !quote.approvalEvaluation?.hasApprovedRequest &&
+              !quote.approvalEvaluation?.hasPendingRequest && (
+                <Button variant="primary" size="sm" onClick={() => setApprovalOpen(true)}>
+                  Request Approval
+                </Button>
+              )}
+            {canApprove &&
+              quote.approvalRequests
+                ?.filter((r) => r.status === "PENDING")
+                .slice(0, 1)
+                .map((pendingReq) => (
+                  <div key={pendingReq.id} className="flex items-center gap-2">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => handleDecideApproval(pendingReq.id, "APPROVED")}
+                    >
+                      Approve Quote
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="text-danger"
+                      disabled={busy}
+                      onClick={() => handleDecideApproval(pendingReq.id, "REJECTED")}
+                    >
+                      Reject
+                    </Button>
+                  </div>
+                ))}
+          </div>
+        </div>
+      )}
 
       {/* Revisions + Actions Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white px-4 py-3">
@@ -1572,6 +1758,77 @@ export default function QuotationBuilderPage() {
             <p className="text-[13px] text-ink-muted">Select another revision to compare.</p>
           )}
         </div>
+      </Modal>
+
+      {/* Request Approval Modal */}
+      <Modal
+        open={approvalOpen}
+        title="Request Commercial Approval"
+        onClose={() => setApprovalOpen(false)}
+      >
+        <form onSubmit={handleRequestApproval} className="space-y-3">
+          <p className="text-[12px] text-ink-muted">
+            Submit justification for the discount/margin policy exception on {quote.quoteNumber}. Managers will be notified immediately.
+          </p>
+          <FormField label="Reason / Justification" required>
+            <textarea
+              required
+              rows={3}
+              className="w-full"
+              value={approvalReason}
+              onChange={(e) => setApprovalReason(e.target.value)}
+              placeholder="e.g. Strategic key account multi-phase rollout..."
+            />
+          </FormField>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setApprovalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" busy={busy}>
+              Submit Approval Request
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Customer PO Modal */}
+      <Modal open={poOpen} title="Customer Purchase Order (PO)" onClose={() => setPoOpen(false)}>
+        <form onSubmit={saveCustomerPo} className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="Customer PO Number">
+              <input
+                className="w-full font-mono"
+                value={poForm.customerPoNumber}
+                onChange={(e) => setPoForm({ ...poForm, customerPoNumber: e.target.value })}
+                placeholder="e.g. PO-2026-0412"
+              />
+            </FormField>
+            <FormField label="PO Date">
+              <input
+                type="date"
+                className="w-full"
+                value={poForm.customerPoDate}
+                onChange={(e) => setPoForm({ ...poForm, customerPoDate: e.target.value })}
+              />
+            </FormField>
+            <FormField label="PO Notes" span={2}>
+              <textarea
+                rows={2}
+                className="w-full"
+                value={poForm.customerPoNotes}
+                onChange={(e) => setPoForm({ ...poForm, customerPoNotes: e.target.value })}
+              />
+            </FormField>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setPoOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" busy={busy}>
+              Save Customer PO
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

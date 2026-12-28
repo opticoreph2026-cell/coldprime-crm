@@ -75,6 +75,8 @@ model Branch {
   itemMasterEntries       ItemMaster[]
   priceBookEntries        PriceBookEntry[]
   quotations              Quotation[]
+  profile                 BranchProfile?
+  approvalRequests        ApprovalRequest[]
 
   @@map("branches")
 }
@@ -105,7 +107,10 @@ model User {
   ownedQuotations           Quotation[]         @relation("QuotationOwner")
   assignedQuotations        Quotation[]         @relation("QuotationAssignee")
   assignedOutQuotations     Quotation[]         @relation("QuotationAssignedBy")
+  approvedQuotations        Quotation[]         @relation("QuotationApprovedBy")
   createdQuotationRevisions QuotationRevision[] @relation("QuotationRevisionCreatedBy")
+  requestedApprovals        ApprovalRequest[]   @relation("ApprovalRequestedBy")
+  decidedApprovals          ApprovalRequest[]   @relation("ApprovalApprover")
 
   @@index([branchId])
   @@map("users")
@@ -912,6 +917,12 @@ model Quotation {
   validUntil            DateTime? @map("valid_until")
   issuedAt              DateTime? @map("issued_at")
   acceptedAt            DateTime? @map("accepted_at")
+  approvedAt            DateTime? @map("approved_at")
+  approvedById          String?   @map("approved_by_id")
+  approvedBy            User?     @relation("QuotationApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  customerPoNumber      String?   @map("customer_po_number")
+  customerPoDate        DateTime? @map("customer_po_date")
+  customerPoNotes       String?   @map("customer_po_notes")
   currentRevisionNumber Int       @default(1) @map("current_revision_number")
   notes                 String?
   version               Int       @default(1)
@@ -920,12 +931,14 @@ model Quotation {
   updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at")
   revisions             QuotationRevision[]
   projects              Project[]
+  approvalRequests      ApprovalRequest[]
 
   @@index([branchId, deletedAt])
   @@index([opportunityId])
   @@index([companyId])
   @@index([ownerId])
   @@index([assigneeId])
+  @@index([approvedById])
   @@index([dueDate])
   @@map("quotations")
 }
@@ -950,6 +963,7 @@ model QuotationRevision {
   profileHash    String?   @map("profile_hash")
   lintWarnings   Int       @default(0) @map("lint_warnings")
   lintErrors     Int       @default(0) @map("lint_errors")
+  termsSnapshot  Json?     @map("terms_snapshot")
   createdById    String?   @map("created_by_id")
   createdBy      User?     @relation("QuotationRevisionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -1015,4 +1029,62 @@ model QuotationLine {
   @@index([vendorId])
   @@index([priceBookEntryId])
   @@map("quotation_lines")
+}
+
+/// Phase 5: Branch company identity, blankable PCAB/TIN/SEC, T&Cs, bank details, & approval thresholds.
+model BranchProfile {
+  id                      String   @id @default(cuid())
+  branchId                String   @unique @map("branch_id")
+  branch                  Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  letterheadName          String?  @map("letterhead_name")
+  address                 String?
+  city                    String?
+  phone                   String?
+  email                   String?
+  website                 String?
+  vatTin                  String?  @map("vat_tin")
+  pcabLicense             String?  @map("pcab_license")
+  secReg                  String?  @map("sec_reg")
+  bankName                String?  @map("bank_name")
+  bankAccountName         String?  @map("bank_account_name")
+  bankAccountNumber       String?  @map("bank_account_number")
+  signatoryName           String?  @map("signatory_name")
+  signatoryTitle          String?  @map("signatory_title")
+  termsTitle              String?  @map("terms_title")
+  termsItems              Json     @default("[]") @map("terms_items")
+  discountApprovalEnabled Boolean  @default(false) @map("discount_approval_enabled")
+  maxAutoDiscountBps      Int      @default(2500) @map("max_auto_discount_bps")
+  minAutoMarginBps        Int      @default(1500) @map("min_auto_margin_bps")
+  poApprovalThreshold     Decimal  @default(500000) @map("po_approval_threshold") @db.Decimal(14, 2)
+  approverRole            String   @default("HEAD_ADMIN") @map("approver_role")
+  updatedAt               DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("branch_profiles")
+}
+
+/// Phase 5: Discount / Margin / PO approval requests gated by Setup thresholds.
+model ApprovalRequest {
+  id            String     @id @default(cuid())
+  branchId      String     @map("branch_id")
+  branch        Branch     @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  quotationId   String?    @map("quotation_id")
+  quotation     Quotation? @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  type          String
+  status        String     @default("PENDING")
+  requestedById String     @map("requested_by_id")
+  requestedBy   User       @relation("ApprovalRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approverId    String?    @map("approver_id")
+  approver      User?      @relation("ApprovalApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  reason        String
+  metrics       Json       @default("{}")
+  decisionNotes String?    @map("decision_notes")
+  decidedAt     DateTime?  @map("decided_at")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at")
+
+  @@index([branchId, status])
+  @@index([quotationId])
+  @@index([requestedById])
+  @@index([approverId])
+  @@map("approval_requests")
 }
