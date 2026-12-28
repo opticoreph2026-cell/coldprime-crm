@@ -7,7 +7,17 @@ import { accessErrorResponse } from "@/lib/api-errors";
 
 export interface SearchResultItem {
   id: string;
-  entity: "company" | "contact" | "opportunity" | "lead" | "accreditation" | "project" | "vendor" | "competitor";
+  entity:
+    | "company"
+    | "contact"
+    | "opportunity"
+    | "lead"
+    | "quotation"
+    | "accreditation"
+    | "project"
+    | "vendor"
+    | "item_master"
+    | "competitor";
   title: string;
   subtitle: string;
   href: string;
@@ -28,7 +38,7 @@ export async function GET(request: Request) {
       [field]: { contains: q, mode: Prisma.QueryMode.insensitive },
     });
 
-    const [companies, contacts, opportunities, leads, accreditations, projects, vendors, competitors] = await Promise.all([
+    const [companies, contacts, opportunities, leads, quotations, accreditations, projects, vendors, itemMasters, competitors] = await Promise.all([
       prisma.company.findMany({
         where: {
           ...branchFilter,
@@ -99,6 +109,26 @@ export async function GET(request: Request) {
         orderBy: { updatedAt: "desc" },
         take: 5,
       }),
+      prisma.quotation.findMany({
+        where: {
+          ...branchFilter,
+          deletedAt: null,
+          OR: [
+            ci("quoteNumber"),
+            ci("title"),
+            { company: { name: { contains: q, mode: Prisma.QueryMode.insensitive } } },
+          ],
+        },
+        select: {
+          id: true,
+          quoteNumber: true,
+          title: true,
+          status: true,
+          company: { select: { name: true } },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 5,
+      }),
       prisma.accreditation.findMany({
         where: {
           ...branchFilter,
@@ -145,6 +175,16 @@ export async function GET(request: Request) {
         orderBy: { name: "asc" },
         take: 5,
       }),
+      prisma.itemMaster.findMany({
+        where: {
+          ...branchFilter,
+          deletedAt: null,
+          OR: [ci("sku"), ci("name"), ci("brand"), ci("model"), ci("category")],
+        },
+        select: { id: true, sku: true, name: true, brand: true, category: true },
+        orderBy: { name: "asc" },
+        take: 5,
+      }),
       prisma.competitor.findMany({
         where: {
           ...branchFilter,
@@ -186,6 +226,13 @@ export async function GET(request: Request) {
         subtitle: `Lead · ${l.status}`,
         href: `/leads/${l.id}`,
       })),
+      ...quotations.map((qt) => ({
+        id: `quotation-${qt.id}`,
+        entity: "quotation" as const,
+        title: `${qt.quoteNumber} · ${qt.title}`,
+        subtitle: [qt.company?.name, qt.status].filter(Boolean).join(" · "),
+        href: `/quotations/${qt.id}`,
+      })),
       ...accreditations.map((a) => ({
         id: `accreditation-${a.id}`,
         entity: "accreditation" as const,
@@ -207,12 +254,19 @@ export async function GET(request: Request) {
         subtitle: `${v.category || "Vendor"} · ${v.status}`,
         href: `/vendors/${v.id}`,
       })),
+      ...itemMasters.map((item) => ({
+        id: `item-${item.id}`,
+        entity: "item_master" as const,
+        title: item.sku ? `${item.sku} · ${item.name}` : item.name,
+        subtitle: [item.brand, item.category].filter(Boolean).join(" · ") || "Item Master",
+        href: "/item-master",
+      })),
       ...competitors.map((c) => ({
         id: `competitor-${c.id}`,
         entity: "competitor" as const,
         title: c.name,
         subtitle: c.brandsCarried || "Competitor",
-        href: "/competitors",
+        href: `/competitors/${c.id}`,
       })),
     ];
 

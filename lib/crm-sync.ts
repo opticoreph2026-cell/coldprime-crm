@@ -7,6 +7,7 @@ export type CrmEntityType =
   | "company"
   | "contact"
   | "opportunity"
+  | "competitor"
   | "accreditation"
   | "quotation"
   | "activity"

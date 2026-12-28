@@ -7,16 +7,8 @@ import { toast } from "sonner";
 import type { Contact, CompanyOption } from "@/lib/types";
 import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
 import { ListView } from "@/components/crm/list-view";
-import {
-  Button,
-  ConfirmDialog,
-  ErrorBanner,
-  FormField,
-  Modal,
-  PageHeader,
-  Pagination,
-  SearchInput,
-} from "@/components/ui";
+import { Badge, Button, ConfirmDialog, ErrorBanner, FormField, Modal, PageHeader, Pagination, SearchInput } from "@/components/ui";
+import { CONTACT_STATUSES } from "@/lib/enums";
 
 const CONTACT_BUILT_IN_VIEWS: SavedListView[] = [
   { id: "all", name: "All Contacts", filters: {} },
@@ -30,6 +22,7 @@ const emptyForm = {
   email: "",
   mobile: "",
   landline: "",
+  status: "Active",
   notes: "",
 };
 
@@ -40,6 +33,7 @@ export default function ContactsPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
@@ -73,6 +67,7 @@ export default function ContactsPage() {
       const params = new URLSearchParams({ page: String(page), limit: "50" });
       if (debouncedSearch) params.set("search", debouncedSearch);
       if (companyFilter) params.set("companyId", companyFilter);
+      if (statusFilter) params.set("status", statusFilter);
       const res = await fetch(`/api/contacts?${params}`);
       const data = await res.json();
       if (!res.ok) {
@@ -87,7 +82,7 @@ export default function ContactsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch, companyFilter]);
+  }, [page, debouncedSearch, companyFilter, statusFilter]);
 
   useEffect(() => {
     fetchContacts();
@@ -145,6 +140,7 @@ export default function ContactsPage() {
       email: c.email || "",
       mobile: c.mobile || "",
       landline: c.landline || "",
+      status: c.status || "Active",
       notes: c.notes || "",
     });
     setEditingId(c.id);
@@ -240,6 +236,13 @@ export default function ContactsPage() {
             <FormField label="Landline">
               <input className="w-full" value={form.landline} onChange={(e) => setForm({ ...form, landline: e.target.value })} placeholder="(032) 123-4567" />
             </FormField>
+            <FormField label="Status">
+              <select className="w-full" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                {CONTACT_STATUSES.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </FormField>
             <FormField label="Notes" span={2}>
               <textarea rows={2} className="w-full" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </FormField>
@@ -275,6 +278,18 @@ export default function ContactsPage() {
             </option>
           ))}
         </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">All Statuses</option>
+          {CONTACT_STATUSES.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
       </div>
 
       <div className="page-scroll">
@@ -283,7 +298,7 @@ export default function ContactsPage() {
           rows={contacts}
           getRowId={(c) => c.id}
           loading={loading}
-          hasActiveFilters={Boolean(search || debouncedSearch || companyFilter || error)}
+          hasActiveFilters={Boolean(search || debouncedSearch || companyFilter || statusFilter || error)}
           emptyMessage="No contacts yet — add your first contact."
           emptyFilteredMessage="No contacts found"
           emptyAction={
@@ -349,6 +364,17 @@ export default function ContactsPage() {
               label: "Landline",
               cellClassName: "whitespace-nowrap text-ink-muted",
               render: (c) => c.landline || "—",
+            },
+            {
+              key: "status",
+              label: "Status",
+              sortable: true,
+              sortValue: (c) => c.status || "Active",
+              render: (c) => (
+                <Badge color={c.status === "Inactive" ? "gray" : "green"}>
+                  {c.status || "Active"}
+                </Badge>
+              ),
             },
             {
               key: "actions",

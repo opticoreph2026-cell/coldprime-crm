@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getBranchFilter } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { competitorUpdateSchema } from "@/lib/validations/competitor";
+import { conflictResponse } from "@/lib/concurrency";
 import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
@@ -20,9 +21,17 @@ export async function GET(
       include: {
         opportunities: {
           where: { deletedAt: null },
-          select: { id: true, status: true, type: true, company: { select: { id: true, name: true } } },
+          select: {
+            id: true,
+            status: true,
+            type: true,
+            estimatedValue: true,
+            priority: true,
+            outcomeReason: true,
+            company: { select: { id: true, name: true } },
+          },
           orderBy: { createdAt: "desc" },
-          take: 25,
+          take: 50,
         },
       },
     });
@@ -53,18 +62,27 @@ export async function PUT(
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
 
-    const competitor = await prisma.competitor.update({
-      where: { id },
-      data: {
-        ...(body.name !== undefined && { name: body.name.trim() }),
-        ...(body.brandsCarried !== undefined && { brandsCarried: body.brandsCarried?.trim() || null }),
-        ...(body.typicalPricing !== undefined && { typicalPricing: body.typicalPricing?.trim() || null }),
-        ...(body.website !== undefined && { website: body.website?.trim() || null }),
-        ...(body.notes !== undefined && { notes: body.notes?.trim() || null }),
-        ...(body.isActive !== undefined && { isActive: body.isActive }),
-        version: { increment: 1 },
-      },
-    });
+    const updateData = {
+      ...(body.name !== undefined && { name: body.name.trim() }),
+      ...(body.brandsCarried !== undefined && { brandsCarried: body.brandsCarried?.trim() || null }),
+      ...(body.typicalPricing !== undefined && { typicalPricing: body.typicalPricing?.trim() || null }),
+      ...(body.website !== undefined && { website: body.website?.trim() || null }),
+      ...(body.notes !== undefined && { notes: body.notes?.trim() || null }),
+      ...(body.isActive !== undefined && { isActive: body.isActive }),
+      version: { increment: 1 },
+    };
+
+    if (body.version !== undefined) {
+      const updated = await prisma.competitor.updateMany({
+        where: { id, version: body.version, deletedAt: null },
+        data: updateData,
+      });
+      if (updated.count === 0) return conflictResponse("competitor");
+    } else {
+      await prisma.competitor.update({ where: { id }, data: updateData });
+    }
+
+    const competitor = await prisma.competitor.findUniqueOrThrow({ where: { id } });
 
     await logAudit({
       userId: session.id,

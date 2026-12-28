@@ -14,6 +14,7 @@ import {
   User,
 } from "lucide-react";
 import { toast } from "sonner";
+import { CONTACT_STATUSES } from "@/lib/enums";
 import { fmtMoney } from "@/lib/format-number";
 import type { Contact, Opportunity } from "@/lib/types";
 import {
@@ -54,6 +55,7 @@ export default function ContactDetailPage() {
     email: "",
     mobile: "",
     landline: "",
+    status: "Active",
     notes: "",
   });
 
@@ -99,6 +101,7 @@ export default function ContactDetailPage() {
       email: contact.email || "",
       mobile: contact.mobile || "",
       landline: contact.landline || "",
+      status: contact.status || "Active",
       notes: contact.notes || "",
     });
     setEditOpen(true);
@@ -328,6 +331,17 @@ export default function ContactDetailPage() {
                 value={form.landline}
                 onChange={(event) => setForm({ ...form, landline: event.target.value })}
               />
+            </FormField>
+            <FormField label="Status">
+              <select
+                className="w-full"
+                value={form.status}
+                onChange={(event) => setForm({ ...form, status: event.target.value })}
+              >
+                {CONTACT_STATUSES.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
             </FormField>
             <FormField label="Notes" span={2}>
               <textarea

@@ -15,13 +15,13 @@ export default async function PlannedPage({
     ? appsForCapabilities(viewer.capabilities).find((candidate) => candidate.id === appId)
     : undefined;
 
-  if (!app || !app.planned) notFound();
+  if (!app) notFound();
 
   const moduleId = module?.[0];
   const tab = moduleId
     ? app.tabs.find((candidate) => candidate.id === moduleId)
     : app.tabs[0];
-  if (!tab) notFound();
+  if (!tab || (!app.planned && !tab.planned)) notFound();
   const Icon = app.icon;
 
   return (

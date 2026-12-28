@@ -66,6 +66,16 @@ export interface Company {
   activities: { id: string; type: string; date: string; description: string | null; performedBy: string | null }[];
   /** Opportunities (deal spine) linked to this account. */
   opportunities?: OpportunityRef[];
+  /** Quotations linked to this account. */
+  quotations?: {
+    id: string;
+    quoteNumber: string;
+    title: string;
+    status: string;
+    validUntil?: string | null;
+    updatedAt: string;
+    currentRevisionNumber: number;
+  }[];
   /** Lead (Inquiry) records linked to this account. */
   leads: LeadRef[];
   accountRelationshipsFrom?: AccountRelationship[];

@@ -23,6 +23,10 @@ import {
   onQuotationStatusChanged,
   syncOpportunityEstimatedValueFromQuotes,
 } from "@/lib/sales-automation";
+import {
+  canTransitionQuotationStatus,
+  describeQuotationTransitionRule,
+} from "@/lib/quotations/transitions";
 
 export async function GET(
   request: Request,
@@ -259,6 +263,16 @@ export async function PUT(
       dueDateParsed !== undefined &&
       (dueDateParsed?.getTime() ?? null) !== (existing.dueDate?.getTime() ?? null);
     const statusChanged = body.status !== undefined && body.status !== existing.status;
+
+    if (statusChanged && body.status && !canTransitionQuotationStatus(existing.status, body.status)) {
+      return NextResponse.json(
+        {
+          error: describeQuotationTransitionRule(existing.status, body.status),
+          code: "INVALID_STATUS_TRANSITION",
+        },
+        { status: 400 }
+      );
+    }
 
     if (statusChanged && existing.status === "ACCEPTED" && body.status !== "ACCEPTED") {
       const linkedProj = await prisma.project.findFirst({

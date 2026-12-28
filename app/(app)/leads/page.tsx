@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Inbox, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
+import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
+import { ListView } from "@/components/crm/list-view";
 import {
   DISQUALIFICATION_REASONS,
   LEAD_SOURCES,
@@ -20,14 +22,18 @@ import {
   ConfirmDialog,
   ErrorBanner,
   FormField,
-  LoadingState,
   Modal,
   MoneyInput,
   PageHeader,
   Pagination,
   SearchInput,
-  Table,
 } from "@/components/ui";
+
+const LEAD_BUILT_IN_VIEWS: SavedListView[] = [
+  { id: "all", name: "All Leads", filters: {}, viewMode: "table" },
+  { id: "board", name: "Inquiry Board", filters: {}, viewMode: "kanban" },
+  { id: "unconverted", name: "Not Converted", filters: { convertedFilter: "false" } },
+];
 
 type StatusDefinitionRow = {
   id: string;
@@ -496,11 +502,21 @@ export default function LeadsPage() {
               </select>
             </FormField>
             <FormField label="Assigned To">
-              <input
+              <select
                 className="w-full"
                 value={form.assignedTo}
                 onChange={(event) => setForm({ ...form, assignedTo: event.target.value })}
-              />
+              >
+                <option value="">Unassigned</option>
+                {assignableUsers.map((user) => (
+                  <option key={user.id} value={user.name}>
+                    {user.name}
+                  </option>
+                ))}
+                {form.assignedTo && !assignableUsers.some((u) => u.name === form.assignedTo) && (
+                  <option value={form.assignedTo}>{form.assignedTo}</option>
+                )}
+              </select>
             </FormField>
             <FormField label="Notes" span={2}>
               <textarea
@@ -726,57 +742,167 @@ export default function LeadsPage() {
         </select>
       </div>
 
-      {loading ? (
-        <LoadingState message="Loading leads…" />
-      ) : leads.length === 0 ? (
-        <div className="rounded-md border border-line bg-white p-8 text-center">
-          <Inbox size={28} className="mx-auto mb-2 text-ink-muted" />
-          <p className="text-[13px] text-ink-muted">No leads yet — capture your first inquiry.</p>
-          <Button
-            variant="primary"
-            size="sm"
-            className="mt-3"
-            onClick={() => {
-              setForm(emptyForm);
-              setShowForm(true);
-            }}
-          >
-            <Plus size={14} /> New Lead
-          </Button>
-        </div>
-      ) : (
-        <div className="page-scroll">
-          <Table columns={["Date", "Inquiry", "Company", "Contact", "Source", "Status", "Priority", "Converted", "Actions"]}>
-            {leads.map((lead) => {
-              const semantic = statusDefs.find((definition) => definition.name === lead.status)?.semantic;
-              return (
-                <tr key={lead.id}>
-                  <td className="whitespace-nowrap text-ink-muted">{fmtDate(lead.dateAdded)}</td>
-                  <td className="font-medium text-ink">
-                    <Link href={`/leads/${lead.id}`} className="text-brand hover:underline">
-                      {lead.title || lead.companyName || lead.contactName || "Untitled inquiry"}
-                    </Link>
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {lead.company ? (
-                      <Link href={`/companies/${lead.company.id}`} className="text-brand hover:underline">
-                        {lead.company.name}
-                      </Link>
-                    ) : (
-                      lead.companyName || "—"
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {lead.contact ? (
-                      <Link href={`/contacts/${lead.contact.id}`} className="text-brand hover:underline">
-                        {lead.contact.firstName} {lead.contact.lastName || ""}
-                      </Link>
-                    ) : (
-                      lead.contactName || "—"
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap">{lead.source || "—"}</td>
-                  <td className="whitespace-nowrap">
+      <div className="page-scroll">
+        <ListView<Lead>
+          listKey="leads"
+          rows={leads}
+          getRowId={(lead) => lead.id}
+          loading={loading}
+          hasActiveFilters={Boolean(
+            search || debouncedSearch || statusFilter || convertedFilter || companyFilter || error
+          )}
+          emptyMessage="No leads yet — capture your first inquiry."
+          emptyFilteredMessage="No leads match your filters."
+          emptyAction={
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setEditingId(null);
+                setEditingVersion(undefined);
+                setForm(emptyForm);
+                setFormError("");
+                setShowForm(true);
+              }}
+            >
+              <Plus size={14} /> New Lead
+            </Button>
+          }
+          builtInViews={LEAD_BUILT_IN_VIEWS}
+          activeFilters={{ search, statusFilter, convertedFilter, companyFilter }}
+          onApplyView={(view) => {
+            setSearch(view.filters?.search || "");
+            setStatusFilter(view.filters?.statusFilter || "");
+            setConvertedFilter(view.filters?.convertedFilter || "");
+            setCompanyFilter(view.filters?.companyFilter || "");
+            setPage(1);
+          }}
+          kanban={{
+            stages: statusNames,
+            getStage: (lead) => lead.status,
+            renderCard: (lead) => (
+              <div>
+                <Link
+                  href={`/leads/${lead.id}`}
+                  className="block truncate font-medium text-ink hover:text-brand"
+                >
+                  {lead.title || lead.companyName || lead.contactName || "Untitled inquiry"}
+                </Link>
+                <p className="mt-0.5 truncate text-[11px] text-ink-muted">
+                  {lead.company?.name || lead.companyName || "No company"}
+                  {lead.source ? ` · ${lead.source}` : ""}
+                </p>
+                <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+                  <Badge color={lead.priority === "High" ? "red" : lead.priority === "Low" ? "gray" : "blue"}>
+                    {lead.priority}
+                  </Badge>
+                  {!lead.convertedOpportunityId ? (
+                    <button
+                      type="button"
+                      onClick={() => openConvert(lead)}
+                      className="text-brand hover:underline"
+                    >
+                      Convert
+                    </button>
+                  ) : (
+                    <span className="text-[#2e844a]">Converted</span>
+                  )}
+                </div>
+              </div>
+            ),
+          }}
+          bulkActions={[
+            {
+              id: "export-csv",
+              label: "Export Selected CSV",
+              variant: "secondary",
+              onClick: (selected) => {
+                exportRowsToCsv(
+                  "leads-selected",
+                  ["Date", "Inquiry", "Company", "Contact", "Source", "Status", "Priority", "Converted"],
+                  selected.map((lead) => [
+                    fmtDate(lead.dateAdded),
+                    lead.title || lead.companyName || lead.contactName || "",
+                    lead.company?.name || lead.companyName || "",
+                    lead.contact
+                      ? `${lead.contact.firstName} ${lead.contact.lastName || ""}`.trim()
+                      : lead.contactName || "",
+                    lead.source || "",
+                    lead.status,
+                    lead.priority,
+                    lead.convertedOpportunityId ? "Yes" : "No",
+                  ])
+                );
+                toast.success(`Exported ${selected.length} selected leads`);
+              },
+            },
+          ]}
+          columns={[
+            {
+              key: "date",
+              label: "Date",
+              sortable: true,
+              sortValue: (lead) => lead.dateAdded,
+              cellClassName: "whitespace-nowrap text-ink-muted",
+              render: (lead) => fmtDate(lead.dateAdded),
+            },
+            {
+              key: "title",
+              label: "Inquiry",
+              locked: true,
+              sortable: true,
+              sortValue: (lead) => lead.title || lead.companyName || lead.contactName || "",
+              cellClassName: "font-medium text-ink",
+              render: (lead) => (
+                <Link href={`/leads/${lead.id}`} className="text-brand hover:underline">
+                  {lead.title || lead.companyName || lead.contactName || "Untitled inquiry"}
+                </Link>
+              ),
+            },
+            {
+              key: "company",
+              label: "Company",
+              sortable: true,
+              sortValue: (lead) => lead.company?.name || lead.companyName || "",
+              cellClassName: "whitespace-nowrap",
+              render: (lead) =>
+                lead.company ? (
+                  <Link href={`/companies/${lead.company.id}`} className="text-brand hover:underline">
+                    {lead.company.name}
+                  </Link>
+                ) : (
+                  lead.companyName || "—"
+                ),
+            },
+            {
+              key: "contact",
+              label: "Contact",
+              cellClassName: "whitespace-nowrap",
+              render: (lead) =>
+                lead.contact ? (
+                  <Link href={`/contacts/${lead.contact.id}`} className="text-brand hover:underline">
+                    {lead.contact.firstName} {lead.contact.lastName || ""}
+                  </Link>
+                ) : (
+                  lead.contactName || "—"
+                ),
+            },
+            {
+              key: "source",
+              label: "Source",
+              cellClassName: "whitespace-nowrap",
+              render: (lead) => lead.source || "—",
+            },
+            {
+              key: "status",
+              label: "Status",
+              sortable: true,
+              sortValue: (lead) => lead.status,
+              cellClassName: "whitespace-nowrap",
+              render: (lead) => {
+                const semantic = statusDefs.find((definition) => definition.name === lead.status)?.semantic;
+                return (
+                  <>
                     <Badge
                       title={lead.disqualificationReason || undefined}
                       color={
@@ -794,51 +920,69 @@ export default function LeadsPage() {
                     {semantic === "disqualified" && lead.disqualificationReason && (
                       <span className="ml-1 text-[11px] text-ink-muted">{lead.disqualificationReason}</span>
                     )}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    <Badge color={lead.priority === "High" ? "red" : lead.priority === "Low" ? "gray" : "blue"}>
-                      {lead.priority}
-                    </Badge>
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {lead.convertedOpportunityId ? (
-                      <Link
-                        href={`/opportunities/${lead.convertedOpportunityId}`}
-                        className="text-brand hover:underline"
-                      >
-                        View opportunity
-                      </Link>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {!lead.convertedOpportunityId && (
+                  </>
+                );
+              },
+            },
+            {
+              key: "priority",
+              label: "Priority",
+              sortable: true,
+              sortValue: (lead) => lead.priority,
+              cellClassName: "whitespace-nowrap",
+              render: (lead) => (
+                <Badge color={lead.priority === "High" ? "red" : lead.priority === "Low" ? "gray" : "blue"}>
+                  {lead.priority}
+                </Badge>
+              ),
+            },
+            {
+              key: "converted",
+              label: "Converted",
+              cellClassName: "whitespace-nowrap",
+              render: (lead) =>
+                lead.convertedOpportunityId ? (
+                  <Link href={`/opportunities/${lead.convertedOpportunityId}`} className="text-brand hover:underline">
+                    View opportunity
+                  </Link>
+                ) : (
+                  "—"
+                ),
+            },
+            {
+              key: "actions",
+              label: "Actions",
+              locked: true,
+              cellClassName: "whitespace-nowrap",
+              render: (lead) => (
+                <>
+                  {!lead.convertedOpportunityId && (
+                    <>
                       <Button variant="ghost" size="sm" onClick={() => openConvert(lead)}>
                         <RefreshCw size={12} /> Convert
                       </Button>
-                    )}
-                    <Button variant="ghost" size="sm" onClick={() => openEdit(lead)}>
-                      <Pencil size={12} /> Edit
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-danger"
-                      onClick={() => setDeleteTarget(lead)}
-                    >
-                      <Trash2 size={12} /> Delete
-                    </Button>
-                  </td>
-                </tr>
-              );
-            })}
-          </Table>
-          <p className="mt-2 text-[11px] text-ink-muted">
-            {STATUS_SEMANTIC_LABELS.converted}: converted leads stay listed for provenance.
-          </p>
-        </div>
-      )}
+                      <Button variant="ghost" size="sm" onClick={() => openEdit(lead)}>
+                        <Pencil size={12} /> Edit
+                      </Button>
+                    </>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-danger"
+                    onClick={() => setDeleteTarget(lead)}
+                  >
+                    <Trash2 size={12} /> Delete
+                  </Button>
+                </>
+              ),
+            },
+          ]}
+        />
+        <p className="mt-2 text-[11px] text-ink-muted">
+          {STATUS_SEMANTIC_LABELS.converted}: converted leads stay listed and locked for provenance.
+        </p>
+      </div>
 
       {total > 50 && <Pagination page={page} total={total} onPage={setPage} />}
     </div>

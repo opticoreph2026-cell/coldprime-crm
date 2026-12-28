@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CONTACT_STATUSES } from "@/lib/enums";
 import { optEmail, optString } from "./index";
 
 export const contactCreateSchema = z.object({
@@ -10,7 +11,7 @@ export const contactCreateSchema = z.object({
   mobile: optString(30),
   landline: optString(30),
   contactPreference: optString(50),
-  status: z.string().max(50).optional(),
+  status: z.enum(CONTACT_STATUSES).optional(),
   notes: optString(5000),
 });
 

@@ -266,7 +266,9 @@ export default function StatusesAdminPage() {
         <span className="text-[#2e844a] font-medium">{activeCount} active</span>
         <span className="text-[#5c5c5c]">{inactiveCount} inactive</span>
         <span className="ml-auto text-[#5c5c5c]">
-          Inactive values stay visible on existing records but leave the dropdowns.
+          {activeType === "activity"
+            ? "Activity types feed weekly report KPIs (Calls, Meetings, Site Visits, Quotations Sent, Follow-Ups)."
+            : "Inactive values stay visible on existing records but leave the dropdowns."}
         </span>
       </div>
 
@@ -322,6 +324,35 @@ export default function StatusesAdminPage() {
             ))}
           </div>
         )}
+
+        <section className="mt-5 rounded-md border border-line bg-white p-4">
+          <h2 className="text-[13px] font-semibold text-ink">System Workflow Lifecycles (Read-Only Reference)</h2>
+          <p className="mt-0.5 text-[12px] text-ink-muted">
+            These object lifecycles drive automated transitions, linter gates, and company promotions and remain fixed across branches.
+          </p>
+          <div className="mt-3 grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded border border-[#ecebea] bg-[#fafaf9] p-3">
+              <div className="font-semibold text-ink">Accreditation Status</div>
+              <div className="mt-1 text-ink-muted">
+                Not Started → Documents Submitted → Under Review → Accredited / Rejected
+              </div>
+            </div>
+            <div className="rounded border border-[#ecebea] bg-[#fafaf9] p-3">
+              <div className="font-semibold text-ink">Quotation Status</div>
+              <div className="mt-1 text-ink-muted">
+                DRAFT → IN_REVIEW → ISSUED → ACCEPTED / SUPERSEDED / CANCELLED
+              </div>
+            </div>
+            <div className="rounded border border-[#ecebea] bg-[#fafaf9] p-3">
+              <div className="font-semibold text-ink">Activity Task Status</div>
+              <div className="mt-1 text-ink-muted">Open → In Progress → Completed / Cancelled</div>
+            </div>
+            <div className="rounded border border-[#ecebea] bg-[#fafaf9] p-3">
+              <div className="font-semibold text-ink">Contact Status</div>
+              <div className="mt-1 text-ink-muted">Active · Inactive</div>
+            </div>
+          </div>
+        </section>
       </div>
 
       <Modal open={showAdd} title={`Add ${meta.singular}`} onClose={() => setShowAdd(false)}>

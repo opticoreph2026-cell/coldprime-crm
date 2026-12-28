@@ -134,6 +134,15 @@ export const ACTIVITY_STATUSES = [
 /** Activity workflow states that close a task/event. */
 export const ACTIVITY_CLOSED_STATUSES = ["Completed", "Cancelled"] as const;
 
+export const PROJECT_SUB_STATUSES = [
+  "Not Started",
+  "In Progress",
+  "Completed",
+  "Passed",
+  "Failed",
+  "Deficiencies",
+] as const;
+
 export const CONTACT_ROLES = [
   "Decision Maker",
   "Influencer",
@@ -141,6 +150,8 @@ export const CONTACT_ROLES = [
   "Procurement",
   "Accounting",
 ] as const;
+
+export const CONTACT_STATUSES = ["Active", "Inactive"] as const;
 
 export const ACCOUNT_RELATIONSHIP_ROLES = [
   "Owner/End-client",

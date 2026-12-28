@@ -265,7 +265,16 @@ export function findApp(pathname: string): AppDefinition {
     }
   }
 
-  return match ?? APPS[0];
+  if (match) return match;
+
+  if (pathname === "/products" || pathname.startsWith("/products/")) {
+    return APPS.find((app) => app.id === "purchasing") ?? APPS[0];
+  }
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+    return APPS.find((app) => app.id === "admin") ?? APPS[0];
+  }
+
+  return APPS[0];
 }
 
 /** True when `href` is the active tab for `pathname`. */

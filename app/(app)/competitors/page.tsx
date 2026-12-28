@@ -1,23 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Award, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Competitor } from "@/lib/types";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
+import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
+import { ListView } from "@/components/crm/list-view";
 import {
   Badge,
   Button,
   ConfirmDialog,
-  EmptyState,
   ErrorBanner,
   FormField,
-  LoadingState,
   Modal,
   PageHeader,
   SearchInput,
-  Table,
 } from "@/components/ui";
+
+const COMPETITOR_BUILT_IN_VIEWS: SavedListView[] = [
+  { id: "all", name: "All Competitors", filters: {} },
+  { id: "active", name: "Active Only", filters: { showInactive: "false" } },
+];
 
 const emptyForm = {
   name: "",
@@ -37,6 +42,7 @@ export default function CompetitorsPage() {
   const [showInactive, setShowInactive] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingVersion, setEditingVersion] = useState<number | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<Competitor | null>(null);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -80,8 +86,11 @@ export default function CompetitorsPage() {
     fetchCompetitors();
   }, [fetchCompetitors]);
 
+  useCrmSync(["competitor", "opportunity"], fetchCompetitors);
+
   const openCreate = () => {
     setEditingId(null);
+    setEditingVersion(undefined);
     setForm(emptyForm);
     setFormError("");
     setShowForm(true);
@@ -89,6 +98,7 @@ export default function CompetitorsPage() {
 
   const openEdit = (competitor: Competitor) => {
     setEditingId(competitor.id);
+    setEditingVersion(competitor.version);
     setForm({
       name: competitor.name,
       brandsCarried: competitor.brandsCarried || "",
@@ -111,17 +121,26 @@ export default function CompetitorsPage() {
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(
+          editingId && editingVersion !== undefined ? { ...form, version: editingVersion } : form
+        ),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 409 && data.code === "CONFLICT") {
+          setFormError(data.error || "Competitor was updated by another user. Refreshing...");
+          fetchCompetitors();
+          return;
+        }
         const firstField = data.fields ? Object.values(data.fields)[0] : null;
         setFormError(String(firstField || data.error || "Failed to save competitor"));
         return;
       }
       toast.success(editingId ? "Competitor updated" : "Competitor added");
+      notifyCrmMutation(["competitor", "opportunity"]);
       setShowForm(false);
       setEditingId(null);
+      setEditingVersion(undefined);
       fetchCompetitors();
     } finally {
       setSaving(false);
@@ -134,6 +153,7 @@ export default function CompetitorsPage() {
     setDeleteTarget(null);
     if (res.ok) {
       toast.success("Competitor removed");
+      notifyCrmMutation(["competitor", "opportunity"]);
       fetchCompetitors();
     } else {
       const data = await res.json().catch(() => ({}));
@@ -141,7 +161,33 @@ export default function CompetitorsPage() {
     }
   };
 
-  const hasFilters = Boolean(search || debouncedSearch);
+  const hasFilters = Boolean(search || debouncedSearch || !showInactive || error);
+
+  const competitorBulkActions = useMemo(
+    () => [
+      {
+        id: "export-csv",
+        label: "Export Selected CSV",
+        variant: "secondary" as const,
+        onClick: (selected: Competitor[]) => {
+          exportRowsToCsv(
+            "competitors-selected",
+            ["Name", "Brands Carried", "Typical Pricing", "Website", "Opportunities", "Status"],
+            selected.map((c) => [
+              c.name,
+              c.brandsCarried || "",
+              c.typicalPricing || "",
+              c.website || "",
+              String(c._count?.opportunities ?? 0),
+              c.isActive ? "Active" : "Inactive",
+            ])
+          );
+          toast.success(`Exported ${selected.length} selected competitors`);
+        },
+      },
+    ],
+    []
+  );
 
   return (
     <div className="page">
@@ -259,84 +305,123 @@ export default function CompetitorsPage() {
         </label>
       </div>
 
-      {loading ? (
-        <LoadingState message="Loading competitors…" />
-      ) : competitors.length === 0 ? (
-        <EmptyState
-          message={
-            hasFilters
-              ? "No competitors match your search."
-              : "No competitors yet — add the brands you compete against to enrich win/loss analysis."
+      <div className="page-scroll">
+        <ListView<Competitor>
+          listKey="competitors"
+          rows={competitors}
+          getRowId={(c) => c.id}
+          loading={loading}
+          hasActiveFilters={hasFilters}
+          emptyMessage="No competitors yet — add the brands you compete against to enrich win/loss analysis."
+          emptyFilteredMessage="No competitors match your search."
+          emptyAction={
+            <Button variant="primary" size="sm" onClick={openCreate}>
+              <Plus size={14} /> New Competitor
+            </Button>
           }
-          action={
-            !hasFilters ? (
-              <Button variant="primary" size="sm" onClick={openCreate}>
-                <Plus size={14} /> New Competitor
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : (
-        <div className="page-scroll">
-          <Table columns={["Name", "Brands Carried", "Typical Pricing", "Website", "Opportunities", "Status", "Actions"]}>
-            {competitors.map((competitor) => (
-              <tr key={competitor.id}>
-                <td className="font-medium text-ink">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Award size={13} className="text-ink-muted" />
-                    {competitor.name}
-                  </span>
-                </td>
-                <td className="max-w-[220px] truncate text-ink-muted" title={competitor.brandsCarried || undefined}>
-                  {competitor.brandsCarried || "—"}
-                </td>
-                <td className="text-ink-muted">{competitor.typicalPricing || "—"}</td>
-                <td>
-                  {competitor.website ? (
-                    <a
-                      href={competitor.website}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-brand hover:underline"
-                    >
-                      Visit <ExternalLink size={11} />
-                    </a>
-                  ) : (
-                    <span className="text-ink-muted">—</span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap">
-                  {competitor._count?.opportunities ?? 0}
-                </td>
-                <td>
-                  <Badge color={competitor.isActive ? "green" : "gray"}>
-                    {competitor.isActive ? "Active" : "Inactive"}
-                  </Badge>
-                </td>
-                <td className="whitespace-nowrap">
-                  <Link
-                    href={`/opportunities?search=${encodeURIComponent(competitor.name)}`}
-                    className="px-1 text-[11px] font-medium text-brand hover:underline"
+          builtInViews={COMPETITOR_BUILT_IN_VIEWS}
+          activeFilters={{ search, showInactive: String(showInactive) }}
+          onApplyView={(view) => {
+            setSearch(view.filters?.search || "");
+            if (view.filters?.showInactive !== undefined) {
+              setShowInactive(view.filters.showInactive === "true");
+            }
+          }}
+          bulkActions={competitorBulkActions}
+          columns={[
+            {
+              key: "name",
+              label: "Name",
+              locked: true,
+              sortable: true,
+              sortValue: (c) => c.name,
+              cellClassName: "font-medium text-ink",
+              render: (c) => (
+                <Link href={`/competitors/${c.id}`} className="inline-flex items-center gap-1.5 text-brand hover:underline">
+                  <Award size={13} className="text-ink-muted" />
+                  {c.name}
+                </Link>
+              ),
+            },
+            {
+              key: "brandsCarried",
+              label: "Brands Carried",
+              sortable: true,
+              sortValue: (c) => c.brandsCarried || "",
+              cellClassName: "max-w-[220px] truncate text-ink-muted",
+              render: (c) => (
+                <span title={c.brandsCarried || undefined}>{c.brandsCarried || "—"}</span>
+              ),
+            },
+            {
+              key: "typicalPricing",
+              label: "Typical Pricing",
+              cellClassName: "text-ink-muted",
+              render: (c) => c.typicalPricing || "—",
+            },
+            {
+              key: "website",
+              label: "Website",
+              render: (c) =>
+                c.website ? (
+                  <a
+                    href={c.website}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-brand hover:underline"
                   >
-                    Deals
+                    Visit <ExternalLink size={11} />
+                  </a>
+                ) : (
+                  <span className="text-ink-muted">—</span>
+                ),
+            },
+            {
+              key: "opportunities",
+              label: "Opportunities",
+              sortable: true,
+              sortValue: (c) => c._count?.opportunities ?? 0,
+              cellClassName: "whitespace-nowrap",
+              render: (c) => c._count?.opportunities ?? 0,
+            },
+            {
+              key: "status",
+              label: "Status",
+              sortable: true,
+              sortValue: (c) => (c.isActive ? "Active" : "Inactive"),
+              render: (c) => (
+                <Badge color={c.isActive ? "green" : "gray"}>
+                  {c.isActive ? "Active" : "Inactive"}
+                </Badge>
+              ),
+            },
+            {
+              key: "actions",
+              label: "Actions",
+              locked: true,
+              cellClassName: "whitespace-nowrap",
+              render: (c) => (
+                <>
+                  <Link href={`/competitors/${c.id}`} className="px-1 text-[11px] font-medium text-brand hover:underline">
+                    Details
                   </Link>
-                  <Button variant="ghost" size="sm" onClick={() => openEdit(competitor)}>
+                  <Button variant="ghost" size="sm" onClick={() => openEdit(c)}>
                     <Pencil size={12} /> Edit
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
                     className="text-danger"
-                    onClick={() => setDeleteTarget(competitor)}
+                    onClick={() => setDeleteTarget(c)}
                   >
                     <Trash2 size={12} /> Remove
                   </Button>
-                </td>
-              </tr>
-            ))}
-          </Table>
-        </div>
-      )}
+                </>
+              ),
+            },
+          ]}
+        />
+      </div>
     </div>
   );
 }

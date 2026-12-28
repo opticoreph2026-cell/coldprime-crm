@@ -8,6 +8,7 @@ import {
   BadgeCheck,
   Building2,
   ExternalLink,
+  FileText,
   FolderKanban,
   Mail,
   Pencil,
@@ -379,6 +380,7 @@ export default function CompanyDetailPage() {
   const accreditations: Accreditation[] = company.accreditations ?? [];
   const contacts = company.contacts ?? [];
   const opportunities: OpportunityRef[] = company.opportunities ?? [];
+  const quotations = company.quotations ?? [];
   const projects = company.projects ?? [];
   const documents = company.documents ?? [];
   const mobiles = [company.mobile1, company.mobile2, company.mobile3].filter(Boolean);
@@ -774,6 +776,57 @@ export default function CompanyDetailPage() {
             )}
           </section>
         </div>
+
+        <section className="mb-4 rounded-md border border-line bg-white p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+              <FileText size={14} className="text-brand" /> Quotations
+              <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
+                {quotations.length}
+              </span>
+            </h2>
+            <Link
+              href={`/quotations?companyId=${encodeURIComponent(company.id)}`}
+              className="text-[12px] text-brand hover:underline"
+            >
+              View all
+            </Link>
+          </div>
+          {quotations.length === 0 ? (
+            <p className="text-[12px] text-ink-muted">No quotations created for this account yet.</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {quotations.slice(0, 6).map((quote) => (
+                <Link
+                  key={quote.id}
+                  href={`/quotations/${quote.id}`}
+                  className="rounded border border-line px-3 py-2 text-[12px] hover:bg-shell"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-brand">{quote.quoteNumber}</span>
+                    <Badge
+                      color={
+                        quote.status === "ACCEPTED"
+                          ? "green"
+                          : quote.status === "ISSUED"
+                            ? "blue"
+                            : quote.status === "CANCELLED"
+                              ? "red"
+                              : "gray"
+                      }
+                    >
+                      {quote.status}
+                    </Badge>
+                  </div>
+                  <div className="mt-0.5 truncate font-medium text-ink">{quote.title}</div>
+                  <div className="mt-0.5 text-[11px] text-ink-muted">
+                    Rev {quote.currentRevisionNumber} · Valid until {fmtDate(quote.validUntil)}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
 
         <section className="mb-4 rounded-md border border-line bg-white p-4">
           <h2 className="mb-3 text-[13px] font-semibold text-ink">Activity timeline</h2>

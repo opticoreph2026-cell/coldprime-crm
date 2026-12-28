@@ -15,9 +15,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Project } from "@/lib/types";
-import { LEAD_TYPE_LABELS } from "@/lib/enums";
+import { LEAD_TYPE_LABELS, PROJECT_SUB_STATUSES } from "@/lib/enums";
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
+import { RecordPath } from "@/components/crm/record-path";
 import { ActivityFeed } from "@/components/crm/activity-feed";
 import { DocumentsPanel } from "@/components/crm/documents-panel";
 import {
@@ -41,7 +42,7 @@ const DEFAULT_PROJECT_STATUSES = [
   "On Hold",
   "Cancelled",
 ];
-const SUB_STATUSES = ["Not Started", "In Progress", "Completed", "Passed", "Failed", "Deficiencies"];
+const SUB_STATUSES = [...PROJECT_SUB_STATUSES];
 
 const fmtDate = (value?: string | null) =>
   value
@@ -106,7 +107,33 @@ export default function ProjectDetailPage() {
     load();
   }, [load]);
 
-  useCrmSync(["project", "opportunity", "quotation", "activity", "company"], load);
+  useCrmSync(["project", "opportunity", "quotation", "activity", "company", "status"], load);
+
+  const advanceProjectStage = async (nextStatus: string) => {
+    if (!project || nextStatus === project.status || saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: nextStatus,
+          ...(project.version !== undefined ? { version: project.version } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || "Failed to update project status");
+        if (res.status === 409) await load();
+        return;
+      }
+      toast.success(`Project moved to ${nextStatus}`);
+      notifyCrmMutation(["project", "opportunity", "company", "dashboard"]);
+      await load();
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     fetch("/api/status-definitions?type=project")
@@ -259,6 +286,20 @@ export default function ProjectDetailPage() {
           { label: "Target completion", value: fmtDate(project.targetCompletion) },
         ]}
       />
+
+      <div className="mt-3">
+        <RecordPath
+          title="Delivery path"
+          stages={statuses.map((name) => ({ key: name, label: name }))}
+          currentStageKey={project.status}
+          terminalBadge={
+            project.status === "Cancelled" || project.status === "On Hold"
+              ? { label: project.status, color: project.status === "Cancelled" ? "red" : "yellow" }
+              : null
+          }
+          onStageClick={!saving ? (stageKey) => void advanceProjectStage(stageKey) : undefined}
+        />
+      </div>
 
       <div className="page-scroll mt-4">
         <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-3">

@@ -12,6 +12,8 @@ import {
   FolderKanban,
   Inbox,
   Loader2,
+  Package,
+  PencilRuler,
   Search,
   ShoppingBag,
   Target,
@@ -37,10 +39,12 @@ const ENTITY_META: Record<
   contact: { label: "Contact", icon: User },
   opportunity: { label: "Opportunity", icon: Target },
   lead: { label: "Lead", icon: Inbox },
+  quotation: { label: "Quotation", icon: PencilRuler },
   accreditation: { label: "Accreditation", icon: BadgeCheck },
   competitor: { label: "Competitor", icon: Award },
   project: { label: "Project", icon: FolderKanban },
   vendor: { label: "Vendor", icon: ShoppingBag },
+  item_master: { label: "Item Master", icon: Package },
 };
 
 export function CommandPalette({
@@ -154,8 +158,8 @@ export function CommandPalette({
       <Command.List className="max-h-[420px] overflow-y-auto p-2">
         <Command.Empty className="px-3 py-8 text-center text-sm text-ink-muted">
           {searching
-            ? "Searching recordsâ€¦"
-            : "No matches. Try a company, contact, or page name."}
+            ? "Searching records…"
+            : "No matches. Try a company, contact, quotation, or page name."}
         </Command.Empty>
 
         {records.length > 0 && (

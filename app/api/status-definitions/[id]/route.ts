@@ -20,14 +20,69 @@ async function requireAdmin(request: Request, method: string) {
 }
 
 // Where each status type's records keep their value (branch-scoped cascade on rename)
-const RENAME_TARGETS: Record<string, [string, string]> = {
-  company: ["companies", "status"],
-  opportunity: ["opportunities", "status"],
-  lead: ["leads", "status"],
-  project: ["projects", "status"],
-  activity: ["activities", "type"],
-  industry: ["companies", "industry"],
+// Tuple: [table, column, hasSoftDelete]
+const RENAME_TARGETS: Record<string, [string, string, boolean]> = {
+  company: ["companies", "status", true],
+  opportunity: ["opportunities", "status", true],
+  lead: ["leads", "status", true],
+  project: ["projects", "status", true],
+  activity: ["activities", "type", false],
+  industry: ["companies", "industry", true],
 };
+
+const REQUIRED_SEMANTICS_BY_TYPE: Record<string, readonly string[]> = {
+  opportunity: ["open", "won", "lost"],
+  lead: ["open", "converted", "disqualified"],
+};
+
+async function guardStatusChange(
+  existing: { id: string; branchId: string; type: string; semantic: string | null; isActive: boolean },
+  nextIsActive: boolean | undefined,
+  nextSemantic: string | null | undefined
+): Promise<string | null> {
+  const effectiveActive = nextIsActive ?? existing.isActive;
+  const effectiveSemantic = nextSemantic === undefined ? existing.semantic : nextSemantic;
+
+  // Check if deactivating removes the last active status in this group
+  if (existing.isActive && !effectiveActive) {
+    const remainingActive = await prisma.statusDefinition.count({
+      where: {
+        branchId: existing.branchId,
+        type: existing.type,
+        isActive: true,
+        NOT: { id: existing.id },
+      },
+    });
+    if (remainingActive === 0) {
+      return `At least one active status must remain in "${existing.type}".`;
+    }
+  }
+
+  // Check if deactivating or changing semantic removes a required lifecycle stage
+  const required = REQUIRED_SEMANTICS_BY_TYPE[existing.type];
+  if (
+    required &&
+    existing.isActive &&
+    existing.semantic &&
+    required.includes(existing.semantic) &&
+    (!effectiveActive || effectiveSemantic !== existing.semantic)
+  ) {
+    const remainingWithSemantic = await prisma.statusDefinition.count({
+      where: {
+        branchId: existing.branchId,
+        type: existing.type,
+        semantic: existing.semantic,
+        isActive: true,
+        NOT: { id: existing.id },
+      },
+    });
+    if (remainingWithSemantic === 0) {
+      return `At least one active "${existing.semantic}" stage is required for ${existing.type} automation and closing flows.`;
+    }
+  }
+
+  return null;
+}
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { session, error: authError } = await requireAdmin(request, "PUT");
@@ -54,6 +109,11 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: "Status not found" }, { status: 404 });
     }
 
+    const guardError = await guardStatusChange(existing, isActive, semantic);
+    if (guardError) {
+      return NextResponse.json({ error: guardError, code: "REQUIRED_STAGE" }, { status: 409 });
+    }
+
     if (name !== undefined && name !== existing.name) {
       const clash = await prisma.statusDefinition.findFirst({
         where: {
@@ -68,9 +128,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       }
       const target = RENAME_TARGETS[existing.type];
       if (target) {
-        const [table, column] = target;
+        const [table, column, hasSoftDelete] = target;
+        const softDeleteSql = hasSoftDelete ? " AND deleted_at IS NULL" : "";
         await prisma.$executeRawUnsafe(
-          `UPDATE ${table} SET ${column} = $1 WHERE ${column} = $2 AND branch_id = $3`,
+          `UPDATE ${table} SET ${column} = $1 WHERE ${column} = $2 AND branch_id = $3${softDeleteSql}`,
           name, existing.name, branchId
         );
       }
@@ -118,6 +179,11 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     const existing = await prisma.statusDefinition.findUnique({ where: { id } });
     if (!existing || existing.branchId !== branchId) {
       return NextResponse.json({ error: "Status not found" }, { status: 404 });
+    }
+
+    const guardError = await guardStatusChange(existing, false, existing.semantic);
+    if (guardError) {
+      return NextResponse.json({ error: guardError, code: "REQUIRED_STAGE" }, { status: 409 });
     }
 
     const updated = await prisma.statusDefinition.update({ where: { id }, data: { isActive: false } });

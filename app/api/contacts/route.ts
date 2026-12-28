@@ -16,6 +16,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search") || "";
     const companyId = searchParams.get("companyId") || "";
+    const status = searchParams.get("status") || "";
     const page = parseInt(searchParams.get("page") || "1");
     const limit = parseInt(searchParams.get("limit") || "50");
     const offset = (page - 1) * limit;
@@ -32,6 +33,7 @@ export async function GET(request: Request) {
     }
 
     if (companyId) where.companyId = companyId;
+    if (status) where.status = status;
 
     const [contacts, total] = await Promise.all([
       prisma.contact.findMany({

@@ -9,6 +9,7 @@ import {
   ACCREDITATION_STATUSES,
   ACCREDITATION_STATUS_LABELS,
 } from "@/lib/enums";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import type { Accreditation } from "@/lib/types";
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
 import { RecordPath } from "@/components/crm/record-path";
@@ -123,6 +124,8 @@ export default function AccreditationDetailPage() {
     load();
   }, [load]);
 
+  useCrmSync(["accreditation", "company", "opportunity", "status", "notification"], load);
+
   const changeStatus = async (status: string) => {
     if (!accreditation) return;
     setSaving(true);
@@ -146,8 +149,11 @@ export default function AccreditationDetailPage() {
         return;
       }
       toast.success(
-        `Status updated to ${ACCREDITATION_STATUS_LABELS[status] || status}`
+        data.companyPromoted
+          ? `Status updated to ${ACCREDITATION_STATUS_LABELS[status] || status} · Company promoted to Active`
+          : `Status updated to ${ACCREDITATION_STATUS_LABELS[status] || status}`
       );
+      notifyCrmMutation(["accreditation", "company", "opportunity", "dashboard", "notification"]);
       await load();
     } catch {
       toast.error("Network error while updating status");
@@ -198,7 +204,12 @@ export default function AccreditationDetailPage() {
         setFormError(String(firstField || data.error || "Failed to save accreditation"));
         return;
       }
-      toast.success("Accreditation updated");
+      toast.success(
+        data.companyPromoted
+          ? "Accreditation updated · Company promoted to Active"
+          : "Accreditation updated"
+      );
+      notifyCrmMutation(["accreditation", "company", "opportunity", "dashboard", "notification"]);
       setEditOpen(false);
       await load();
     } catch {
@@ -220,6 +231,7 @@ export default function AccreditationDetailPage() {
       return;
     }
     toast.success("Accreditation deleted");
+    notifyCrmMutation(["accreditation", "company", "opportunity", "dashboard"]);
     router.push("/accreditations");
   };
 

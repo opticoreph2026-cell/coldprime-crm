@@ -39,6 +39,19 @@ export async function GET(
         parentCompany: { select: { id: true, name: true } },
         childCompanies: { where: { deletedAt: null }, select: { id: true, name: true } },
         accreditations: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
+        quotations: {
+          where: { deletedAt: null },
+          orderBy: { updatedAt: "desc" },
+          select: {
+            id: true,
+            quoteNumber: true,
+            title: true,
+            status: true,
+            validUntil: true,
+            updatedAt: true,
+            currentRevisionNumber: true,
+          },
+        },
         documents: { orderBy: { createdAt: "desc" } },
         _count: {
           select: {
@@ -145,7 +158,21 @@ export async function PUT(
     const company = await prisma.company.findUniqueOrThrow({ where: { id } });
 
     const label = company.name;
-    await logAudit({ userId: session.id, branchId: existing.branchId, action: "UPDATE", entity: "company", entityId: id, details: { companyId: id, companyName: company.name, label, version: company.version } });
+    const statusChanged = status !== undefined && status !== existing.status;
+    await logAudit({
+      userId: session.id,
+      branchId: existing.branchId,
+      action: statusChanged ? "STATUS_CHANGE" : "UPDATE",
+      entity: "company",
+      entityId: id,
+      details: {
+        companyId: id,
+        companyName: company.name,
+        ...(statusChanged ? { from: existing.status, to: company.status } : {}),
+        label,
+        version: company.version,
+      },
+    });
 
     return NextResponse.json(company);
   } catch (error) {
@@ -168,12 +195,35 @@ export async function DELETE(
     const existing = await prisma.company.findFirst({ where: { id, ...branchFilter, deletedAt: null } });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
+    const [acceptedQuotes, activeProjects] = await Promise.all([
+      prisma.quotation.count({
+        where: { companyId: id, deletedAt: null, status: "ACCEPTED" },
+      }),
+      prisma.project.count({
+        where: {
+          companyId: id,
+          deletedAt: null,
+          status: { notIn: ["Completed", "Cancelled"] },
+        },
+      }),
+    ]);
+    if (acceptedQuotes > 0 || activeProjects > 0) {
+      return NextResponse.json(
+        {
+          error: `Cannot delete "${existing.name}" while it has ${acceptedQuotes} accepted quotation(s) or ${activeProjects} active project(s).`,
+          code: "COMPANY_HAS_ACTIVE_RECORDS",
+        },
+        { status: 409 }
+      );
+    }
+
     const now = new Date();
     await prisma.$transaction([
       prisma.company.update({ where: { id }, data: { deletedAt: now, version: { increment: 1 } } }),
       prisma.contact.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
       prisma.opportunity.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
       prisma.lead.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
+      prisma.quotation.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
       prisma.project.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
       prisma.accreditation.updateMany({ where: { companyId: id, deletedAt: null }, data: { deletedAt: now, version: { increment: 1 } } }),
     ]);

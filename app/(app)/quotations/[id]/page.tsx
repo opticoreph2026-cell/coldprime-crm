@@ -24,6 +24,7 @@ import { finalizeMoneyString, fmtMoney } from "@/lib/format-number";
 import { QUOTATION_PRIORITIES } from "@/lib/enums";
 import { bidDeadlineCountdown } from "@/lib/bid-deadline";
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
+import { getAllowedQuotationTransitions } from "@/lib/quotations/transitions";
 import { useCapabilities } from "@/components/shell/capabilities-context";
 import type { LintFinding } from "@/lib/pricing/types";
 import type { RevisionDiffResult } from "@/lib/quotations/diff";
@@ -826,12 +827,11 @@ export default function QuotationBuilderPage() {
               disabled={busy}
               onChange={(e) => handleStatusChange(e.target.value)}
             >
-              <option value="DRAFT">DRAFT</option>
-              <option value="IN_REVIEW">IN_REVIEW</option>
-              <option value="ISSUED">ISSUED</option>
-              <option value="ACCEPTED">ACCEPTED</option>
-              <option value="SUPERSEDED">SUPERSEDED</option>
-              <option value="CANCELLED">CANCELLED</option>
+              {getAllowedQuotationTransitions(quote.status).map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
             </select>
           )}
           {canExport && activeRev && (
