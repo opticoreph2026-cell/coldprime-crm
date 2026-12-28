@@ -47,6 +47,8 @@ interface BranchProfileForm {
   minAutoMarginPct: string;
   poApprovalThreshold: string;
   approverRole: "HEAD_ADMIN" | "BRANCH_ADMIN";
+  eInvoicingEnabled: boolean;
+  withholdingAgentEnabled: boolean;
 }
 
 interface ApprovalRow {
@@ -90,6 +92,8 @@ const emptyForm: BranchProfileForm = {
   minAutoMarginPct: "15.00",
   poApprovalThreshold: "500000.00",
   approverRole: "HEAD_ADMIN",
+  eInvoicingEnabled: false,
+  withholdingAgentEnabled: false,
 };
 
 export default function CompanySetupPage() {
@@ -139,6 +143,8 @@ export default function CompanySetupPage() {
           minAutoMarginPct: ((Number(pData.minAutoMarginBps ?? 1500)) / 100).toFixed(2),
           poApprovalThreshold: Number(pData.poApprovalThreshold ?? 500000).toFixed(2),
           approverRole: pData.approverRole === "BRANCH_ADMIN" ? "BRANCH_ADMIN" : "HEAD_ADMIN",
+          eInvoicingEnabled: Boolean(pData.eInvoicingEnabled),
+          withholdingAgentEnabled: Boolean(pData.withholdingAgentEnabled),
         });
       }
       if (approvalsRes.ok) {
@@ -196,6 +202,8 @@ export default function CompanySetupPage() {
           minAutoMarginBps: minMarginBps,
           poApprovalThreshold: form.poApprovalThreshold || "500000",
           approverRole: form.approverRole,
+          eInvoicingEnabled: form.eInvoicingEnabled,
+          withholdingAgentEnabled: form.withholdingAgentEnabled,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -523,6 +531,28 @@ export default function CompanySetupPage() {
                   <option value="BRANCH_ADMIN">Branch Admin or Head Admin</option>
                 </select>
               </FormField>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-6 border-t border-line/70 pt-3 text-[12.5px]">
+              <label className="flex items-center gap-2 font-medium text-ink">
+                <input
+                  type="checkbox"
+                  checked={form.eInvoicingEnabled}
+                  onChange={(e) =>
+                    setForm({ ...form, eInvoicingEnabled: e.target.checked })
+                  }
+                />
+                Enable BIR e-Invoicing (EIS) transmission tracking
+              </label>
+              <label className="flex items-center gap-2 font-medium text-ink">
+                <input
+                  type="checkbox"
+                  checked={form.withholdingAgentEnabled}
+                  onChange={(e) =>
+                    setForm({ ...form, withholdingAgentEnabled: e.target.checked })
+                  }
+                />
+                Top Withholding Agent / BIR 2307 active
+              </label>
             </div>
           </section>
 

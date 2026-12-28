@@ -32,6 +32,8 @@ export const branchProfileUpdateSchema = z.object({
     "PO approval threshold must be non-negative"
   ),
   approverRole: z.enum(["HEAD_ADMIN", "BRANCH_ADMIN"]).optional(),
+  eInvoicingEnabled: z.boolean().optional(),
+  withholdingAgentEnabled: z.boolean().optional(),
 });
 
 export const approvalCreateSchema = z.object({

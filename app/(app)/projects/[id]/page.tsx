@@ -255,6 +255,12 @@ export default function ProjectDetailPage() {
         subtitle={`${companyName} · ${project.status}`}
         actions={
           <>
+            <Link
+              href={`/projects/billing?projectId=${encodeURIComponent(project.id)}`}
+              className="btn btn-secondary btn-sm"
+            >
+              Billing & Collections
+            </Link>
             <Button variant="secondary" size="sm" onClick={openEdit}>
               <Pencil size={13} /> Edit Project
             </Button>

@@ -77,6 +77,10 @@ model Branch {
   quotations              Quotation[]
   profile                 BranchProfile?
   approvalRequests        ApprovalRequest[]
+  billingMilestones       BillingMilestone[]
+  invoices                Invoice[]
+  collectionReceipts      CollectionReceipt[]
+  withholdingTaxRecords   WithholdingTaxRecord[]
 
   @@map("branches")
 }
@@ -111,6 +115,7 @@ model User {
   createdQuotationRevisions QuotationRevision[] @relation("QuotationRevisionCreatedBy")
   requestedApprovals        ApprovalRequest[]   @relation("ApprovalRequestedBy")
   decidedApprovals          ApprovalRequest[]   @relation("ApprovalApprover")
+  recordedCollections       CollectionReceipt[] @relation("CollectionRecordedBy")
 
   @@index([branchId])
   @@map("users")
@@ -195,6 +200,9 @@ model Company {
   documents                Document[]
   accreditations           Accreditation[]
   quotations               Quotation[]
+  invoices                 Invoice[]
+  collectionReceipts       CollectionReceipt[]
+  withholdingTaxRecords    WithholdingTaxRecord[]
 
   @@index([branchId])
   @@index([branchId, deletedAt])
@@ -473,6 +481,9 @@ model Project {
   updatedAt           DateTime   @updatedAt @map("updated_at")
   activities          Activity[]
   documents           Document[]
+  billingMilestones   BillingMilestone[]
+  invoices            Invoice[]
+  collectionReceipts  CollectionReceipt[]
 
   @@index([branchId])
   @@index([branchId, deletedAt])
@@ -932,6 +943,7 @@ model Quotation {
   revisions             QuotationRevision[]
   projects              Project[]
   approvalRequests      ApprovalRequest[]
+  billingMilestones     BillingMilestone[]
 
   @@index([branchId, deletedAt])
   @@index([opportunityId])
@@ -1057,6 +1069,8 @@ model BranchProfile {
   minAutoMarginBps        Int      @default(1500) @map("min_auto_margin_bps")
   poApprovalThreshold     Decimal  @default(500000) @map("po_approval_threshold") @db.Decimal(14, 2)
   approverRole            String   @default("HEAD_ADMIN") @map("approver_role")
+  eInvoicingEnabled       Boolean  @default(false) @map("e_invoicing_enabled")
+  withholdingAgentEnabled Boolean  @default(false) @map("withholding_agent_enabled")
   updatedAt               DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@map("branch_profiles")
@@ -1087,4 +1101,130 @@ model ApprovalRequest {
   @@index([requestedById])
   @@index([approverId])
   @@map("approval_requests")
+}
+
+/// Phase 6: Project billing schedule milestones (DP, progress, retention).
+model BillingMilestone {
+  id          String     @id @default(cuid())
+  branchId    String     @map("branch_id")
+  branch      Branch     @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  projectId   String     @map("project_id")
+  project     Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  quotationId String?    @map("quotation_id")
+  quotation   Quotation? @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  name        String
+  percentage  Decimal?   @db.Decimal(6, 2)
+  amount      Decimal    @db.Decimal(14, 2)
+  dueDate     DateTime?  @map("due_date")
+  status      String     @default("PLANNED")
+  sortOrder   Int        @default(0) @map("sort_order")
+  notes       String?
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @default(now()) @updatedAt @map("updated_at")
+  invoices    Invoice[]
+
+  @@index([branchId])
+  @@index([projectId])
+  @@index([quotationId])
+  @@index([status])
+  @@map("billing_milestones")
+}
+
+/// Phase 6: Sales Invoices / Billing Statements with B8 e-invoicing readiness fields.
+model Invoice {
+  id                    String               @id @default(cuid())
+  branchId              String               @map("branch_id")
+  branch                Branch               @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  projectId             String               @map("project_id")
+  project               Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  companyId             String               @map("company_id")
+  company               Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  milestoneId           String?              @map("milestone_id")
+  milestone             BillingMilestone?    @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  invoiceNumber         String               @unique @map("invoice_number")
+  invoiceType           String               @default("SALES_INVOICE") @map("invoice_type")
+  status                String               @default("DRAFT")
+  issueDate             DateTime             @map("issue_date")
+  dueDate               DateTime?            @map("due_date")
+  subtotalNet           Decimal              @map("subtotal_net") @db.Decimal(14, 2)
+  vatAmount             Decimal              @map("vat_amount") @db.Decimal(14, 2)
+  grossAmount           Decimal              @map("gross_amount") @db.Decimal(14, 2)
+  cwtExpected           Decimal              @default(0) @map("cwt_expected") @db.Decimal(14, 2)
+  amountCollected       Decimal              @default(0) @map("amount_collected") @db.Decimal(14, 2)
+  cwtCollected          Decimal              @default(0) @map("cwt_collected") @db.Decimal(14, 2)
+  eInvoiceStatus        String               @default("NOT_APPLICABLE") @map("e_invoice_status")
+  eInvoiceRef           String?              @map("e_invoice_ref")
+  eInvoiceTransmittedAt DateTime?            @map("e_invoice_transmitted_at")
+  notes                 String?
+  version               Int                  @default(1)
+  deletedAt             DateTime?            @map("deleted_at")
+  createdAt             DateTime             @default(now()) @map("created_at")
+  updatedAt             DateTime             @default(now()) @updatedAt @map("updated_at")
+  collections           CollectionReceipt[]
+  withholdingRecords    WithholdingTaxRecord[]
+
+  @@index([branchId, deletedAt])
+  @@index([projectId])
+  @@index([companyId])
+  @@index([milestoneId])
+  @@index([status])
+  @@map("invoices")
+}
+
+/// Phase 6: Collections / Official Receipt payments against an Invoice.
+model CollectionReceipt {
+  id            String   @id @default(cuid())
+  branchId      String   @map("branch_id")
+  branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  invoiceId     String   @map("invoice_id")
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  projectId     String   @map("project_id")
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  companyId     String   @map("company_id")
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  receiptNumber String   @map("receipt_number")
+  paymentMethod String   @map("payment_method")
+  referenceNo   String?  @map("reference_no")
+  amountPaid    Decimal  @map("amount_paid") @db.Decimal(14, 2)
+  collectedDate DateTime @map("collected_date")
+  recordedById  String?  @map("recorded_by_id")
+  recordedBy    User?    @relation("CollectionRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  notes         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([branchId])
+  @@index([invoiceId])
+  @@index([projectId])
+  @@index([companyId])
+  @@index([recordedById])
+  @@map("collection_receipts")
+}
+
+/// Phase 6: BIR Form 2307 Creditable Withholding Tax (CWT) certificates.
+model WithholdingTaxRecord {
+  id                String    @id @default(cuid())
+  branchId          String    @map("branch_id")
+  branch            Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  invoiceId         String    @map("invoice_id")
+  invoice           Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  companyId         String    @map("company_id")
+  company           Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  certificateNumber String?   @map("certificate_number")
+  atcCode           String    @default("WC120") @map("atc_code")
+  rateBps           Int       @default(200) @map("rate_bps")
+  taxBase           Decimal   @map("tax_base") @db.Decimal(14, 2)
+  taxWithheld       Decimal   @map("tax_withheld") @db.Decimal(14, 2)
+  periodFrom        DateTime? @map("period_from")
+  periodTo          DateTime? @map("period_to")
+  receivedDate      DateTime? @map("received_date")
+  status            String    @default("PENDING")
+  notes             String?
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([branchId])
+  @@index([invoiceId])
+  @@index([companyId])
+  @@index([status])
+  @@map("withholding_tax_records")
 }

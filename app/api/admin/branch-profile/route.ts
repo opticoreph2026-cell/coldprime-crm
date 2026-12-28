@@ -116,6 +116,10 @@ export async function PUT(request: Request) {
             poApprovalThreshold: Number(body.poApprovalThreshold),
           }),
         ...(body.approverRole !== undefined && { approverRole: body.approverRole }),
+        ...(body.eInvoicingEnabled !== undefined && { eInvoicingEnabled: body.eInvoicingEnabled }),
+        ...(body.withholdingAgentEnabled !== undefined && {
+          withholdingAgentEnabled: body.withholdingAgentEnabled,
+        }),
       },
       include: { branch: { select: { id: true, name: true } } },
     });

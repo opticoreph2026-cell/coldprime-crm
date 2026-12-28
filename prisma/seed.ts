@@ -146,6 +146,19 @@ async function main() {
     },
   });
 
+  await prisma.documentSequence.upsert({
+    where: { key: "inv:SI" },
+    update: {},
+    create: {
+      id: "seq_inv_si",
+      key: "inv:SI",
+      prefix: "SI",
+      lastNumber: 0,
+      padWidth: 5,
+      description: "Shared Coldprime sales invoice number series (SI00001+)",
+    },
+  });
+
   // Seed default branch profile settings leaving PCAB, VAT TIN, SEC Reg, and Terms blank
   for (const branch of [cebuBranch, manilaBranch]) {
     await prisma.branchProfile.upsert({
