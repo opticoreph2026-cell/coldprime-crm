@@ -79,9 +79,43 @@ export async function PUT(
     });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
+    if (existing.convertedAt || existing.convertedOpportunityId) {
+      const convertedOpp = existing.convertedOpportunityId
+        ? await prisma.opportunity.findFirst({
+            where: { id: existing.convertedOpportunityId, deletedAt: null },
+            select: { id: true },
+          })
+        : null;
+      if (convertedOpp) {
+        return NextResponse.json(
+          {
+            error: "Cannot delete a converted lead while its converted Opportunity still exists.",
+            code: "ALREADY_CONVERTED",
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const parsed = parseOr400(leadUpdateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
+
+    if (
+      existing.convertedAt &&
+      (body.status !== undefined ||
+        body.type !== undefined ||
+        body.companyId !== undefined ||
+        body.contactId !== undefined)
+    ) {
+      return NextResponse.json(
+        {
+          error: "Lead is already converted; status, type, and account links cannot be changed.",
+          code: "ALREADY_CONVERTED",
+        },
+        { status: 409 }
+      );
+    }
 
     if (body.type !== undefined && !isLeadType(body.type)) {
       return NextResponse.json({ error: `Invalid lead type: ${body.type}` }, { status: 400 });
@@ -199,6 +233,24 @@ export async function DELETE(
       where: { id, ...branchFilter, deletedAt: null },
     });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+    if (existing.convertedAt || existing.convertedOpportunityId) {
+      const convertedOpp = existing.convertedOpportunityId
+        ? await prisma.opportunity.findFirst({
+            where: { id: existing.convertedOpportunityId, deletedAt: null },
+            select: { id: true },
+          })
+        : null;
+      if (convertedOpp) {
+        return NextResponse.json(
+          {
+            error: "Cannot delete a converted lead while its converted Opportunity still exists.",
+            code: "ALREADY_CONVERTED",
+          },
+          { status: 409 }
+        );
+      }
+    }
 
     await prisma.lead.update({
       where: { id },

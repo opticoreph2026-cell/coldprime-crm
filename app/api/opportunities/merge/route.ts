@@ -38,12 +38,20 @@ export async function POST(request: Request) {
 
     const now = new Date();
     await prisma.$transaction(async (tx) => {
-      // Move documents and activities to the surviving record.
+      // Move documents, activities, quotations, and projects to the surviving record.
       await tx.document.updateMany({
         where: { opportunityId: duplicateId },
         data: { opportunityId: primaryId },
       });
       await tx.activity.updateMany({
+        where: { opportunityId: duplicateId },
+        data: { opportunityId: primaryId },
+      });
+      await tx.quotation.updateMany({
+        where: { opportunityId: duplicateId },
+        data: { opportunityId: primaryId },
+      });
+      await tx.project.updateMany({
         where: { opportunityId: duplicateId },
         data: { opportunityId: primaryId },
       });
@@ -78,6 +86,7 @@ export async function POST(request: Request) {
         ...(primary.companyId ? {} : { companyId: duplicate.companyId }),
         ...(primary.contactId ? {} : { contactId: duplicate.contactId }),
         ...(primary.ownerId ? {} : { ownerId: duplicate.ownerId }),
+        ...(primary.assignedTo ? {} : { assignedTo: duplicate.assignedTo }),
         ...(primary.competitorId ? {} : { competitorId: duplicate.competitorId }),
         ...(primary.estimatedValue !== null ? {} : { estimatedValue: duplicate.estimatedValue }),
         ...(primary.legacyAmount !== null ? {} : { legacyAmount: duplicate.legacyAmount }),

@@ -6,7 +6,8 @@ import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { getStatusDefinitionsForScope, resolveStatusSemantic, statusProbability } from "@/lib/status";
 import type { StatusLike } from "@/lib/status";
-import { TERMINAL_SEMANTICS } from "@/lib/enums";
+import { getQuoteSourcesByOpportunityIds } from "@/lib/opportunities/quote-link";
+import { ACTIVITY_CLOSED_STATUSES, TERMINAL_SEMANTICS } from "@/lib/enums";
 
 const TERMINAL_SET = new Set<string>(TERMINAL_SEMANTICS);
 
@@ -58,7 +59,7 @@ export async function GET(request: Request) {
       prisma.project.count({ where: { ...branchFilter, deletedAt: null } }),
       prisma.opportunity.findMany({
         where: { ...branchFilter, deletedAt: null },
-        select: { branchId: true, status: true, estimatedValue: true, legacyAmount: true, dateAdded: true, createdAt: true },
+        select: { id: true, branchId: true, status: true, estimatedValue: true, legacyAmount: true, dateAdded: true, createdAt: true },
       }),
       prisma.lead.findMany({
         where: { ...branchFilter, deletedAt: null },
@@ -68,14 +69,23 @@ export async function GET(request: Request) {
       prisma.activity.count({
         where: {
           ...branchFilter,
+          status: { notIn: [...ACTIVITY_CLOSED_STATUSES] },
           nextFollowUp: { gte: new Date(), lte: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) },
         },
       }),
       prisma.activity.count({
-        where: { ...branchFilter, nextFollowUp: { lt: new Date() } },
+        where: {
+          ...branchFilter,
+          status: { notIn: [...ACTIVITY_CLOSED_STATUSES] },
+          nextFollowUp: { lt: new Date() },
+        },
       }),
       prisma.activity.count({
-        where: { ...branchFilter, nextFollowUp: { gte: startOfToday, lt: startOfTomorrow } },
+        where: {
+          ...branchFilter,
+          status: { notIn: [...ACTIVITY_CLOSED_STATUSES] },
+          nextFollowUp: { gte: startOfToday, lt: startOfTomorrow },
+        },
       }),
       prisma.activity.count({ where: { ...branchFilter, date: { gte: startOfMonth } } }),
       prisma.activity.count({ where: { ...branchFilter, date: { gte: weekStart, lt: nextWeekStart } } }),
@@ -122,6 +132,8 @@ export async function GET(request: Request) {
       }))
     );
 
+    const quoteSources = await getQuoteSourcesByOpportunityIds(allOpportunities.map((o) => o.id));
+
     const pipelineMap = new Map<string, { status: string; count: number; value: number; weightedValue: number; probability: number }>();
     let pipelineTotal = 0;
     let weightedPipeline = 0;
@@ -137,7 +149,10 @@ export async function GET(request: Request) {
       if (added >= startOfMonth) newOpportunitiesThisMonth++;
       if (added >= weekStart && added < nextWeekStart) newOpportunitiesThisWeek++;
 
-      const value = Number(opportunity.estimatedValue ?? opportunity.legacyAmount ?? 0);
+      const linkedQuote = quoteSources.get(opportunity.id);
+      const value = linkedQuote
+        ? Number(linkedQuote.grossInclusive)
+        : Number(opportunity.estimatedValue ?? opportunity.legacyAmount ?? 0);
       if (TERMINAL_SET.has(semantic)) continue;
       activeOpportunities++;
       pipelineTotal += value;

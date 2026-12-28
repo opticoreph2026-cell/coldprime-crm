@@ -12,6 +12,7 @@ import {
   recomputeAndPersistRevision,
   type RawQuotationRevision,
 } from "@/lib/quotations/project";
+import { syncOpportunityEstimatedValueFromQuotes } from "@/lib/sales-automation";
 
 export async function POST(
   request: Request,
@@ -154,7 +155,11 @@ export async function POST(
         })),
       });
 
-      return recomputeAndPersistRevision(tx, revision.id, existing.branchId, profile);
+      const res = await recomputeAndPersistRevision(tx, revision.id, existing.branchId, profile);
+      if (existing.opportunityId) {
+        await syncOpportunityEstimatedValueFromQuotes(tx, existing.opportunityId);
+      }
+      return res;
     });
 
     await logAudit({

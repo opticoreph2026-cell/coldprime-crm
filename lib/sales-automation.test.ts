@@ -44,16 +44,43 @@ describe("Sales stage selection & closing guardrails", () => {
 function createMockTx(seed?: {
   oppStatus?: string;
   companyStatus?: string;
+  quoteStatus?: string;
+  quoteFrozen?: boolean;
 }) {
   const state = {
     oppStatus: seed?.oppStatus ?? "New",
+    oppEstimatedValue: null as string | null,
     oppLastContactDate: null as Date | null,
     companyStatus: seed?.companyStatus ?? "Prospect",
+    quoteStatus: seed?.quoteStatus ?? "ACCEPTED",
+    quoteFrozen: seed?.quoteFrozen ?? false,
     supersededCount: 0,
     cancelledCount: 0,
     createdProject: null as Record<string, unknown> | null,
     audits: [] as Array<Record<string, unknown>>,
   };
+
+  const sampleQuotes = () => [
+    {
+      id: "quote-1",
+      opportunityId: "opp-1",
+      quoteNumber: "CEC0758",
+      status: state.quoteStatus,
+      currentRevisionNumber: 1,
+      updatedAt: new Date("2026-12-27T10:00:00Z"),
+      revisions: [
+        {
+          id: "rev-1",
+          revisionNumber: 1,
+          isFrozen: state.quoteFrozen,
+          grossInclusive: "250000.00",
+          discountAmount: "0.00",
+          vatAmount: "26785.71",
+          internalCost: "150000.00",
+        },
+      ],
+    },
+  ];
 
   const tx = {
     opportunity: {
@@ -62,6 +89,7 @@ function createMockTx(seed?: {
         branchId: "branch_cebu",
         status: state.oppStatus,
         ownerId: "user-2",
+        estimatedValue: state.oppEstimatedValue,
         lastContactDate: state.oppLastContactDate,
         nextFollowUp: null,
         outcomeReason: null,
@@ -73,6 +101,7 @@ function createMockTx(seed?: {
       findMany: vi.fn(async () => [{ ownerId: "user-2", status: state.oppStatus }]),
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         if (typeof data.status === "string") state.oppStatus = data.status;
+        if (data.estimatedValue !== undefined) state.oppEstimatedValue = String(data.estimatedValue);
         if (data.lastContactDate instanceof Date) state.oppLastContactDate = data.lastContactDate;
         return { id: "opp-1", ...data };
       }),
@@ -98,7 +127,12 @@ function createMockTx(seed?: {
       }),
     },
     quotation: {
-      findFirst: vi.fn(async () => ({ id: "quote-1", status: "ACCEPTED" })),
+      findFirst: vi.fn(async () => ({ id: "quote-1", status: state.quoteStatus })),
+      findMany: vi.fn(async () => sampleQuotes()),
+      update: vi.fn(async ({ data }: { data: { status?: string } }) => {
+        if (data.status) state.quoteStatus = data.status;
+        return { id: "quote-1", status: state.quoteStatus };
+      }),
       updateMany: vi.fn(async ({ data }: { data: { status: string } }) => {
         if (data.status === "SUPERSEDED") state.supersededCount += 1;
         if (data.status === "CANCELLED") state.cancelledCount += 1;
@@ -107,6 +141,10 @@ function createMockTx(seed?: {
     },
     quotationRevision: {
       findFirst: vi.fn(async () => ({ grossInclusive: "250000.00" })),
+      update: vi.fn(async ({ data }: { data: { isFrozen?: boolean } }) => {
+        if (typeof data.isFrozen === "boolean") state.quoteFrozen = data.isFrozen;
+        return { id: "rev-1", isFrozen: state.quoteFrozen };
+      }),
     },
     project: {
       findFirst: vi.fn(async () => null),
@@ -237,8 +275,13 @@ describe("Sales lifecycle automations", () => {
     expect(inactive.state.companyStatus).toBe("Inactive");
   });
 
-  it("creates linked delivery Project on Won when requested and cancels drafts on Lost", async () => {
-    const wonMock = createMockTx({ oppStatus: "Won", companyStatus: "Prospect" });
+  it("promotes ISSUED quote to ACCEPTED + freezes revision on Won Outcome, creates Project, and cancels on Lost", async () => {
+    const wonMock = createMockTx({
+      oppStatus: "Won",
+      companyStatus: "Prospect",
+      quoteStatus: "ISSUED",
+      quoteFrozen: false,
+    });
     const wonRes = await onOpportunityOutcome({
       tx: wonMock.tx,
       branchId: "branch_cebu",
@@ -257,6 +300,10 @@ describe("Sales lifecycle automations", () => {
       projectName: "Acme Tower HVAC",
     });
     expect(wonRes.companyPromoted).toBe(true);
+    expect(wonMock.state.quoteStatus).toBe("ACCEPTED");
+    expect(wonMock.state.quoteFrozen).toBe(true);
+    expect(wonMock.state.supersededCount).toBe(1);
+    expect(wonMock.state.oppEstimatedValue).toBe("250000.00");
     expect(wonRes.createdProject?.projectName).toBe("Acme Tower HVAC");
 
     const lostMock = createMockTx({ oppStatus: "Lost" });

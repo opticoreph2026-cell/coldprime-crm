@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Project } from "@/lib/types";
+import { LEAD_TYPE_LABELS } from "@/lib/enums";
+import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
 import { ActivityFeed } from "@/components/crm/activity-feed";
 import { DocumentsPanel } from "@/components/crm/documents-panel";
@@ -23,9 +25,23 @@ import {
   Button,
   ConfirmDialog,
   ErrorBanner,
+  FormField,
   LoadingState,
+  Modal,
   PageHeader,
 } from "@/components/ui";
+
+const DEFAULT_PROJECT_STATUSES = [
+  "Quotation",
+  "Approved",
+  "Installation",
+  "Testing",
+  "Commissioning",
+  "Completed",
+  "On Hold",
+  "Cancelled",
+];
+const SUB_STATUSES = ["Not Started", "In Progress", "Completed", "Passed", "Failed", "Deficiencies"];
 
 const fmtDate = (value?: string | null) =>
   value
@@ -51,6 +67,24 @@ export default function ProjectDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [statuses, setStatuses] = useState<string[]>(DEFAULT_PROJECT_STATUSES);
+  const [form, setForm] = useState({
+    projectName: "",
+    projectLocation: "",
+    projectType: "",
+    status: "Approved",
+    assignedTo: "",
+    startDate: "",
+    targetCompletion: "",
+    actualCompletion: "",
+    installationStatus: "",
+    testingStatus: "",
+    commissioningStatus: "",
+    remarks: "",
+  });
 
   const load = useCallback(async () => {
     try {
@@ -71,6 +105,74 @@ export default function ProjectDetailPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useCrmSync(["project", "opportunity", "quotation", "activity", "company"], load);
+
+  useEffect(() => {
+    fetch("/api/status-definitions?type=project")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => {
+        if (Array.isArray(d) && d.length > 0) {
+          setStatuses(d.map((s: { name: string }) => s.name));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const openEdit = () => {
+    if (!project) return;
+    setFormError("");
+    setForm({
+      projectName: project.projectName,
+      projectLocation: project.projectLocation || "",
+      projectType: project.projectType || "",
+      status: project.status,
+      assignedTo: project.assignedTo || "",
+      startDate: project.startDate ? String(project.startDate).slice(0, 10) : "",
+      targetCompletion: project.targetCompletion ? String(project.targetCompletion).slice(0, 10) : "",
+      actualCompletion: project.actualCompletion ? String(project.actualCompletion).slice(0, 10) : "",
+      installationStatus: project.installationStatus || "",
+      testingStatus: project.testingStatus || "",
+      commissioningStatus: project.commissioningStatus || "",
+      remarks: project.remarks || "",
+    });
+    setEditOpen(true);
+  };
+
+  const saveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!project) return;
+    setSaving(true);
+    setFormError("");
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          startDate: form.startDate || null,
+          targetCompletion: form.targetCompletion || null,
+          actualCompletion: form.actualCompletion || null,
+          installationStatus: form.installationStatus || null,
+          testingStatus: form.testingStatus || null,
+          commissioningStatus: form.commissioningStatus || null,
+          ...(project.version !== undefined ? { version: project.version } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFormError(data.error || "Failed to update project");
+        if (res.status === 409) await load();
+        return;
+      }
+      toast.success("Project updated");
+      notifyCrmMutation(["project", "opportunity", "company", "dashboard"]);
+      setEditOpen(false);
+      await load();
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const deleteProject = async () => {
     if (!project) return;
@@ -126,6 +228,9 @@ export default function ProjectDetailPage() {
         subtitle={`${companyName} · ${project.status}`}
         actions={
           <>
+            <Button variant="secondary" size="sm" onClick={openEdit}>
+              <Pencil size={13} /> Edit Project
+            </Button>
             <Link
               href={`/companies/${project.company.id}`}
               className="btn btn-secondary btn-sm"
@@ -218,6 +323,30 @@ export default function ProjectDetailPage() {
                 </dt>
                 <dd className="mt-0.5 font-medium text-ink">{project.assignedTo || "—"}</dd>
               </div>
+              {project.opportunity && (
+                <div>
+                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                    Source Opportunity
+                  </dt>
+                  <dd className="mt-0.5 font-medium">
+                    <Link href={`/opportunities/${project.opportunity.id}`} className="text-brand hover:underline">
+                      {LEAD_TYPE_LABELS[project.opportunity.type] || project.opportunity.type} ({project.opportunity.status})
+                    </Link>
+                  </dd>
+                </div>
+              )}
+              {project.quotation && (
+                <div>
+                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                    Accepted Quotation
+                  </dt>
+                  <dd className="mt-0.5 font-medium">
+                    <Link href={`/quotations/${project.quotation.id}`} className="font-mono text-navy hover:underline">
+                      {project.quotation.quoteNumber} — {project.quotation.title}
+                    </Link>
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
                   Source
@@ -313,12 +442,9 @@ export default function ProjectDetailPage() {
               </div>
             </dl>
             <div className="mt-4 border-t border-line pt-3">
-              <Link
-                href="/projects"
-                className="inline-flex items-center gap-1 text-[12px] text-brand hover:underline"
-              >
-                <Pencil size={12} /> Edit from Projects list
-              </Link>
+              <Button variant="secondary" size="sm" onClick={openEdit}>
+                <Pencil size={12} /> Update delivery status
+              </Button>
             </div>
           </section>
         </div>
@@ -342,6 +468,138 @@ export default function ProjectDetailPage() {
           emptyMessage="No documents attached to this project yet."
         />
       </div>
+
+      <Modal open={editOpen} title="Edit Project" onClose={() => setEditOpen(false)} width={640}>
+        <form onSubmit={saveEdit} className="space-y-3">
+          <ErrorBanner message={formError} />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="Project Name" required span={2}>
+              <input
+                required
+                className="w-full"
+                value={form.projectName}
+                onChange={(e) => setForm({ ...form, projectName: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Status">
+              <select
+                className="w-full"
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value })}
+              >
+                {statuses.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Project Type">
+              <input
+                className="w-full"
+                value={form.projectType}
+                onChange={(e) => setForm({ ...form, projectType: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Location">
+              <input
+                className="w-full"
+                value={form.projectLocation}
+                onChange={(e) => setForm({ ...form, projectLocation: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Assigned To">
+              <input
+                className="w-full"
+                value={form.assignedTo}
+                onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Start Date">
+              <input
+                type="date"
+                className="w-full"
+                value={form.startDate}
+                onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Target Completion">
+              <input
+                type="date"
+                className="w-full"
+                value={form.targetCompletion}
+                onChange={(e) => setForm({ ...form, targetCompletion: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Actual Completion">
+              <input
+                type="date"
+                className="w-full"
+                value={form.actualCompletion}
+                onChange={(e) => setForm({ ...form, actualCompletion: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Installation Status">
+              <select
+                className="w-full"
+                value={form.installationStatus}
+                onChange={(e) => setForm({ ...form, installationStatus: e.target.value })}
+              >
+                <option value="">Not set</option>
+                {SUB_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Testing Status">
+              <select
+                className="w-full"
+                value={form.testingStatus}
+                onChange={(e) => setForm({ ...form, testingStatus: e.target.value })}
+              >
+                <option value="">Not set</option>
+                {SUB_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Commissioning Status">
+              <select
+                className="w-full"
+                value={form.commissioningStatus}
+                onChange={(e) => setForm({ ...form, commissioningStatus: e.target.value })}
+              >
+                <option value="">Not set</option>
+                {SUB_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Remarks" span={2}>
+              <textarea
+                rows={3}
+                className="w-full"
+                value={form.remarks}
+                onChange={(e) => setForm({ ...form, remarks: e.target.value })}
+              />
+            </FormField>
+          </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" busy={saving}>
+              Save Project
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       <ConfirmDialog
         open={deleteOpen}

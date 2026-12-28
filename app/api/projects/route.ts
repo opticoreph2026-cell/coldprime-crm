@@ -7,6 +7,7 @@ import { projectCreateSchema } from "@/lib/validations/project";
 import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
+import { defaultStatusName, isValidStatus } from "@/lib/status";
 
 export async function GET(request: Request) {
   try {
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
     const body = parsed.data;
     const {
       companyId, projectName, projectLocation, projectType, status,
-      contactId, assignedTo, source, quotationDate, startDate, targetCompletion,
+      contactId, opportunityId, quotationId, assignedTo, source, quotationDate, startDate, targetCompletion,
       installationStatus, testingStatus, commissioningStatus, remarks,
     } = body;
 
@@ -95,6 +96,33 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Contact not found in your branch" }, { status: 400 });
       }
     }
+    if (opportunityId) {
+      const opp = await prisma.opportunity.findFirst({
+        where: { id: opportunityId, branchId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!opp) {
+        return NextResponse.json({ error: "Opportunity not found in your branch" }, { status: 400 });
+      }
+    }
+    if (quotationId) {
+      const quote = await prisma.quotation.findFirst({
+        where: { id: quotationId, branchId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!quote) {
+        return NextResponse.json({ error: "Quotation not found in your branch" }, { status: 400 });
+      }
+    }
+
+    let resolvedStatus = status?.trim() || "";
+    if (resolvedStatus) {
+      if (!(await isValidStatus(branchId, "project", resolvedStatus))) {
+        return NextResponse.json({ error: `Invalid project status: ${resolvedStatus}` }, { status: 400 });
+      }
+    } else {
+      resolvedStatus = (await defaultStatusName(branchId, "project")) || "Approved";
+    }
 
     const project = await prisma.project.create({
       data: {
@@ -103,8 +131,10 @@ export async function POST(request: Request) {
         projectName: projectName.trim(),
         projectLocation: projectLocation?.trim() || null,
         projectType: projectType?.trim() || null,
-        status: status || "Quotation",
+        status: resolvedStatus,
         contactId: contactId || null,
+        opportunityId: opportunityId || null,
+        quotationId: quotationId || null,
         assignedTo: assignedTo?.trim() || null,
         source: source?.trim() || null,
         quotationDate: quotationDate ? new Date(quotationDate) : null,

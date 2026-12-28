@@ -134,7 +134,6 @@ export const APPS: AppDefinition[] = [
     tabs: [
       { id: "vendors", label: "Vendors", href: "/vendors", capability: "crm.read" },
       { id: "item-master", label: "Item Master", href: "/item-master", capability: "crm.read" },
-      { id: "products", label: "Products", href: "/products", capability: "crm.read" },
       { id: "price-book", label: "Price Book", href: "/price-book", capability: "cost.view" },
       { id: "purchase-orders", label: "Purchase Orders", href: plannedHref("purchasing", "purchase-orders"), planned: true },
     ],

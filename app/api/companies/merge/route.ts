@@ -43,12 +43,28 @@ export async function POST(request: Request) {
       await tx.project.updateMany({ where: { companyId: duplicateId }, data: { companyId: primaryId } });
       await tx.opportunity.updateMany({ where: { companyId: duplicateId }, data: { companyId: primaryId } });
       await tx.lead.updateMany({ where: { companyId: duplicateId }, data: { companyId: primaryId } });
+      await tx.quotation.updateMany({ where: { companyId: duplicateId }, data: { companyId: primaryId } });
       await tx.activity.updateMany({ where: { companyId: duplicateId }, data: { companyId: primaryId } });
       await tx.document.updateMany({ where: { companyId: duplicateId }, data: { companyId: primaryId } });
       await tx.company.updateMany({
         where: { parentCompanyId: duplicateId },
         data: { parentCompanyId: primaryId },
       });
+
+      // Accreditations: keep one active accreditation on primary, migrating documents/activities if both exist.
+      const [primaryAccreditation, dupAccreditations] = await Promise.all([
+        tx.accreditation.findFirst({ where: { companyId: primaryId, deletedAt: null }, orderBy: { createdAt: "asc" } }),
+        tx.accreditation.findMany({ where: { companyId: duplicateId, deletedAt: null }, orderBy: { createdAt: "asc" } }),
+      ]);
+      for (const acc of dupAccreditations) {
+        if (!primaryAccreditation) {
+          await tx.accreditation.update({ where: { id: acc.id }, data: { companyId: primaryId } });
+        } else {
+          await tx.activity.updateMany({ where: { accreditationId: acc.id }, data: { accreditationId: primaryAccreditation.id } });
+          await tx.document.updateMany({ where: { accreditationId: acc.id }, data: { accreditationId: primaryAccreditation.id } });
+          await tx.accreditation.update({ where: { id: acc.id }, data: { deletedAt: now, version: { increment: 1 } } });
+        }
+      }
 
       // Relationships: move unique rows, drop duplicates that already exist.
       const outbound = await tx.accountRelationship.findMany({ where: { fromCompanyId: duplicateId } });
@@ -111,6 +127,9 @@ export async function POST(request: Request) {
           landline3: pick(primary.landline3, duplicate.landline3),
           notes: pick(primary.notes, duplicate.notes),
           source: pick(primary.source, duplicate.source),
+          ...(duplicate.status === "Active" && (primary.status === "Prospect" || primary.status === "Pending")
+            ? { status: "Active" }
+            : {}),
           version: { increment: 1 },
         },
       });

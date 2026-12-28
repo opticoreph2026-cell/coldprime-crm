@@ -1,5 +1,6 @@
 import type { Prisma } from "@/lib/prisma/client/client";
 import { resolveStageByIntent, resolveStatusSemantic } from "@/lib/status";
+import { selectPrimaryQuoteCandidate } from "@/lib/opportunities/quote-link";
 import { isClosingSemantic } from "@/lib/enums";
 import { notifyRecordUpdate } from "@/lib/notifications";
 
@@ -358,7 +359,7 @@ export async function onQuotationStatusChanged(params: {
   }
 
   if (quotation.status === "ACCEPTED") {
-    // Supersede competing DRAFT / IN_REVIEW quotations on the same Opportunity
+    // Supersede competing DRAFT / IN_REVIEW / ISSUED quotations on the same Opportunity
     if (quotation.opportunityId) {
       await tx.quotation.updateMany({
         where: {
@@ -366,7 +367,7 @@ export async function onQuotationStatusChanged(params: {
           opportunityId: quotation.opportunityId,
           id: { not: quotation.id },
           deletedAt: null,
-          status: { in: ["DRAFT", "IN_REVIEW"] },
+          status: { in: ["DRAFT", "IN_REVIEW", "ISSUED"] },
         },
         data: { status: "SUPERSEDED", version: { increment: 1 } },
       });
@@ -436,6 +437,11 @@ export async function onQuotationStatusChanged(params: {
               recordUrl: `/opportunities/${opp.id}`,
             });
           }
+        } else if (currentRev?.grossInclusive !== undefined) {
+          await tx.opportunity.update({
+            where: { id: opp.id },
+            data: { estimatedValue: currentRev.grossInclusive, version: { increment: 1 } },
+          });
         }
       }
     }
@@ -450,16 +456,79 @@ export async function onQuotationStatusChanged(params: {
         reason: `Quotation ${quotation.quoteNumber} accepted`,
       });
     }
+  } else if (quotation.opportunityId) {
+    await syncOpportunityEstimatedValueFromQuotes(tx, quotation.opportunityId);
   }
 
   return { opportunityUpdated, companyPromoted, notifyQueue };
 }
 
 /**
+ * Keep `Opportunity.estimatedValue` synchronized with the primary non-cancelled,
+ * non-superseded Quotation linked to that Opportunity (`ACCEPTED > ISSUED > IN_REVIEW > DRAFT`).
+ */
+export async function syncOpportunityEstimatedValueFromQuotes(
+  tx: Prisma.TransactionClient,
+  opportunityId?: string | null
+): Promise<boolean> {
+  if (!opportunityId) return false;
+  const opp = await tx.opportunity.findFirst({
+    where: { id: opportunityId, deletedAt: null },
+    select: { id: true, estimatedValue: true },
+  });
+  if (!opp) return false;
+
+  const quotes = await tx.quotation.findMany({
+    where: {
+      opportunityId,
+      deletedAt: null,
+      status: { notIn: ["CANCELLED", "SUPERSEDED"] },
+    },
+    select: {
+      id: true,
+      opportunityId: true,
+      quoteNumber: true,
+      status: true,
+      currentRevisionNumber: true,
+      updatedAt: true,
+      revisions: {
+        select: {
+          id: true,
+          revisionNumber: true,
+          grossInclusive: true,
+          discountAmount: true,
+          vatAmount: true,
+          internalCost: true,
+        },
+      },
+    },
+  });
+
+  const primary = selectPrimaryQuoteCandidate(quotes);
+  if (!primary) return false;
+
+  const rev =
+    primary.revisions.find((r) => r.revisionNumber === primary.currentRevisionNumber) ??
+    primary.revisions[0];
+  if (!rev || rev.grossInclusive === undefined || rev.grossInclusive === null) return false;
+
+  if (Number(opp.estimatedValue ?? -1) === Number(rev.grossInclusive)) {
+    return false;
+  }
+
+  await tx.opportunity.update({
+    where: { id: opp.id },
+    data: { estimatedValue: String(rev.grossInclusive), version: { increment: 1 } },
+  });
+  return true;
+}
+
+/**
  * Automated Sales hook when an Opportunity closes (`won` / `lost` / `disqualified`).
- * - When `won`: promotes `Prospect`/`Pending` Company -> `Active`, aligns open Quotes, and
+ * - When `won`: promotes `Prospect`/`Pending` Company -> `Active`, promotes latest
+ *   ISSUED quote -> ACCEPTED (or keeps existing ACCEPTED), supersedes peers, and
  *   optionally creates a linked delivery `Project`.
- * - When `lost`/`disqualified`: cancels open `DRAFT` / `IN_REVIEW` Quotations.
+ * - When `lost`/`disqualified`: cancels open `DRAFT` / `IN_REVIEW` / `ISSUED` Quotations.
  */
 export async function onOpportunityOutcome(params: {
   tx: Prisma.TransactionClient;
@@ -494,8 +563,7 @@ export async function onOpportunityOutcome(params: {
       reason: "Opportunity won",
     });
 
-    // Find current accepted or most recent issued quote on this Opportunity
-    const acceptedOrIssued = await tx.quotation.findFirst({
+    const quotes = await tx.quotation.findMany({
       where: {
         branchId,
         opportunityId: opportunity.id,
@@ -503,20 +571,79 @@ export async function onOpportunityOutcome(params: {
         status: { in: ["ACCEPTED", "ISSUED"] },
       },
       orderBy: [{ updatedAt: "desc" }],
-      select: { id: true, status: true },
+      select: {
+        id: true,
+        opportunityId: true,
+        quoteNumber: true,
+        status: true,
+        currentRevisionNumber: true,
+        updatedAt: true,
+        revisions: {
+          select: {
+            id: true,
+            revisionNumber: true,
+            isFrozen: true,
+            grossInclusive: true,
+            discountAmount: true,
+            vatAmount: true,
+            internalCost: true,
+          },
+        },
+      },
     });
 
-    if (acceptedOrIssued?.status === "ACCEPTED") {
+    let winningQuote = quotes.find((q) => q.status === "ACCEPTED") ?? quotes[0] ?? null;
+
+    if (winningQuote && winningQuote.status === "ISSUED") {
+      const now = new Date();
+      const activeRev =
+        winningQuote.revisions.find(
+          (r) => r.revisionNumber === winningQuote!.currentRevisionNumber
+        ) ?? winningQuote.revisions[0];
+      if (activeRev && !activeRev.isFrozen) {
+        await tx.quotationRevision.update({
+          where: { id: activeRev.id },
+          data: { isFrozen: true },
+        });
+      }
+      await tx.quotation.update({
+        where: { id: winningQuote.id },
+        data: {
+          status: "ACCEPTED",
+          acceptedAt: now,
+          version: { increment: 1 },
+        },
+      });
+      await logAuditTx(tx, {
+        userId: actorId,
+        branchId,
+        action: "STATUS_CHANGE",
+        entity: "quotation",
+        entityId: winningQuote.id,
+        details: {
+          quoteNumber: winningQuote.quoteNumber,
+          from: "ISSUED",
+          to: "ACCEPTED",
+          opportunityId: opportunity.id,
+          label: `${winningQuote.quoteNumber} (auto-accepted on Opportunity Win)`,
+          automated: true,
+        },
+      });
+      winningQuote = { ...winningQuote, status: "ACCEPTED" };
+    }
+
+    if (winningQuote?.status === "ACCEPTED") {
       await tx.quotation.updateMany({
         where: {
           branchId,
           opportunityId: opportunity.id,
-          id: { not: acceptedOrIssued.id },
+          id: { not: winningQuote.id },
           deletedAt: null,
-          status: { in: ["DRAFT", "IN_REVIEW"] },
+          status: { in: ["DRAFT", "IN_REVIEW", "ISSUED"] },
         },
         data: { status: "SUPERSEDED", version: { increment: 1 } },
       });
+      await syncOpportunityEstimatedValueFromQuotes(tx, opportunity.id);
     }
 
     if (createProject && opportunity.companyId) {
@@ -541,7 +668,7 @@ export async function onOpportunityOutcome(params: {
             companyId: opportunity.companyId,
             contactId: opportunity.contactId,
             opportunityId: opportunity.id,
-            quotationId: acceptedOrIssued?.id ?? null,
+            quotationId: winningQuote?.id ?? null,
             projectName:
               projectName?.trim() ||
               `${opportunity.company?.name || "Client"} — Delivery Project`,
@@ -562,7 +689,7 @@ export async function onOpportunityOutcome(params: {
           details: {
             companyId: opportunity.companyId,
             opportunityId: opportunity.id,
-            quotationId: acceptedOrIssued?.id ?? null,
+            quotationId: winningQuote?.id ?? null,
             label: created.projectName,
             automated: true,
           },
@@ -576,7 +703,7 @@ export async function onOpportunityOutcome(params: {
         branchId,
         opportunityId: opportunity.id,
         deletedAt: null,
-        status: { in: ["DRAFT", "IN_REVIEW"] },
+        status: { in: ["DRAFT", "IN_REVIEW", "ISSUED"] },
       },
       data: { status: "CANCELLED", version: { increment: 1 } },
     });

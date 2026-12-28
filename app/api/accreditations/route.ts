@@ -8,6 +8,7 @@ import { parseOr400, readJson } from "@/lib/validations";
 import { accreditationCreateSchema } from "@/lib/validations/accreditation";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
+import { onAccreditationUpdated } from "@/lib/sales-automation";
 
 export async function GET(request: Request) {
   try {
@@ -89,6 +90,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Company not found in your branch" }, { status: 400 });
     }
 
+    const existingAccreditation = await prisma.accreditation.findFirst({
+      where: { branchId, companyId: company.id, deletedAt: null },
+      select: { id: true, status: true },
+    });
+    if (existingAccreditation) {
+      return NextResponse.json(
+        {
+          error: `An accreditation record already exists for ${company.name} (${existingAccreditation.status}).`,
+          code: "DUPLICATE_ACCREDITATION",
+          existingId: existingAccreditation.id,
+        },
+        { status: 409 }
+      );
+    }
+
     const status = body.status || "NOT_STARTED";
     if (!isAccreditationStatus(status)) {
       return NextResponse.json({ error: `Invalid accreditation status: ${status}` }, { status: 400 });
@@ -105,18 +121,35 @@ export async function POST(request: Request) {
         ? now
         : null;
 
-    const accreditation = await prisma.accreditation.create({
-      data: {
-        branchId,
-        companyId: company.id,
-        status,
-        submittedAt,
-        decisionAt,
-        notes: body.notes?.trim() || null,
-      },
-      include: {
-        company: { select: { id: true, name: true, type: true, industry: true, status: true } },
-      },
+    const accreditation = await prisma.$transaction(async (tx) => {
+      const created = await tx.accreditation.create({
+        data: {
+          branchId,
+          companyId: company.id,
+          status,
+          submittedAt,
+          decisionAt,
+          notes: body.notes?.trim() || null,
+        },
+        include: {
+          company: { select: { id: true, name: true, type: true, industry: true, status: true } },
+        },
+      });
+
+      if (status === "ACCREDITED") {
+        await onAccreditationUpdated({
+          tx,
+          branchId,
+          actorId: session.id,
+          actorName: session.name,
+          companyId: company.id,
+          companyName: company.name,
+          newStatus: status,
+          previousStatus: "NOT_STARTED",
+        });
+      }
+
+      return created;
     });
 
     await logAudit({

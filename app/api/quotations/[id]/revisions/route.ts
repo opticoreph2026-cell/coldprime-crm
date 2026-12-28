@@ -14,6 +14,7 @@ import {
   recomputeAndPersistRevision,
   type RawQuotationRevision,
 } from "@/lib/quotations/project";
+import { syncOpportunityEstimatedValueFromQuotes } from "@/lib/sales-automation";
 
 export async function POST(
   request: Request,
@@ -334,6 +335,10 @@ export async function POST(
         existing.branchId,
         mergedProfile
       );
+
+      if (existing.opportunityId) {
+        await syncOpportunityEstimatedValueFromQuotes(tx, existing.opportunityId);
+      }
 
       if (body.action === "freeze") {
         const hasBlocking = recomputed.findings.some(

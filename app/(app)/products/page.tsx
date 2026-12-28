@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
-import { Pencil, Plus, Trash2, Upload } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import type { Product } from "@/lib/types";
 import { priceValidity } from "@/lib/dates";
@@ -265,6 +266,16 @@ export default function ProductsPage() {
 
       <ErrorBanner message={error} />
 
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+        <span>
+          <strong>Legacy Product List:</strong> New BOQ quotations and vendor price books use{" "}
+          <Link href="/item-master" className="font-semibold underline">
+            Item Master
+          </Link>
+          . Use &ldquo;To Item Master&rdquo; on any item below to copy it into the active catalog.
+        </span>
+      </div>
+
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <SearchInput placeholder="Search products..." value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
         <select value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}>
@@ -370,6 +381,35 @@ export default function ProductsPage() {
               cellClassName: "whitespace-nowrap",
               render: (p) => (
                 <>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={async () => {
+                      const res = await fetch("/api/item-master", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          name: p.name,
+                          category: p.category || null,
+                          brand: p.brand || null,
+                          model: p.model || null,
+                          unit: p.unit || null,
+                          defaultLeadTimeDays: p.leadTimeDays ?? null,
+                          isActive: p.isActive,
+                          notes: p.notes || null,
+                        }),
+                      });
+                      const data = await res.json().catch(() => ({}));
+                      if (res.ok) {
+                        toast.success(`Copied "${p.name}" to Item Master`);
+                      } else {
+                        toast.error(data.error || "Could not copy to Item Master");
+                      }
+                    }}
+                    title="Copy into Item Master catalog"
+                  >
+                    <ArrowRight size={12} /> To Item Master
+                  </Button>
                   <Button variant="ghost" size="sm" onClick={() => openForm(p)}>
                     <Pencil size={12} /> Edit
                   </Button>

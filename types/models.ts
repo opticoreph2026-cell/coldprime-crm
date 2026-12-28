@@ -315,6 +315,10 @@ export interface Project {
   status: string;
   companyId?: string;
   contactId?: string | null;
+  opportunityId?: string | null;
+  quotationId?: string | null;
+  opportunity?: { id: string; status: string; type: string } | null;
+  quotation?: { id: string; quoteNumber: string; title: string; status: string } | null;
   assignedTo?: string | null;
   source?: string | null;
   quotationDate?: string | null;

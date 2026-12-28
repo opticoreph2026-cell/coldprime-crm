@@ -752,7 +752,11 @@ export default function LeadsPage() {
               return (
                 <tr key={lead.id}>
                   <td className="whitespace-nowrap text-ink-muted">{fmtDate(lead.dateAdded)}</td>
-                  <td className="font-medium text-ink">{lead.title || "Untitled inquiry"}</td>
+                  <td className="font-medium text-ink">
+                    <Link href={`/leads/${lead.id}`} className="text-brand hover:underline">
+                      {lead.title || lead.companyName || lead.contactName || "Untitled inquiry"}
+                    </Link>
+                  </td>
                   <td className="whitespace-nowrap">
                     {lead.company ? (
                       <Link href={`/companies/${lead.company.id}`} className="text-brand hover:underline">

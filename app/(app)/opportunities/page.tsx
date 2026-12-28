@@ -84,6 +84,7 @@ export default function OpportunitiesPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingVersion, setEditingVersion] = useState<number | undefined>(undefined);
+  const [editingQuoteLockedLabel, setEditingQuoteLockedLabel] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
@@ -211,11 +212,13 @@ export default function OpportunitiesPage() {
     try {
       const url = editingId ? `/api/opportunities/${editingId}` : "/api/opportunities";
       const method = editingId ? "PUT" : "POST";
+      const { estimatedValue: _est, ...restForm } = form;
+      void _est;
       const payload = {
-        ...form,
+        ...(editingQuoteLockedLabel ? restForm : form),
         companyId: form.companyId || null,
         ownerId: form.ownerId || null,
-        estimatedValue: form.estimatedValue || null,
+        ...(!editingQuoteLockedLabel ? { estimatedValue: form.estimatedValue || null } : {}),
         nextFollowUp: form.nextFollowUp || null,
         closeDate: form.closeDate || null,
         ...(editingId && editingVersion !== undefined ? { version: editingVersion } : {}),
@@ -241,6 +244,7 @@ export default function OpportunitiesPage() {
       setShowForm(false);
       setEditingId(null);
       setEditingVersion(undefined);
+      setEditingQuoteLockedLabel(null);
       setForm(emptyForm);
       fetchOpportunities();
     } finally {
@@ -251,6 +255,9 @@ export default function OpportunitiesPage() {
   const handleEdit = (row: Opportunity) => {
     setFormError("");
     setDuplicateCount(0);
+    setEditingQuoteLockedLabel(
+      row.financialSummary?.isQuoteLinked ? row.financialSummary.sourceLabel : null
+    );
     setForm({
       companyId: row.company?.id || "",
       type: row.type,
@@ -259,9 +266,11 @@ export default function OpportunitiesPage() {
       industry: row.industry || "",
       priority: row.priority || "Medium",
       estimatedValue:
-        row.estimatedValue !== null && row.estimatedValue !== undefined
-          ? String(row.estimatedValue)
-          : "",
+        row.financialSummary?.isQuoteLinked && row.financialSummary.amount
+          ? String(row.financialSummary.amount)
+          : row.estimatedValue !== null && row.estimatedValue !== undefined
+            ? String(row.estimatedValue)
+            : "",
       nextFollowUp: row.nextFollowUp ? String(row.nextFollowUp).slice(0, 10) : "",
       closeDate: row.closeDate ? String(row.closeDate).slice(0, 10) : "",
       nextStep: row.nextStep || "",
@@ -380,6 +389,7 @@ export default function OpportunitiesPage() {
               onClick={() => {
                 setEditingId(null);
                 setEditingVersion(undefined);
+                setEditingQuoteLockedLabel(null);
                 setForm(emptyForm);
                 setFormError("");
                 setShowForm(true);
@@ -399,6 +409,7 @@ export default function OpportunitiesPage() {
         onClose={() => {
           setShowForm(false);
           setEditingId(null);
+          setEditingQuoteLockedLabel(null);
         }}
       >
         <form onSubmit={handleSubmit}>
@@ -463,9 +474,16 @@ export default function OpportunitiesPage() {
                 ))}
               </select>
             </FormField>
-            <FormField label="Estimated Value (PHP)">
+            <FormField
+              label={
+                editingQuoteLockedLabel
+                  ? `Estimated Value (${editingQuoteLockedLabel})`
+                  : "Estimated Value (PHP)"
+              }
+            >
               <MoneyInput
                 prefix={null}
+                disabled={Boolean(editingQuoteLockedLabel)}
                 value={form.estimatedValue}
                 onChange={(value) => setForm({ ...form, estimatedValue: value })}
                 placeholder="0.00"

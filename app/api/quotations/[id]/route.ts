@@ -19,7 +19,10 @@ import {
 } from "@/lib/quotations/project";
 import { diffRevisionLines } from "@/lib/quotations/diff";
 import { formatManilaDateTime, notifyRecordUpdate } from "@/lib/notifications";
-import { onQuotationStatusChanged } from "@/lib/sales-automation";
+import {
+  onQuotationStatusChanged,
+  syncOpportunityEstimatedValueFromQuotes,
+} from "@/lib/sales-automation";
 
 export async function GET(
   request: Request,
@@ -257,6 +260,22 @@ export async function PUT(
       (dueDateParsed?.getTime() ?? null) !== (existing.dueDate?.getTime() ?? null);
     const statusChanged = body.status !== undefined && body.status !== existing.status;
 
+    if (statusChanged && existing.status === "ACCEPTED" && body.status !== "ACCEPTED") {
+      const linkedProj = await prisma.project.findFirst({
+        where: { quotationId: id, deletedAt: null },
+        select: { id: true, projectName: true },
+      });
+      if (linkedProj) {
+        return NextResponse.json(
+          {
+            error: `Cannot reopen accepted quotation while Project "${linkedProj.projectName}" is linked to it.`,
+            code: "QUOTATION_ACCEPTED_LOCKED",
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const now = new Date();
     const updateData: Prisma.QuotationUpdateInput = {
       ...(body.title !== undefined && { title: body.title.trim() }),
@@ -415,6 +434,18 @@ export async function PUT(
             previousStatus: existing.status,
           })
         : { notifyQueue: [] };
+
+      if (
+        !statusChanged &&
+        (body.currentRevisionNumber !== undefined ||
+          body.opportunityId !== undefined ||
+          body.vatDisplayMode !== undefined)
+      ) {
+        await syncOpportunityEstimatedValueFromQuotes(tx, fresh.opportunityId);
+        if (existing.opportunityId && existing.opportunityId !== fresh.opportunityId) {
+          await syncOpportunityEstimatedValueFromQuotes(tx, existing.opportunityId);
+        }
+      }
 
       return { blocked: false as const, updated: fresh, automation };
     });

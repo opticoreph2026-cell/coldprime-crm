@@ -23,7 +23,15 @@ export async function GET(
       include: {
         company: true,
         contact: true,
-        activities: { orderBy: { date: "desc" } },
+        opportunity: { select: { id: true, status: true, type: true } },
+        quotation: { select: { id: true, quoteNumber: true, title: true, status: true } },
+        activities: {
+          orderBy: { date: "desc" },
+          include: {
+            performedByUser: { select: { id: true, name: true } },
+            assignee: { select: { id: true, name: true } },
+          },
+        },
         documents: { orderBy: { createdAt: "desc" } },
       },
     });
