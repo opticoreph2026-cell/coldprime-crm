@@ -8,10 +8,21 @@ import { documentCreateSchema } from "@/lib/validations/document";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 
+type DocumentParentField =
+  | "companyId"
+  | "opportunityId"
+  | "projectId"
+  | "accreditationId"
+  | "vendorId"
+  | "quotationId"
+  | "designRequestId"
+  | "invoiceId"
+  | "serviceTicketId";
+
 // Verify an optional parent reference exists in the caller's branch
 async function verifyParent(
   branchId: string,
-  field: "companyId" | "opportunityId" | "projectId" | "accreditationId" | "vendorId",
+  field: DocumentParentField,
   id: string
 ) {
   if (field === "vendorId") {
@@ -21,9 +32,19 @@ async function verifyParent(
     });
     return rec && rec.branchId === branchId;
   }
+  if (field === "serviceTicketId") {
+    const rec = await prisma.serviceTicket.findUnique({
+      where: { id },
+      select: { branchId: true },
+    });
+    return rec && rec.branchId === branchId;
+  }
   const model = field === "companyId" ? prisma.company
     : field === "opportunityId" ? prisma.opportunity
     : field === "accreditationId" ? prisma.accreditation
+    : field === "quotationId" ? prisma.quotation
+    : field === "designRequestId" ? prisma.designRequest
+    : field === "invoiceId" ? prisma.invoice
     : prisma.project;
   const rec = await (model as { findFirst: (args: object) => Promise<{ branchId: string } | null> }).findFirst({
     where: { id, deletedAt: null },
@@ -43,6 +64,10 @@ export async function GET(request: Request) {
     const projectId = searchParams.get("projectId") || undefined;
     const accreditationId = searchParams.get("accreditationId") || undefined;
     const vendorId = searchParams.get("vendorId") || undefined;
+    const quotationId = searchParams.get("quotationId") || undefined;
+    const designRequestId = searchParams.get("designRequestId") || undefined;
+    const invoiceId = searchParams.get("invoiceId") || undefined;
+    const serviceTicketId = searchParams.get("serviceTicketId") || undefined;
     const category = searchParams.get("category") || undefined;
     const page = parseInt(searchParams.get("page") || "1");
     const limit = parseInt(searchParams.get("limit") || "50");
@@ -55,6 +80,10 @@ export async function GET(request: Request) {
       ...(projectId && { projectId }),
       ...(accreditationId && { accreditationId }),
       ...(vendorId && { vendorId }),
+      ...(quotationId && { quotationId }),
+      ...(designRequestId && { designRequestId }),
+      ...(invoiceId && { invoiceId }),
+      ...(serviceTicketId && { serviceTicketId }),
       ...(category && { category }),
     };
 
@@ -67,6 +96,10 @@ export async function GET(request: Request) {
           project: { select: { id: true, projectName: true } },
           accreditation: { select: { id: true, status: true, companyId: true } },
           vendor: { select: { id: true, name: true } },
+          quotation: { select: { id: true, quoteNumber: true, title: true } },
+          designRequest: { select: { id: true, requestNumber: true, title: true } },
+          invoice: { select: { id: true, invoiceNumber: true } },
+          serviceTicket: { select: { id: true, ticketNumber: true, title: true } },
         },
         orderBy: { createdAt: "desc" },
         skip: offset,
@@ -95,7 +128,20 @@ export async function POST(request: Request) {
     const parsed = parseOr400(documentCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
-    const { category, fileName, fileUrl, companyId, opportunityId, projectId, accreditationId, vendorId } = body;
+    const {
+      category,
+      fileName,
+      fileUrl,
+      companyId,
+      opportunityId,
+      projectId,
+      accreditationId,
+      vendorId,
+      quotationId,
+      designRequestId,
+      invoiceId,
+      serviceTicketId,
+    } = body;
 
     if (companyId && !(await verifyParent(branchId, "companyId", companyId))) {
       return NextResponse.json({ error: "Company not found in your branch" }, { status: 400 });
@@ -112,6 +158,18 @@ export async function POST(request: Request) {
     if (vendorId && !(await verifyParent(branchId, "vendorId", vendorId))) {
       return NextResponse.json({ error: "Vendor not found in your branch" }, { status: 400 });
     }
+    if (quotationId && !(await verifyParent(branchId, "quotationId", quotationId))) {
+      return NextResponse.json({ error: "Quotation not found in your branch" }, { status: 400 });
+    }
+    if (designRequestId && !(await verifyParent(branchId, "designRequestId", designRequestId))) {
+      return NextResponse.json({ error: "Design Request not found in your branch" }, { status: 400 });
+    }
+    if (invoiceId && !(await verifyParent(branchId, "invoiceId", invoiceId))) {
+      return NextResponse.json({ error: "Invoice not found in your branch" }, { status: 400 });
+    }
+    if (serviceTicketId && !(await verifyParent(branchId, "serviceTicketId", serviceTicketId))) {
+      return NextResponse.json({ error: "Service Ticket not found in your branch" }, { status: 400 });
+    }
 
     const document = await prisma.document.create({
       data: {
@@ -124,6 +182,21 @@ export async function POST(request: Request) {
         projectId: projectId || null,
         accreditationId: accreditationId || null,
         vendorId: vendorId || null,
+        quotationId: quotationId || null,
+        designRequestId: designRequestId || null,
+        invoiceId: invoiceId || null,
+        serviceTicketId: serviceTicketId || null,
+      },
+      include: {
+        company: { select: { id: true, name: true } },
+        opportunity: { select: { id: true, status: true } },
+        project: { select: { id: true, projectName: true } },
+        accreditation: { select: { id: true, status: true } },
+        vendor: { select: { id: true, name: true } },
+        quotation: { select: { id: true, quoteNumber: true, title: true } },
+        designRequest: { select: { id: true, requestNumber: true, title: true } },
+        invoice: { select: { id: true, invoiceNumber: true } },
+        serviceTicket: { select: { id: true, ticketNumber: true, title: true } },
       },
     });
 

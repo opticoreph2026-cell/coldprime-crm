@@ -163,6 +163,7 @@ export default function ProjectBillingPage() {
     const params = new URLSearchParams(window.location.search);
     const pid = params.get("projectId") || "";
     if (pid) setProjectFilter(pid);
+    if (params.get("new") === "1") setInvOpen(true);
   }, []);
 
   const loadAll = useCallback(async () => {

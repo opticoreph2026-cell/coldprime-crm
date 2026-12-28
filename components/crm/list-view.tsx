@@ -96,6 +96,8 @@ export function ListView<T>({
   const [showColumnMenu, setShowColumnMenu] = useState(false);
   const [showSaveViewModal, setShowSaveViewModal] = useState(false);
   const [newViewName, setNewViewName] = useState("");
+  const WINDOW_STEP = 200;
+  const [windowLimit, setWindowLimit] = useState(WINDOW_STEP);
 
   useEffect(() => {
     const storedCols = readColumnPreferences(listKey);
@@ -598,7 +600,7 @@ export function ListView<T>({
             </tr>
           </thead>
           <tbody>
-            {sortedRows.map((row) => {
+            {sortedRows.slice(0, windowLimit).map((row) => {
               const id = getRowId(row);
               const checked = selectedIds.has(id);
               return (
@@ -627,6 +629,22 @@ export function ListView<T>({
                 colSpan={totalColCount}
                 message={loading ? "Loading…" : emptyFilteredMessage}
               />
+            )}
+            {sortedRows.length > windowLimit && (
+              <tr>
+                <td colSpan={totalColCount} className="bg-[#fafaf9] py-2 text-center text-[12px]">
+                  <span className="mr-3 text-ink-muted">
+                    Showing {Math.min(windowLimit, sortedRows.length)} of {sortedRows.length} rows
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setWindowLimit((prev) => prev + WINDOW_STEP)}
+                  >
+                    Show {Math.min(WINDOW_STEP, sortedRows.length - windowLimit)} more
+                  </Button>
+                </td>
+              </tr>
             )}
           </tbody>
         </table>

@@ -6,6 +6,7 @@ import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { parseOr400, readJson } from "@/lib/validations";
 import { allocateDocumentNumber } from "@/lib/sequence";
+import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 const ticketCreateSchema = z.object({
   companyId: z.string().min(1),
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await requireRouteAccess(request, "POST");
+    const session = await requireRouteAccess(request, "POST");
     let branchId = await requireBranchId();
     const parsed = parseOr400(ticketCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
@@ -77,6 +78,21 @@ export async function POST(request: Request) {
         include: { company: { select: { id: true, name: true } } },
       });
     });
+    await triggerWorkflowsSafe({
+      branchId,
+      entity: "service_ticket",
+      triggerEvent: "CREATED",
+      recordId: created.id,
+      recordLabel: `${created.ticketNumber} - ${created.title}`,
+      recordUrl: `/operations/service`,
+      actorId: session.id,
+      actorName: session.name,
+      toStatus: created.status,
+      priority: created.priority,
+      companyId: created.companyId,
+      projectId: created.projectId,
+      assignedTo: created.assignedTo,
+    });
     return NextResponse.json(created, { status: 201 });
   } catch (error) {
     const denied = accessErrorResponse(error);
@@ -87,7 +103,7 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    await requireRouteAccess(request, "PUT");
+    const session = await requireRouteAccess(request, "PUT");
     const branchFilter = await getBranchFilter();
     const parsed = parseOr400(ticketUpdateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
@@ -107,6 +123,24 @@ export async function PUT(request: Request) {
         }),
       },
     });
+    if (existing.status !== updated.status) {
+      await triggerWorkflowsSafe({
+        branchId: existing.branchId,
+        entity: "service_ticket",
+        triggerEvent: "STATUS_CHANGE",
+        recordId: updated.id,
+        recordLabel: `${updated.ticketNumber} - ${updated.title}`,
+        recordUrl: `/operations/service`,
+        actorId: session.id,
+        actorName: session.name,
+        fromStatus: existing.status,
+        toStatus: updated.status,
+        priority: updated.priority,
+        companyId: updated.companyId,
+        projectId: updated.projectId,
+        assignedTo: updated.assignedTo,
+      });
+    }
     return NextResponse.json(updated);
   } catch (error) {
     const denied = accessErrorResponse(error);

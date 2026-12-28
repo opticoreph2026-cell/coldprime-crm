@@ -27,6 +27,7 @@ import type { CompanyOption, Lead } from "@/lib/types";
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
 import { ActivityFeed } from "@/components/crm/activity-feed";
 import { RecordPath } from "@/components/crm/record-path";
+import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
 import {
   Badge,
   Button,
@@ -586,6 +587,8 @@ export default function LeadDetailPage() {
             emptyMessage="No activities logged for this lead yet."
           />
         </section>
+
+        <CustomFieldsPanel entity="lead" recordId={lead.id} className="mt-4" />
       </div>
 
       <Modal open={editOpen} title="Edit Lead" onClose={() => setEditOpen(false)}>

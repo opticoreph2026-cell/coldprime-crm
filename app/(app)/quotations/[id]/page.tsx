@@ -27,6 +27,9 @@ import { bidDeadlineCountdown } from "@/lib/bid-deadline";
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import { getAllowedQuotationTransitions } from "@/lib/quotations/transitions";
 import { useCapabilities } from "@/components/shell/capabilities-context";
+import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
+import { DocumentsPanel } from "@/components/crm/documents-panel";
+import type { Document as CrmDocument } from "@/lib/types";
 import type { LintFinding } from "@/lib/pricing/types";
 import type { RevisionDiffResult } from "@/lib/quotations/diff";
 import {
@@ -171,6 +174,7 @@ interface QuotationDetail {
   activeRevision: RevisionMeta | null;
   findings: LintFinding[];
   diff: RevisionDiffResult | null;
+  documents?: CrmDocument[];
 }
 
 interface ItemMasterPick {
@@ -1603,6 +1607,16 @@ export default function QuotationBuilderPage() {
           </table>
         </div>
       </div>
+
+      <CustomFieldsPanel entity="quotation" recordId={quote.id} className="mt-4" />
+
+      <DocumentsPanel
+        documents={quote.documents ?? []}
+        filters={{ quotationId: quote.id, ...(quote.company?.id ? { companyId: quote.company.id } : {}) }}
+        onChanged={() => void fetchQuotation()}
+        defaultCategory="Quotation"
+        emptyMessage="No signed proposals, Customer PO scans, or specs attached to this quotation yet."
+      />
 
       {/* Item Master Quick Pick Modal */}
       <Modal

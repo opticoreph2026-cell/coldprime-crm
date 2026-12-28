@@ -4,6 +4,9 @@ import {
   Briefcase,
   Building2,
   CalendarPlus,
+  ClipboardList,
+  FileSpreadsheet,
+  FileText,
   FolderKanban,
   FolderPlus,
   Home,
@@ -252,6 +255,11 @@ export const QUICK_CREATE: QuickCreateAction[] = [
   { id: "competitor", label: "New Competitor", href: "/competitors?new=1", icon: Award, keywords: "rival brand loss", capability: "crm.write" },
   { id: "project", label: "New Project", href: "/projects?new=1", icon: FolderPlus, keywords: "job site", capability: "crm.write" },
   { id: "activity", label: "Log Activity", href: "/activities?new=1", icon: CalendarPlus, keywords: "call meeting task follow-up", capability: "crm.write" },
+  { id: "design-request", label: "New Design Request", href: "/design/drawings?new=1", icon: FileSpreadsheet, keywords: "cad tr heat load drawing", capability: "crm.write" },
+  { id: "purchase-order", label: "New Purchase Order", href: "/purchasing/purchase-orders?new=1", icon: ClipboardList, keywords: "po supplier procurement", capability: "cost.view" },
+  { id: "invoice", label: "New Invoice", href: "/projects/billing?new=1", icon: FileText, keywords: "billing si collection 2307", capability: "crm.write" },
+  { id: "project-task", label: "New Schedule Task", href: "/projects/schedule?new=1", icon: FolderKanban, keywords: "wbs milestone timeline", capability: "crm.write" },
+  { id: "service-ticket", label: "New Service Ticket", href: "/operations/service?new=1", icon: Wrench, keywords: "warranty pms repair dispatch", capability: "crm.write" },
 ];
 
 /** Apps whose app-level and tab-level capability requirements are satisfied. */

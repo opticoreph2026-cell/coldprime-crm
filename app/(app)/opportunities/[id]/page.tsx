@@ -29,6 +29,7 @@ import { bidDeadlineCountdown } from "@/lib/bid-deadline";
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import { ActivityFeed } from "@/components/crm/activity-feed";
 import { RecordPath } from "@/components/crm/record-path";
+import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
 import { useCapabilities } from "@/components/shell/capabilities-context";
 import { fmtMoney } from "@/lib/format-number";
 import {
@@ -1072,6 +1073,8 @@ export default function OpportunityDetailPage() {
           </section>
         </aside>
         </div>
+
+        <CustomFieldsPanel entity="opportunity" recordId={opportunity.id} className="mt-4" />
       </div>
 
       <Modal open={editOpen} title="Edit Opportunity" onClose={() => setEditOpen(false)}>

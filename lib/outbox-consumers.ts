@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { resolveStatusSemantic } from "@/lib/status";
 import type { StatusLike } from "@/lib/status";
 import { ACTIVITY_STATUSES } from "@/lib/enums";
+import { runOverdueWorkflowChecks } from "@/lib/workflow-engine";
 
 const ACTIVITY_EVENT = "activity.record";
 
@@ -304,12 +305,15 @@ export async function processPendingOutboxEvents(
   return { published, activitiesCreated };
 }
 
-/** One full cron cycle: schedule deal-spine events, then consume the queue. */
+/** One full cron cycle: schedule deal-spine events, consume the queue, and run OVERDUE workflow rules. */
 export async function runOutboxCycle(
   options: OutboxCycleOptions = {}
 ): Promise<OutboxCycleResult> {
   const scheduled = await scheduleDealSpineEvents(options);
   const processed = await processPendingOutboxEvents(options);
+  if (!options.client) {
+    await runOverdueWorkflowChecks(options.now);
+  }
   return {
     ...scheduled,
     ...processed,

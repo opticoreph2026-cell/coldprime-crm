@@ -195,11 +195,13 @@ export default function LeadsPage() {
     try {
       const url = editingId ? `/api/leads/${editingId}` : "/api/leads";
       const method = editingId ? "PUT" : "POST";
+      const { status: rawStatus, ...leadRest } = form;
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...form,
+          ...leadRest,
+          ...(rawStatus?.trim() ? { status: rawStatus.trim() } : {}),
           companyId: form.companyId || null,
           ...(editingId && editingVersion !== undefined ? { version: editingVersion } : {}),
         }),

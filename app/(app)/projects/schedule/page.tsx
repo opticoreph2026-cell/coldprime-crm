@@ -91,6 +91,8 @@ export default function ProjectSchedulePage() {
   }, [projectFilter]);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("new") === "1") setOpen(true);
     void load();
   }, [load]);
 

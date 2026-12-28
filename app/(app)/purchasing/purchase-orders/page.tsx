@@ -119,6 +119,8 @@ export default function PurchaseOrdersPage() {
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("new") === "1" && canViewCost) setCreateOpen(true);
     if (canViewCost) void load();
     else setLoading(false);
   }, [canViewCost, load]);

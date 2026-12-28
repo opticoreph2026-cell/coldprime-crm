@@ -353,6 +353,7 @@ export interface Project {
   } | null;
   activities?: Activity[];
   documents?: Document[];
+  summary360?: ProjectSummary360;
   _count?: { activities?: number; documents?: number };
 }
 
@@ -405,6 +406,19 @@ export interface Activity {
   project: { id: string; projectName: string } | null;
 }
 
+export interface ProjectSummary360 {
+  milestonesTotal: number;
+  milestonesInvoiced: number;
+  invoicedTotal: number;
+  collectedTotal: number;
+  openPoCount: number;
+  poTotalAmount?: number | null;
+  tasksTotal: number;
+  tasksCompleted: number;
+  avgTaskProgress: number;
+  openTicketCount: number;
+}
+
 export interface Document {
   id: string;
   category: string;
@@ -412,6 +426,10 @@ export interface Document {
   fileUrl: string;
   createdAt: string;
   accreditationId?: string | null;
+  quotationId?: string | null;
+  designRequestId?: string | null;
+  invoiceId?: string | null;
+  serviceTicketId?: string | null;
 }
 
 export interface VendorContact {

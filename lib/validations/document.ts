@@ -25,4 +25,8 @@ export const documentCreateSchema = z.object({
   projectId: optId(),
   accreditationId: optId(),
   vendorId: optId(),
+  quotationId: optId(),
+  designRequestId: optId(),
+  invoiceId: optId(),
+  serviceTicketId: optId(),
 });

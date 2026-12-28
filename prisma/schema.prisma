@@ -764,6 +764,14 @@ model Document {
   accreditation   Accreditation? @relation(fields: [accreditationId], references: [id], onDelete: SetNull)
   vendorId  String?  @map("vendor_id")
   vendor    Vendor?  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  quotationId     String?        @map("quotation_id")
+  quotation       Quotation?     @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  designRequestId String?        @map("design_request_id")
+  designRequest   DesignRequest? @relation(fields: [designRequestId], references: [id], onDelete: Cascade)
+  invoiceId       String?        @map("invoice_id")
+  invoice         Invoice?       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  serviceTicketId String?        @map("service_ticket_id")
+  serviceTicket   ServiceTicket? @relation(fields: [serviceTicketId], references: [id], onDelete: Cascade)
   category  String
   fileName  String   @map("file_name")
   fileUrl   String   @map("file_url")
@@ -775,6 +783,10 @@ model Document {
   @@index([projectId])
   @@index([accreditationId])
   @@index([vendorId])
+  @@index([quotationId])
+  @@index([designRequestId])
+  @@index([invoiceId])
+  @@index([serviceTicketId])
   @@map("documents")
 }
 
@@ -976,6 +988,7 @@ model Quotation {
   approvalRequests      ApprovalRequest[]
   billingMilestones     BillingMilestone[]
   purchaseOrders        PurchaseOrder[]
+  documents             Document[]
 
   @@index([branchId, deletedAt])
   @@index([opportunityId])
@@ -1194,6 +1207,7 @@ model Invoice {
   updatedAt             DateTime             @default(now()) @updatedAt @map("updated_at")
   collections           CollectionReceipt[]
   withholdingRecords    WithholdingTaxRecord[]
+  documents             Document[]
 
   @@index([branchId, deletedAt])
   @@index([projectId])
@@ -1289,6 +1303,7 @@ model DesignRequest {
   createdAt              DateTime             @default(now()) @map("created_at")
   updatedAt              DateTime             @default(now()) @updatedAt @map("updated_at")
   scheduleItems          DesignScheduleItem[]
+  documents              Document[]
 
   @@index([branchId, deletedAt])
   @@index([opportunityId])
@@ -1492,6 +1507,7 @@ model ServiceTicket {
   resolutionNotes String?   @map("resolution_notes")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
+  documents       Document[]
 
   @@index([branchId])
   @@index([companyId])

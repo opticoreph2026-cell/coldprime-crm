@@ -212,13 +212,14 @@ export default function OpportunitiesPage() {
     try {
       const url = editingId ? `/api/opportunities/${editingId}` : "/api/opportunities";
       const method = editingId ? "PUT" : "POST";
-      const { estimatedValue: _est, ...restForm } = form;
+      const { estimatedValue: _est, status: rawStatus, ...restForm } = form;
       void _est;
+      const baseFields = editingQuoteLockedLabel ? restForm : { ...restForm, estimatedValue: form.estimatedValue || null };
       const payload = {
-        ...(editingQuoteLockedLabel ? restForm : form),
+        ...baseFields,
+        ...(rawStatus?.trim() ? { status: rawStatus.trim() } : {}),
         companyId: form.companyId || null,
         ownerId: form.ownerId || null,
-        ...(!editingQuoteLockedLabel ? { estimatedValue: form.estimatedValue || null } : {}),
         nextFollowUp: form.nextFollowUp || null,
         closeDate: form.closeDate || null,
         ...(editingId && editingVersion !== undefined ? { version: editingVersion } : {}),

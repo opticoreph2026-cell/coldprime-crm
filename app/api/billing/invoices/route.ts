@@ -9,6 +9,7 @@ import { allocateDocumentNumber } from "@/lib/sequence";
 import { computeInvoiceTaxSplit } from "@/lib/billing/calculations";
 import { toDateOrNull } from "@/lib/opportunities/util";
 import { logAudit } from "@/lib/audit";
+import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 export async function GET(request: Request) {
   try {
@@ -162,6 +163,22 @@ export async function POST(request: Request) {
         projectId: project.id,
         grossAmount: Number(created.grossAmount),
       },
+    });
+
+    await triggerWorkflowsSafe({
+      branchId: project.branchId,
+      entity: "invoice",
+      triggerEvent: "CREATED",
+      recordId: created.id,
+      recordLabel: created.invoiceNumber,
+      recordUrl: `/projects/billing?projectId=${project.id}`,
+      actorId: session.id,
+      actorName: session.name,
+      toStatus: created.status,
+      value: Number(created.grossAmount),
+      companyId: project.companyId,
+      projectId: project.id,
+      dueDate: created.dueDate,
     });
 
     return NextResponse.json(

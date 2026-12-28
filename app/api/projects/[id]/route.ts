@@ -8,13 +8,15 @@ import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { notifyRecordUpdate } from "@/lib/notifications";
+import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requireRouteAccess(request, "GET");
+    const session = await requireRouteAccess(request, "GET");
+    const canViewCost = session.capabilities.has("cost.view");
     const branchFilter = await getBranchFilter();
 
     const { id } = await params;
@@ -36,7 +38,56 @@ export async function GET(
       },
     });
     if (!project) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    return NextResponse.json(project);
+
+    const [milestones, invoices, purchaseOrders, tasks, openTickets] = await Promise.all([
+      prisma.billingMilestone.findMany({
+        where: { projectId: id },
+        select: { status: true },
+      }),
+      prisma.invoice.findMany({
+        where: { projectId: id, deletedAt: null, status: { not: "VOID" } },
+        select: { grossAmount: true, amountCollected: true, cwtCollected: true },
+      }),
+      prisma.purchaseOrder.findMany({
+        where: { projectId: id, deletedAt: null, status: { not: "CANCELLED" } },
+        select: { status: true, totalAmount: true },
+      }),
+      prisma.projectTask.findMany({
+        where: { projectId: id },
+        select: { status: true, progressPct: true },
+      }),
+      prisma.serviceTicket.count({
+        where: { projectId: id, status: { in: ["OPEN", "DISPATCHED", "IN_PROGRESS"] } },
+      }),
+    ]);
+
+    const invoicedTotal = invoices.reduce((sum, i) => sum + Number(i.grossAmount), 0);
+    const collectedTotal = invoices.reduce(
+      (sum, i) => sum + Number(i.amountCollected) + Number(i.cwtCollected),
+      0
+    );
+    const avgTaskProgress =
+      tasks.length > 0
+        ? Math.round(tasks.reduce((sum, t) => sum + Number(t.progressPct), 0) / tasks.length)
+        : 0;
+
+    return NextResponse.json({
+      ...project,
+      summary360: {
+        milestonesTotal: milestones.length,
+        milestonesInvoiced: milestones.filter((m) => m.status === "INVOICED" || m.status === "PAID").length,
+        invoicedTotal,
+        collectedTotal,
+        openPoCount: purchaseOrders.filter((p) => p.status !== "RECEIVED").length,
+        ...(canViewCost
+          ? { poTotalAmount: purchaseOrders.reduce((sum, p) => sum + Number(p.totalAmount), 0) }
+          : {}),
+        tasksTotal: tasks.length,
+        tasksCompleted: tasks.filter((t) => t.status === "COMPLETED").length,
+        avgTaskProgress,
+        openTicketCount: openTickets,
+      },
+    });
   } catch (error) {
     const denied = accessErrorResponse(error);
     if (denied) return denied;
@@ -112,6 +163,23 @@ export async function PUT(
         recordName: projectLabel,
         changeSummary: `Project status updated from "${existing.status}" to "${project.status}"`,
         recordUrl: `/projects/${id}`,
+      });
+      await triggerWorkflowsSafe({
+        branchId: existing.branchId,
+        entity: "project",
+        triggerEvent: "STATUS_CHANGE",
+        recordId: id,
+        recordLabel: projectLabel,
+        recordUrl: `/projects/${id}`,
+        actorId: session.id,
+        actorName: session.name,
+        fromStatus: existing.status,
+        toStatus: project.status,
+        companyId: project.companyId,
+        opportunityId: project.opportunityId,
+        projectId: id,
+        assignedTo: project.assignedTo,
+        dueDate: project.targetCompletion,
       });
     }
     return NextResponse.json(project);

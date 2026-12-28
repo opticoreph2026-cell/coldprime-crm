@@ -17,7 +17,11 @@ export interface SearchResultItem {
     | "project"
     | "vendor"
     | "item_master"
-    | "competitor";
+    | "competitor"
+    | "invoice"
+    | "purchase_order"
+    | "design_request"
+    | "service_ticket";
   title: string;
   subtitle: string;
   href: string;
@@ -25,7 +29,8 @@ export interface SearchResultItem {
 
 export async function GET(request: Request) {
   try {
-    await requireRouteAccess(request, "GET");
+    const viewer = await requireRouteAccess(request, "GET");
+    const canViewCost = viewer.capabilities.has("cost.view");
     const branchFilter = await getBranchFilter();
     const { searchParams } = new URL(request.url);
     const q = (searchParams.get("q") || "").trim().slice(0, 80);
@@ -38,7 +43,7 @@ export async function GET(request: Request) {
       [field]: { contains: q, mode: Prisma.QueryMode.insensitive },
     });
 
-    const [companies, contacts, opportunities, leads, quotations, accreditations, projects, vendors, itemMasters, competitors] = await Promise.all([
+    const [companies, contacts, opportunities, leads, quotations, accreditations, projects, vendors, itemMasters, competitors, invoices, purchaseOrders, designRequests, serviceTickets] = await Promise.all([
       prisma.company.findMany({
         where: {
           ...branchFilter,
@@ -195,6 +200,82 @@ export async function GET(request: Request) {
         orderBy: { name: "asc" },
         take: 5,
       }),
+      prisma.invoice.findMany({
+        where: {
+          ...branchFilter,
+          deletedAt: null,
+          OR: [
+            ci("invoiceNumber"),
+            { company: { name: { contains: q, mode: Prisma.QueryMode.insensitive } } },
+            { project: { projectName: { contains: q, mode: Prisma.QueryMode.insensitive } } },
+          ],
+        },
+        select: {
+          id: true,
+          invoiceNumber: true,
+          status: true,
+          projectId: true,
+          company: { select: { name: true } },
+        },
+        orderBy: { issueDate: "desc" },
+        take: 5,
+      }),
+      canViewCost
+        ? prisma.purchaseOrder.findMany({
+            where: {
+              ...branchFilter,
+              deletedAt: null,
+              OR: [
+                ci("poNumber"),
+                ci("title"),
+                { vendor: { name: { contains: q, mode: Prisma.QueryMode.insensitive } } },
+              ],
+            },
+            select: {
+              id: true,
+              poNumber: true,
+              title: true,
+              status: true,
+              vendor: { select: { name: true } },
+            },
+            orderBy: { createdAt: "desc" },
+            take: 5,
+          })
+        : Promise.resolve([]),
+      prisma.designRequest.findMany({
+        where: {
+          ...branchFilter,
+          deletedAt: null,
+          OR: [ci("requestNumber"), ci("title"), ci("systemType")],
+        },
+        select: {
+          id: true,
+          requestNumber: true,
+          title: true,
+          status: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+      }),
+      prisma.serviceTicket.findMany({
+        where: {
+          ...branchFilter,
+          OR: [
+            ci("ticketNumber"),
+            ci("title"),
+            { company: { name: { contains: q, mode: Prisma.QueryMode.insensitive } } },
+          ],
+        },
+        select: {
+          id: true,
+          ticketNumber: true,
+          title: true,
+          status: true,
+          company: { select: { name: true } },
+        },
+        orderBy: { reportedAt: "desc" },
+        take: 5,
+      }),
     ]);
 
     const results: SearchResultItem[] = [
@@ -267,6 +348,34 @@ export async function GET(request: Request) {
         title: c.name,
         subtitle: c.brandsCarried || "Competitor",
         href: `/competitors/${c.id}`,
+      })),
+      ...invoices.map((inv) => ({
+        id: `invoice-${inv.id}`,
+        entity: "invoice" as const,
+        title: inv.invoiceNumber,
+        subtitle: `${inv.company.name} · ${inv.status}`,
+        href: `/projects/billing?projectId=${inv.projectId}`,
+      })),
+      ...purchaseOrders.map((po) => ({
+        id: `po-${po.id}`,
+        entity: "purchase_order" as const,
+        title: `${po.poNumber} · ${po.title}`,
+        subtitle: `${po.vendor.name} · ${po.status}`,
+        href: "/purchasing/purchase-orders",
+      })),
+      ...designRequests.map((dr) => ({
+        id: `design-${dr.id}`,
+        entity: "design_request" as const,
+        title: `${dr.requestNumber} · ${dr.title}`,
+        subtitle: `Design · ${dr.status}`,
+        href: "/design/drawings",
+      })),
+      ...serviceTickets.map((st) => ({
+        id: `ticket-${st.id}`,
+        entity: "service_ticket" as const,
+        title: `${st.ticketNumber} · ${st.title}`,
+        subtitle: `${st.company.name} · ${st.status}`,
+        href: "/operations/service",
       })),
     ];
 

@@ -408,5 +408,167 @@ export async function syncDeadlineNotifications(options: {
     }
   }
 
+  // 5. Unpaid / Partially Paid Invoices nearing or past dueDate
+  const invoices = await prisma.invoice.findMany({
+    where: {
+      ...branchWhere,
+      deletedAt: null,
+      status: { in: ["ISSUED", "PARTIALLY_PAID", "OVERDUE"] },
+      dueDate: { gte: lookbackStart, lte: lookaheadEnd },
+    },
+    select: {
+      id: true,
+      branchId: true,
+      invoiceNumber: true,
+      projectId: true,
+      dueDate: true,
+      grossAmount: true,
+      amountCollected: true,
+      cwtCollected: true,
+      company: { select: { name: true } },
+    },
+    take: 150,
+  });
+
+  for (const inv of invoices) {
+    if (!inv.dueDate) continue;
+    const balance = Number(inv.grossAmount) - Number(inv.amountCollected) - Number(inv.cwtCollected);
+    if (balance <= 0.01) continue;
+    const overdue = inv.dueDate < startOfDayPH(today);
+    const recipients = await getFallbacks(inv.branchId);
+    for (const recipientId of recipients) {
+      await createSingleNotification({
+        branchId: inv.branchId,
+        recipientId,
+        type: "INVOICE_DUE",
+        severity: overdue ? "critical" : "warning",
+        title: `Invoice ${overdue ? "overdue" : "due"}: ${inv.invoiceNumber}`,
+        body: `${inv.invoiceNumber} (${inv.company.name}) ${overdue ? "is overdue" : "is due"} (${formatManilaDateTime(inv.dueDate)}).`,
+        recordUrl: `/projects/billing?projectId=${inv.projectId}`,
+        dueAt: inv.dueDate,
+        dedupeKey: `deadline:invoice:${inv.id}:${today}`,
+      });
+      created += 1;
+    }
+  }
+
+  // 6. Open Purchase Orders nearing or past expectedDelivery
+  const purchaseOrders = await prisma.purchaseOrder.findMany({
+    where: {
+      ...branchWhere,
+      deletedAt: null,
+      status: { in: ["APPROVED", "ISSUED", "PARTIALLY_RECEIVED"] },
+      expectedDelivery: { gte: lookbackStart, lte: lookaheadEnd },
+    },
+    select: {
+      id: true,
+      branchId: true,
+      poNumber: true,
+      title: true,
+      expectedDelivery: true,
+      vendor: { select: { name: true } },
+    },
+    take: 150,
+  });
+
+  for (const po of purchaseOrders) {
+    if (!po.expectedDelivery) continue;
+    const overdue = po.expectedDelivery < startOfDayPH(today);
+    const recipients = await getFallbacks(po.branchId);
+    for (const recipientId of recipients) {
+      await createSingleNotification({
+        branchId: po.branchId,
+        recipientId,
+        type: "PO_DELIVERY_DUE",
+        severity: overdue ? "critical" : "warning",
+        title: `PO delivery ${overdue ? "overdue" : "expected"}: ${po.poNumber}`,
+        body: `${po.poNumber} (${po.vendor.name} — ${po.title}) ${overdue ? "passed" : "expects"} delivery (${formatManilaDateTime(po.expectedDelivery)}).`,
+        recordUrl: "/purchasing/purchase-orders",
+        dueAt: po.expectedDelivery,
+        dedupeKey: `deadline:po:${po.id}:${today}`,
+      });
+      created += 1;
+    }
+  }
+
+  // 7. Open Engineering Design Requests with dueDate
+  const designRequests = await prisma.designRequest.findMany({
+    where: {
+      ...branchWhere,
+      deletedAt: null,
+      status: { in: ["OPEN", "IN_PROGRESS", "FOR_REVIEW"] },
+      dueDate: { gte: lookbackStart, lte: lookaheadEnd },
+    },
+    select: {
+      id: true,
+      branchId: true,
+      requestNumber: true,
+      title: true,
+      priority: true,
+      dueDate: true,
+      assigneeId: true,
+    },
+    take: 150,
+  });
+
+  for (const dr of designRequests) {
+    if (!dr.dueDate) continue;
+    const overdue = dr.dueDate < startOfDayPH(today);
+    const recipients = dr.assigneeId ? [dr.assigneeId] : await getFallbacks(dr.branchId);
+    for (const recipientId of recipients) {
+      await createSingleNotification({
+        branchId: dr.branchId,
+        recipientId,
+        type: "DESIGN_REQUEST_DUE",
+        severity: overdue ? "critical" : "warning",
+        title: `Design due: ${dr.requestNumber}`,
+        body: `[${dr.priority}] ${dr.requestNumber} (${dr.title}) ${overdue ? "is overdue" : "is due"} (${formatManilaDateTime(dr.dueDate)}).`,
+        recordUrl: "/design/drawings",
+        dueAt: dr.dueDate,
+        dedupeKey: `deadline:design:${dr.id}:${today}`,
+      });
+      created += 1;
+    }
+  }
+
+  // 8. Incomplete Project Schedule WBS Tasks nearing or past dueDate
+  const projectTasks = await prisma.projectTask.findMany({
+    where: {
+      ...branchWhere,
+      status: { in: ["NOT_STARTED", "IN_PROGRESS", "DELAYED"] },
+      dueDate: { gte: lookbackStart, lte: lookaheadEnd },
+    },
+    select: {
+      id: true,
+      branchId: true,
+      phase: true,
+      title: true,
+      dueDate: true,
+      assigneeId: true,
+      project: { select: { id: true, projectName: true } },
+    },
+    take: 150,
+  });
+
+  for (const task of projectTasks) {
+    if (!task.dueDate) continue;
+    const overdue = task.dueDate < startOfDayPH(today);
+    const recipients = task.assigneeId ? [task.assigneeId] : await getFallbacks(task.branchId);
+    for (const recipientId of recipients) {
+      await createSingleNotification({
+        branchId: task.branchId,
+        recipientId,
+        type: "PROJECT_TASK_DUE",
+        severity: overdue ? "critical" : "warning",
+        title: `Schedule task ${overdue ? "overdue" : "due"}: ${task.project.projectName}`,
+        body: `[${task.phase}] ${task.title} ${overdue ? "is overdue" : "is due"} (${formatManilaDateTime(task.dueDate)}).`,
+        recordUrl: `/projects/schedule`,
+        dueAt: task.dueDate,
+        dedupeKey: `deadline:task:${task.id}:${today}`,
+      });
+      created += 1;
+    }
+  }
+
   return created;
 }

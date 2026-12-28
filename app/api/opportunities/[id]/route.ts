@@ -15,6 +15,7 @@ import { projectOpportunityWithFinancials } from "@/lib/opportunities/financials
 import { getCurrentOpportunityQuoteSource } from "@/lib/opportunities/quote-link";
 import { fmtMoney } from "@/lib/format-number";
 import { notifyRecordUpdate } from "@/lib/notifications";
+import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 export async function GET(
   request: Request,
@@ -355,6 +356,25 @@ export async function PUT(
         ...auditBase,
         action: "STATUS_CHANGE",
         details: { ...auditBase.details, from: existing.status, to: opportunity.status },
+      });
+      await triggerWorkflowsSafe({
+        branchId,
+        entity: "opportunity",
+        triggerEvent: "STATUS_CHANGE",
+        recordId: id,
+        recordLabel: label,
+        recordUrl: `/opportunities/${id}`,
+        actorId: session.id,
+        actorName: session.name,
+        fromStatus: existing.status,
+        toStatus: opportunity.status,
+        priority: opportunity.priority,
+        value: opportunity.estimatedValue !== null ? Number(opportunity.estimatedValue) : null,
+        companyId: opportunity.companyId,
+        opportunityId: id,
+        assigneeId: opportunity.ownerId,
+        assignedTo: opportunity.assignedTo,
+        dueDate: opportunity.bidDeadline ?? opportunity.closeDate,
       });
     }
 

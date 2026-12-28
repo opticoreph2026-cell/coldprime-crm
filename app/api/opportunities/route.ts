@@ -21,6 +21,7 @@ import { toNumberOrNull, toDateOrNull } from "@/lib/opportunities/util";
 import { projectOpportunityWithFinancials } from "@/lib/opportunities/financials";
 import { getQuoteSourcesByOpportunityIds } from "@/lib/opportunities/quote-link";
 import { notifyRecordUpdate } from "@/lib/notifications";
+import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 export async function GET(request: Request) {
   try {
@@ -167,11 +168,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: `Invalid opportunity type: ${body.type}` }, { status: 400 });
     }
 
-    let status = body.status;
-    if (status !== undefined) {
-      if (!(await isValidStatus(branchId, "opportunity", status))) {
-        return NextResponse.json({ error: `Invalid status: ${status}` }, { status: 400 });
+    const requestedStatus = body.status?.trim() || "";
+    let status: string;
+    if (requestedStatus) {
+      if (!(await isValidStatus(branchId, "opportunity", requestedStatus))) {
+        return NextResponse.json({ error: `Invalid status: ${requestedStatus}` }, { status: 400 });
       }
+      status = requestedStatus;
     } else {
       status = (await defaultStatusName(branchId, "opportunity")) || "New";
     }
@@ -282,6 +285,25 @@ export async function POST(request: Request) {
         recordUrl: `/opportunities/${opportunity.id}`,
       });
     }
+
+    await triggerWorkflowsSafe({
+      branchId,
+      entity: "opportunity",
+      triggerEvent: "CREATED",
+      recordId: opportunity.id,
+      recordLabel: label,
+      recordUrl: `/opportunities/${opportunity.id}`,
+      actorId: session.id,
+      actorName: session.name,
+      toStatus: opportunity.status,
+      priority: opportunity.priority,
+      value: opportunity.estimatedValue !== null ? Number(opportunity.estimatedValue) : null,
+      companyId: opportunity.companyId,
+      opportunityId: opportunity.id,
+      assigneeId: opportunity.ownerId,
+      assignedTo: opportunity.assignedTo,
+      dueDate: opportunity.bidDeadline ?? opportunity.closeDate,
+    });
 
     return NextResponse.json(
       projectOpportunityWithFinancials(opportunity, { canViewCost, canViewMargin }),

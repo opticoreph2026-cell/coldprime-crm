@@ -17,6 +17,7 @@ import {
 import { toDateOrNull } from "@/lib/opportunities/util";
 import { todayPH } from "@/lib/dates";
 import { formatManilaDateTime, notifyRecordUpdate } from "@/lib/notifications";
+import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 export async function GET(request: Request) {
   try {
@@ -422,6 +423,23 @@ export async function POST(request: Request) {
         dueAt: created.quotation.dueDate,
       });
     }
+
+    await triggerWorkflowsSafe({
+      branchId,
+      entity: "quotation",
+      triggerEvent: "CREATED",
+      recordId: created.quotation.id,
+      recordLabel: `${created.quotation.quoteNumber} - ${created.quotation.title}`,
+      recordUrl: `/quotations/${created.quotation.id}`,
+      actorId: session.id,
+      actorName: session.name,
+      toStatus: created.quotation.status,
+      priority: created.quotation.priority,
+      companyId: created.quotation.companyId,
+      opportunityId: created.quotation.opportunityId,
+      assigneeId: created.quotation.assigneeId ?? created.quotation.ownerId,
+      dueDate: created.quotation.dueDate,
+    });
 
     return NextResponse.json(
       {

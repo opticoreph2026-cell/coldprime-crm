@@ -8,7 +8,10 @@ import {
   Award,
   BadgeCheck,
   Building2,
+  ClipboardList,
   CornerDownLeft,
+  FileSpreadsheet,
+  FileText,
   FolderKanban,
   Inbox,
   Loader2,
@@ -18,6 +21,7 @@ import {
   ShoppingBag,
   Target,
   User,
+  Wrench,
 } from "lucide-react";
 import type { AppDefinition, QuickCreateAction } from "@/lib/apps";
 import type { SearchResultItem } from "@/app/api/search/route";
@@ -45,6 +49,10 @@ const ENTITY_META: Record<
   project: { label: "Project", icon: FolderKanban },
   vendor: { label: "Vendor", icon: ShoppingBag },
   item_master: { label: "Item Master", icon: Package },
+  invoice: { label: "Invoice", icon: FileText },
+  purchase_order: { label: "Purchase Order", icon: ClipboardList },
+  design_request: { label: "Design Request", icon: FileSpreadsheet },
+  service_ticket: { label: "Service Ticket", icon: Wrench },
 };
 
 export function CommandPalette({

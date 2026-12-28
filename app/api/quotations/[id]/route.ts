@@ -28,6 +28,7 @@ import {
   describeQuotationTransitionRule,
 } from "@/lib/quotations/transitions";
 import { evaluateQuotationApprovalPolicy } from "@/lib/quotations/approvals";
+import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 export async function GET(
   request: Request,
@@ -70,6 +71,9 @@ export async function GET(
         projects: {
           where: { deletedAt: null },
           select: { id: true, projectName: true, status: true },
+        },
+        documents: {
+          orderBy: [{ createdAt: "desc" }],
         },
         revisions: {
           orderBy: [{ revisionNumber: "desc" }],
@@ -624,6 +628,26 @@ export async function PUT(
         recordName: item.recordName,
         changeSummary: item.changeSummary,
         recordUrl: item.recordUrl,
+      });
+    }
+
+    if (existing.status !== updated.status) {
+      await triggerWorkflowsSafe({
+        branchId: existing.branchId,
+        entity: "quotation",
+        triggerEvent: "STATUS_CHANGE",
+        recordId: updated.id,
+        recordLabel: `${updated.quoteNumber} - ${updated.title}`,
+        recordUrl: `/quotations/${updated.id}`,
+        actorId: session.id,
+        actorName: session.name,
+        fromStatus: existing.status,
+        toStatus: updated.status,
+        priority: updated.priority,
+        companyId: updated.companyId,
+        opportunityId: updated.opportunityId,
+        assigneeId: updated.assigneeId ?? updated.ownerId,
+        dueDate: updated.dueDate,
       });
     }
 

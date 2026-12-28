@@ -70,7 +70,12 @@ describe("capability-driven app and tab visibility", () => {
       "competitor",
       "project",
       "activity",
+      "design-request",
+      "invoice",
+      "project-task",
+      "service-ticket",
     ]);
+    expect(staffActions).not.toContain("purchase-order");
 
     const readOnly = new Set<Capability>(["crm.read"]);
     const readOnlyActions = quickCreateForCapabilities(readOnly).map((action) => action.id);

@@ -8,6 +8,7 @@ import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { defaultStatusName, isValidStatus } from "@/lib/status";
+import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 export async function GET(request: Request) {
   try {
@@ -151,6 +152,23 @@ export async function POST(request: Request) {
     });
 
     await logAudit({ userId: session.id, branchId, action: "CREATE", entity: "project", entityId: project.id, details: { companyId, companyName: company.name, label: project.projectName } });
+
+    await triggerWorkflowsSafe({
+      branchId,
+      entity: "project",
+      triggerEvent: "CREATED",
+      recordId: project.id,
+      recordLabel: project.projectName,
+      recordUrl: `/projects/${project.id}`,
+      actorId: session.id,
+      actorName: session.name,
+      toStatus: project.status,
+      companyId: project.companyId,
+      opportunityId: project.opportunityId,
+      projectId: project.id,
+      assignedTo: project.assignedTo,
+      dueDate: project.targetCompletion,
+    });
 
     return NextResponse.json(project, { status: 201 });
   } catch (error) {

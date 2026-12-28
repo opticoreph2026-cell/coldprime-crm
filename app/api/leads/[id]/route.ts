@@ -11,6 +11,7 @@ import { conflictResponse } from "@/lib/concurrency";
 import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
+import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 export async function GET(
   request: Request,
@@ -209,6 +210,22 @@ export async function PUT(
           from: existing.status,
           to: lead.status,
         },
+      });
+      await triggerWorkflowsSafe({
+        branchId: existing.branchId,
+        entity: "lead",
+        triggerEvent: "STATUS_CHANGE",
+        recordId: id,
+        recordLabel: label,
+        recordUrl: `/leads/${id}`,
+        actorId: session.id,
+        actorName: session.name,
+        fromStatus: existing.status,
+        toStatus: lead.status,
+        priority: lead.priority,
+        companyId: lead.companyId,
+        leadId: id,
+        assignedTo: lead.assignedTo,
       });
     }
     return NextResponse.json(lead);

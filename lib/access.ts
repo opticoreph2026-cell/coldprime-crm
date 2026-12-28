@@ -291,6 +291,8 @@ export const ROUTE_ACCESS_MATRIX: readonly RouteAccessRule[] = [
   { path: "/api/workflows", methods: ["POST", "PUT", "DELETE"], access: "statuses.manage" },
   { path: "/api/custom-fields", methods: ["GET"], access: "crm.read" },
   { path: "/api/custom-fields", methods: ["POST", "DELETE"], access: "statuses.manage" },
+  { path: "/api/custom-fields/values", methods: ["GET"], access: "crm.read" },
+  { path: "/api/custom-fields/values", methods: ["PUT"], access: "crm.write" },
   { path: "/api/reports/custom", methods: ["GET"], access: "crm.read" },
   { path: "/api/reports/custom", methods: ["POST", "DELETE"], access: "crm.write" },
   { path: "/api/targets", methods: ["GET"], access: "crm.read" },

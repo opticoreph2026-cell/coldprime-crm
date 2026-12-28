@@ -36,6 +36,7 @@ import type {
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
 import { ActivityFeed } from "@/components/crm/activity-feed";
 import { DocumentsPanel } from "@/components/crm/documents-panel";
+import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
 import { fmtMoney } from "@/lib/format-number";
 import {
   Badge,
@@ -932,6 +933,8 @@ export default function CompanyDetailPage() {
             )}
           </section>
         </div>
+
+        <CustomFieldsPanel entity="company" recordId={company.id} className="mt-4" />
       </div>
 
       <Modal

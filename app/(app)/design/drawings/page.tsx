@@ -145,6 +145,8 @@ export default function DesignDrawingsPage() {
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("new") === "1") setModalOpen(true);
     void load();
   }, [load]);
 

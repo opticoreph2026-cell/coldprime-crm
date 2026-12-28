@@ -12,6 +12,7 @@ import { accessErrorResponse } from "@/lib/api-errors";
 import { toNumberOrNull } from "@/lib/opportunities/util";
 import { notifyRecordUpdate } from "@/lib/notifications";
 import { onOpportunityOutcome } from "@/lib/sales-automation";
+import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 const CLOSING_SEMANTICS = new Set(["won", "lost", "disqualified"]);
 
@@ -132,6 +133,25 @@ export async function POST(
         entity: "opportunity",
         entityId: id,
         details,
+      });
+      await triggerWorkflowsSafe({
+        branchId: existing.branchId,
+        entity: "opportunity",
+        triggerEvent: "STATUS_CHANGE",
+        recordId: id,
+        recordLabel: label,
+        recordUrl: `/opportunities/${id}`,
+        actorId: session.id,
+        actorName: session.name,
+        fromStatus: existing.status,
+        toStatus: body.status,
+        priority: opportunity.priority,
+        value: opportunity.estimatedValue !== null ? Number(opportunity.estimatedValue) : null,
+        companyId: existing.companyId,
+        opportunityId: id,
+        assigneeId: existing.ownerId,
+        assignedTo: existing.assignedTo,
+        dueDate: opportunity.bidDeadline ?? opportunity.closeDate,
       });
     }
     await logAudit({

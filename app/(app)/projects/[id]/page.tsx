@@ -21,6 +21,9 @@ import { HighlightsPanel } from "@/components/crm/highlights-panel";
 import { RecordPath } from "@/components/crm/record-path";
 import { ActivityFeed } from "@/components/crm/activity-feed";
 import { DocumentsPanel } from "@/components/crm/documents-panel";
+import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
+import { fmtMoney } from "@/lib/format-number";
+import { useCapabilities } from "@/components/shell/capabilities-context";
 import {
   Badge,
   Button,
@@ -64,6 +67,8 @@ function subStatusColor(value?: string | null): "green" | "red" | "yellow" | "bl
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const caps = useCapabilities();
+  const canViewCost = caps.has("cost.view");
   const [project, setProject] = useState<Project | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -502,6 +507,57 @@ export default function ProjectDetailPage() {
           </section>
         </div>
 
+        {project.summary360 && (
+          <section className="mb-4 rounded-md border border-line bg-white p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-[13px] font-semibold text-ink">Execution 360 Summary</h2>
+              <span className="text-[11px] text-ink-muted">Live Billing, Procurement, WBS & Service</span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Link
+                href={`/projects/billing?projectId=${encodeURIComponent(project.id)}`}
+                className="rounded border border-line/80 bg-[#fafaf9] p-3 hover:border-brand/50"
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Billing & Collections</div>
+                <div className="mt-1 text-[14px] font-semibold text-ink">{fmtMoney(project.summary360.collectedTotal)} collected</div>
+                <div className="text-[11.5px] text-ink-muted">
+                  of {fmtMoney(project.summary360.invoicedTotal)} invoiced ({project.summary360.milestonesInvoiced}/{project.summary360.milestonesTotal} milestones)
+                </div>
+              </Link>
+              <Link
+                href="/purchasing/purchase-orders"
+                className="rounded border border-line/80 bg-[#fafaf9] p-3 hover:border-brand/50"
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Purchase Orders</div>
+                <div className="mt-1 text-[14px] font-semibold text-ink">{project.summary360.openPoCount} open PO(s)</div>
+                <div className="text-[11.5px] text-ink-muted">
+                  {canViewCost && project.summary360.poTotalAmount !== undefined && project.summary360.poTotalAmount !== null
+                    ? `Committed: ${fmtMoney(project.summary360.poTotalAmount)}`
+                    : "Procurement tracking"}
+                </div>
+              </Link>
+              <Link
+                href={`/projects/schedule?projectId=${encodeURIComponent(project.id)}`}
+                className="rounded border border-line/80 bg-[#fafaf9] p-3 hover:border-brand/50"
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">WBS Schedule</div>
+                <div className="mt-1 text-[14px] font-semibold text-ink">{project.summary360.avgTaskProgress}% avg progress</div>
+                <div className="text-[11.5px] text-ink-muted">
+                  {project.summary360.tasksCompleted}/{project.summary360.tasksTotal} tasks completed
+                </div>
+              </Link>
+              <Link
+                href="/operations/service"
+                className="rounded border border-line/80 bg-[#fafaf9] p-3 hover:border-brand/50"
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Warranty & Service</div>
+                <div className="mt-1 text-[14px] font-semibold text-ink">{project.summary360.openTicketCount} open ticket(s)</div>
+                <div className="text-[11.5px] text-ink-muted">PMS & dispatch queue</div>
+              </Link>
+            </div>
+          </section>
+        )}
+
         <section className="mb-4 rounded-md border border-line bg-white p-4">
           <h2 className="mb-3 text-[13px] font-semibold text-ink">Activity timeline</h2>
           <ActivityFeed
@@ -520,6 +576,8 @@ export default function ProjectDetailPage() {
           defaultCategory="Other"
           emptyMessage="No documents attached to this project yet."
         />
+
+        <CustomFieldsPanel entity="project" recordId={project.id} className="mt-4" />
       </div>
 
       <Modal open={editOpen} title="Edit Project" onClose={() => setEditOpen(false)} width={640}>

@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { CONTACT_STATUSES } from "@/lib/enums";
 import { fmtMoney } from "@/lib/format-number";
 import type { Contact, Opportunity } from "@/lib/types";
+import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
 import {
   Badge,
   Button,
@@ -282,6 +283,8 @@ export default function ContactDetailPage() {
           </Table>
         )}
       </section>
+
+      <CustomFieldsPanel entity="contact" recordId={contact.id} className="mt-4" />
       </div>
 
       <Modal open={editOpen} title="Edit Contact" onClose={() => setEditOpen(false)}>

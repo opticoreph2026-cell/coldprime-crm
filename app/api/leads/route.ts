@@ -11,6 +11,7 @@ import { findCompanyDuplicates, leadCompanyMatchInput } from "@/lib/duplicates";
 import { logAudit } from "@/lib/audit";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
+import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 export async function GET(request: Request) {
   try {
@@ -104,11 +105,13 @@ export async function POST(request: Request) {
     if (body.type !== undefined && !isLeadType(body.type)) {
       return NextResponse.json({ error: `Invalid lead type: ${body.type}` }, { status: 400 });
     }
-    let status = body.status;
-    if (status !== undefined) {
-      if (!(await isValidStatus(branchId, "lead", status))) {
-        return NextResponse.json({ error: `Invalid status: ${status}` }, { status: 400 });
+    const requestedStatus = body.status?.trim() || "";
+    let status: string;
+    if (requestedStatus) {
+      if (!(await isValidStatus(branchId, "lead", requestedStatus))) {
+        return NextResponse.json({ error: `Invalid status: ${requestedStatus}` }, { status: 400 });
       }
+      status = requestedStatus;
     } else {
       status = (await defaultStatusName(branchId, "lead")) || "New";
     }
@@ -193,6 +196,22 @@ export async function POST(request: Request) {
         companyName: lead.companyName,
         label: lead.title || lead.companyName || lead.contactName || "Lead",
       },
+    });
+
+    await triggerWorkflowsSafe({
+      branchId,
+      entity: "lead",
+      triggerEvent: "CREATED",
+      recordId: lead.id,
+      recordLabel: lead.title || lead.companyName || lead.contactName || "Lead",
+      recordUrl: `/leads/${lead.id}`,
+      actorId: session.id,
+      actorName: session.name,
+      toStatus: lead.status,
+      priority: lead.priority,
+      companyId: lead.companyId,
+      leadId: lead.id,
+      assignedTo: lead.assignedTo,
     });
 
     return NextResponse.json({ ...lead, duplicates }, { status: 201 });
