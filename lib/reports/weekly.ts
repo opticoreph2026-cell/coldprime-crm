@@ -191,6 +191,7 @@ export async function buildWeeklyReport({
     planActivities,
     planOpportunities,
     statusDefinitions,
+    serviceTickets,
     branchRow,
     userRow,
     myNotes,
@@ -279,6 +280,22 @@ export async function buildWeeklyReport({
       where: { ...branchFilter, type: { in: ["opportunity", "lead"] }, isActive: true },
       select: { branchId: true, type: true, name: true, semantic: true, probability: true },
     }),
+    prisma.serviceTicket
+      ? prisma.serviceTicket.findMany({
+          where: {
+            ...branchFilter,
+            OR: [{ reportedAt: dateFilter }, { resolvedAt: dateFilter }],
+          },
+          select: {
+            id: true,
+            ticketNumber: true,
+            title: true,
+            status: true,
+            reportedAt: true,
+            resolvedAt: true,
+          },
+        })
+      : Promise.resolve([]),
     branchFilter.branchId
       ? prisma.branch.findUnique({ where: { id: branchFilter.branchId }, select: { name: true } })
       : Promise.resolve(null),
@@ -433,9 +450,10 @@ export async function buildWeeklyReport({
     const weekProjectsAdvanced = weekMoves.filter((m) => m.entity === "project");
     kpis.projectsAdvanced = weekProjectsAdvanced.length;
 
-    // Service tickets: zero until the module exists (REPORT_LIMITATIONS).
-    kpis.serviceTicketsOpened = 0;
-    kpis.serviceTicketsResolved = 0;
+    const weekTicketsOpened = serviceTickets.filter((t) => inWeek(w, t.reportedAt));
+    const weekTicketsResolved = serviceTickets.filter((t) => t.resolvedAt && inWeek(w, t.resolvedAt));
+    kpis.serviceTicketsOpened = weekTicketsOpened.length;
+    kpis.serviceTicketsResolved = weekTicketsResolved.length;
 
     const weekNote = notes.find((n) => n.weekStart >= w.weekStart && n.weekStart <= w.weekEnd);
 
@@ -451,7 +469,13 @@ export async function buildWeeklyReport({
       newLeads: weekOpportunities,
       newInquiries: weekInquiries,
       projectsAdvanced: weekProjectsAdvanced,
-      serviceTickets: [],
+      serviceTickets: weekTicketsOpened.map((t) => ({
+        id: t.id,
+        name: `${t.ticketNumber}: ${t.title}`,
+        sub: t.status,
+        at: t.reportedAt,
+        userName: null,
+      })),
       nextWeekPlan: planRows,
       note: weekNote
         ? { weekStart: weekNote.weekStart, highlights: weekNote.highlights, blockers: weekNote.blockers, userName: weekNote.user?.name || null }

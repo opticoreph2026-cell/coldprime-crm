@@ -159,6 +159,45 @@ async function main() {
     },
   });
 
+  await prisma.documentSequence.upsert({
+    where: { key: "design:DES" },
+    update: {},
+    create: {
+      id: "seq_des_des",
+      key: "design:DES",
+      prefix: "DES",
+      lastNumber: 0,
+      padWidth: 4,
+      description: "Design request sequence (DES0001+)",
+    },
+  });
+
+  await prisma.documentSequence.upsert({
+    where: { key: "po:PO" },
+    update: {},
+    create: {
+      id: "seq_po_po",
+      key: "po:PO",
+      prefix: "PO",
+      lastNumber: 0,
+      padWidth: 5,
+      description: "Purchasing purchase order sequence (PO00001+)",
+    },
+  });
+
+  await prisma.documentSequence.upsert({
+    where: { key: "srv:SRV" },
+    update: {},
+    create: {
+      id: "seq_srv_srv",
+      key: "srv:SRV",
+      prefix: "SRV",
+      lastNumber: 0,
+      padWidth: 4,
+      description: "Service ticket sequence (SRV0001+)",
+    },
+  });
+
   // Seed default branch profile settings leaving PCAB, VAT TIN, SEC Reg, and Terms blank
   for (const branch of [cebuBranch, manilaBranch]) {
     await prisma.branchProfile.upsert({

@@ -119,8 +119,8 @@ export const APPS: AppDefinition[] = [
     capability: "crm.read",
     tabs: [
       { id: "quotations", label: "Quotations", href: "/quotations", capability: "crm.read" },
-      { id: "drawings", label: "Drawings", href: plannedHref("design", "drawings"), planned: true },
-      { id: "costing", label: "Costing", href: plannedHref("design", "costing"), planned: true },
+      { id: "drawings", label: "Drawings & Take-Off", href: "/design/drawings", capability: "crm.read" },
+      { id: "costing", label: "Costing & VE", href: "/design/costing", capability: "cost.view" },
     ],
   },
   {
@@ -135,7 +135,7 @@ export const APPS: AppDefinition[] = [
       { id: "vendors", label: "Vendors", href: "/vendors", capability: "crm.read" },
       { id: "item-master", label: "Item Master", href: "/item-master", capability: "crm.read" },
       { id: "price-book", label: "Price Book", href: "/price-book", capability: "cost.view" },
-      { id: "purchase-orders", label: "Purchase Orders", href: plannedHref("purchasing", "purchase-orders"), planned: true },
+      { id: "purchase-orders", label: "Purchase Orders", href: "/purchasing/purchase-orders", capability: "cost.view" },
     ],
   },
   {
@@ -144,14 +144,13 @@ export const APPS: AppDefinition[] = [
     description: "Warehouses, crews, and service delivery",
     icon: Wrench,
     color: "#0b827c",
-    defaultHref: plannedHref("operations"),
-    planned: true,
+    defaultHref: "/operations/warehouses",
     capability: "crm.read",
     tabs: [
-      { id: "warehouses", label: "Warehouses", href: plannedHref("operations", "warehouses"), planned: true },
-      { id: "inventory", label: "Inventory", href: plannedHref("operations", "inventory"), planned: true },
-      { id: "crews", label: "Crews", href: plannedHref("operations", "crews"), planned: true },
-      { id: "service", label: "Service Tickets", href: plannedHref("operations", "service"), planned: true },
+      { id: "warehouses", label: "Warehouses", href: "/operations/warehouses", capability: "crm.read" },
+      { id: "inventory", label: "Inventory", href: "/operations/inventory", capability: "crm.read" },
+      { id: "crews", label: "Crews", href: "/operations/crews", capability: "crm.read" },
+      { id: "service", label: "Service Tickets", href: "/operations/service", capability: "crm.read" },
     ],
   },
   {
@@ -164,7 +163,9 @@ export const APPS: AppDefinition[] = [
     capability: "crm.read",
     tabs: [
       { id: "projects", label: "Projects", href: "/projects", capability: "crm.read" },
+      { id: "schedule", label: "Schedule", href: "/projects/schedule", capability: "crm.read" },
       { id: "reports", label: "Reports", href: "/reports", capability: "crm.read" },
+      { id: "report-builder", label: "Report Builder", href: "/reports/builder", capability: "crm.read" },
       { id: "billing", label: "Billing", href: "/projects/billing", capability: "crm.read" },
     ],
   },
@@ -197,6 +198,24 @@ export const APPS: AppDefinition[] = [
         label: "Company & Approvals",
         href: "/admin/company-setup",
         capability: "statuses.manage",
+      },
+      {
+        id: "automations",
+        label: "Automations",
+        href: "/admin/automations",
+        capability: "statuses.manage",
+      },
+      {
+        id: "custom-fields",
+        label: "Custom Fields",
+        href: "/admin/custom-fields",
+        capability: "statuses.manage",
+      },
+      {
+        id: "targets",
+        label: "Targets & Quotas",
+        href: "/admin/targets",
+        capability: "users.manage",
       },
       {
         id: "sequences",

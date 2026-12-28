@@ -256,6 +256,12 @@ export default function ProjectDetailPage() {
         actions={
           <>
             <Link
+              href={`/projects/schedule?projectId=${encodeURIComponent(project.id)}`}
+              className="btn btn-secondary btn-sm"
+            >
+              Schedule
+            </Link>
+            <Link
               href={`/projects/billing?projectId=${encodeURIComponent(project.id)}`}
               className="btn btn-secondary btn-sm"
             >
