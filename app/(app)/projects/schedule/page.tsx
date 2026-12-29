@@ -50,6 +50,7 @@ export default function ProjectSchedulePage() {
   const [projects, setProjects] = useState<Array<{ id: string; projectName: string }>>([]);
   const [users, setUsers] = useState<Array<{ id: string; name: string }>>([]);
   const [projectFilter, setProjectFilter] = useState("");
+  const [queryReady, setQueryReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
@@ -65,6 +66,7 @@ export default function ProjectSchedulePage() {
   });
 
   const load = useCallback(async () => {
+    if (!queryReady) return;
     setLoading(true);
     setError("");
     try {
@@ -88,11 +90,26 @@ export default function ProjectSchedulePage() {
     } finally {
       setLoading(false);
     }
-  }, [projectFilter]);
+  }, [queryReady, projectFilter]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("new") === "1") setOpen(true);
+    const pid = params.get("projectId") || "";
+    const isNew = params.get("new") === "1";
+    if (pid) {
+      setProjectFilter(pid);
+      setForm((prev) => ({ ...prev, projectId: pid }));
+    }
+    if (isNew) {
+      setOpen(true);
+      params.delete("new");
+      const qs = params.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+    }
+    setQueryReady(true);
+  }, []);
+
+  useEffect(() => {
     void load();
   }, [load]);
 

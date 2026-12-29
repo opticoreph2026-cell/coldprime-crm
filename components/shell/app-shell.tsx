@@ -273,14 +273,21 @@ export function AppShell({
   const switchBranch = async (branchId: string) => {
     setSwitching(true);
     try {
-      await fetch("/api/auth/switch-branch", {
+      const res = await fetch("/api/auth/switch-branch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ branchId: branchId || null }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error || "Failed to switch branch");
+        return;
+      }
       setMenu(null);
       router.refresh();
       window.location.reload();
+    } catch {
+      toast.error("Failed to switch branch");
     } finally {
       setSwitching(false);
     }

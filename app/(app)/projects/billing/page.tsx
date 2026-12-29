@@ -105,6 +105,7 @@ export default function ProjectBillingPage() {
   const [tab, setTab] = useState<TabKey>("invoices");
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectFilter, setProjectFilter] = useState("");
+  const [queryReady, setQueryReady] = useState(false);
   const [eInvoicingEnabled, setEInvoicingEnabled] = useState(false);
 
   const [milestones, setMilestones] = useState<MilestoneRow[]>([]);
@@ -162,11 +163,23 @@ export default function ProjectBillingPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const pid = params.get("projectId") || "";
-    if (pid) setProjectFilter(pid);
-    if (params.get("new") === "1") setInvOpen(true);
+    const isNew = params.get("new") === "1";
+    if (pid) {
+      setProjectFilter(pid);
+      setMsForm((prev) => ({ ...prev, projectId: pid }));
+      setInvForm((prev) => ({ ...prev, projectId: pid }));
+    }
+    if (isNew) {
+      setInvOpen(true);
+      params.delete("new");
+      const qs = params.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+    }
+    setQueryReady(true);
   }, []);
 
   const loadAll = useCallback(async () => {
+    if (!queryReady) return;
     setLoading(true);
     setError("");
     try {
@@ -177,7 +190,7 @@ export default function ProjectBillingPage() {
         fetch(`/api/billing/milestones${qs}`),
         fetch(`/api/billing/invoices${qs}`),
         fetch(`/api/billing/collections${qs}`),
-        fetch("/api/billing/withholding"),
+        fetch(`/api/billing/withholding${qs}`),
       ]);
 
       if (projRes.ok) {
@@ -209,7 +222,7 @@ export default function ProjectBillingPage() {
     } finally {
       setLoading(false);
     }
-  }, [projectFilter]);
+  }, [queryReady, projectFilter]);
 
   useEffect(() => {
     void loadAll();

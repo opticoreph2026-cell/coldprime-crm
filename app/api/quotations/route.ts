@@ -17,6 +17,7 @@ import {
 import { toDateOrNull } from "@/lib/opportunities/util";
 import { todayPH } from "@/lib/dates";
 import { formatManilaDateTime, notifyRecordUpdate } from "@/lib/notifications";
+import { syncOpportunityEstimatedValueFromQuotes } from "@/lib/sales-automation";
 import { triggerWorkflowsSafe } from "@/lib/workflow-engine";
 
 export async function GET(request: Request) {
@@ -363,20 +364,27 @@ export async function POST(request: Request) {
       const recomputed = await recomputeAndPersistRevision(
         tx,
         revision.id,
-        branchId,
+        effectiveBranchId,
         templateProfile
       );
+
+      if (linkedOpportunity) {
+        await syncOpportunityEstimatedValueFromQuotes(tx, linkedOpportunity.id);
+      }
 
       return {
         quotation,
         revision: recomputed.revision,
         findings: recomputed.findings,
+        effectiveBranchId,
       };
     });
 
+    const resolvedBranchId = created.effectiveBranchId;
+
     await logAudit({
       userId: session.id,
-      branchId,
+      branchId: resolvedBranchId,
       action: "CREATE",
       entity: "quotation",
       entityId: created.quotation.id,
@@ -391,7 +399,7 @@ export async function POST(request: Request) {
 
     if (linkedOpportunity?.ownerId && linkedOpportunity.ownerId !== session.id) {
       await notifyRecordUpdate({
-        branchId,
+        branchId: resolvedBranchId,
         recipientIds: [linkedOpportunity.ownerId],
         actorId: session.id,
         actorName: session.name,
@@ -407,7 +415,7 @@ export async function POST(request: Request) {
         ? ` — due ${formatManilaDateTime(created.quotation.dueDate)}`
         : "";
       await notifyRecordUpdate({
-        branchId,
+        branchId: resolvedBranchId,
         recipientIds: [created.quotation.assigneeId],
         includeBranchAdminsFallback: false,
         actorId: session.id,
@@ -425,7 +433,7 @@ export async function POST(request: Request) {
     }
 
     await triggerWorkflowsSafe({
-      branchId,
+      branchId: resolvedBranchId,
       entity: "quotation",
       triggerEvent: "CREATED",
       recordId: created.quotation.id,

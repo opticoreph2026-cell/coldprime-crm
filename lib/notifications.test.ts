@@ -6,6 +6,16 @@ const state = vi.hoisted(() => ({
     role: string;
     permissionSets: Array<{ set: { capabilities: Array<{ capability: string }> } }>;
   }>,
+  statusDefs: [] as Array<Record<string, unknown>>,
+  opps: [] as Array<Record<string, unknown>>,
+  activities: [] as Array<Record<string, unknown>>,
+  accreditations: [] as Array<Record<string, unknown>>,
+  quotations: [] as Array<Record<string, unknown>>,
+  invoices: [] as Array<Record<string, unknown>>,
+  purchaseOrders: [] as Array<Record<string, unknown>>,
+  designRequests: [] as Array<Record<string, unknown>>,
+  projectTasks: [] as Array<Record<string, unknown>>,
+  projectTaskQuery: null as Record<string, unknown> | null,
   created: [] as Array<Record<string, unknown>>,
 }));
 
@@ -17,6 +27,20 @@ vi.mock("@/lib/prisma", () => ({
           return state.users.filter((u) => where.id!.in!.includes(u.id));
         }
         return state.users;
+      }),
+    },
+    statusDefinition: { findMany: vi.fn(async () => state.statusDefs) },
+    opportunity: { findMany: vi.fn(async () => state.opps) },
+    activity: { findMany: vi.fn(async () => state.activities) },
+    accreditation: { findMany: vi.fn(async () => state.accreditations) },
+    quotation: { findMany: vi.fn(async () => state.quotations) },
+    invoice: { findMany: vi.fn(async () => state.invoices) },
+    purchaseOrder: { findMany: vi.fn(async () => state.purchaseOrders) },
+    designRequest: { findMany: vi.fn(async () => state.designRequests) },
+    projectTask: {
+      findMany: vi.fn(async (args: Record<string, unknown>) => {
+        state.projectTaskQuery = args;
+        return state.projectTasks;
       }),
     },
     notification: {
@@ -32,7 +56,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { notifyRecordUpdate } from "./notifications";
+import { notifyRecordUpdate, syncDeadlineNotifications } from "./notifications";
 
 describe("notifications FLS and actor exclusion", () => {
   beforeEach(() => {
@@ -83,5 +107,33 @@ describe("notifications FLS and actor exclusion", () => {
     expect(String(staffNotif?.body)).not.toContain("Margin");
     expect(String(adminNotif?.body)).toContain("COGS ₱700,000.00");
     expect(String(staffNotif?.body)).toContain("PHT");
+  });
+
+  it("syncDeadlineNotifications queries BLOCKED ProjectTasks and links with projectId", async () => {
+    state.projectTaskQuery = null;
+    state.projectTasks = [
+      {
+        id: "task-1",
+        branchId: "branch_cebu",
+        phase: "Ducting & Piping",
+        title: "Chilled water riser pressure test",
+        dueDate: new Date("2026-12-28T09:00:00Z"),
+        assigneeId: "eng-1",
+        project: { id: "proj-99", projectName: "Ayala Tower HVAC" },
+      },
+    ];
+
+    const count = await syncDeadlineNotifications({
+      branchId: "branch_cebu",
+      now: new Date("2026-12-29T01:00:00Z"),
+    });
+
+    expect(count).toBe(1);
+    expect((state.projectTaskQuery as unknown as { where?: { status?: { in?: string[] } } })?.where?.status?.in).toEqual([
+      "NOT_STARTED",
+      "IN_PROGRESS",
+      "BLOCKED",
+    ]);
+    expect(state.created[0]?.recordUrl).toBe("/projects/schedule?projectId=proj-99");
   });
 });

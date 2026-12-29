@@ -15,11 +15,13 @@ export async function GET(request: Request) {
     const branchFilter = await getBranchFilter();
     const { searchParams } = new URL(request.url);
     const invoiceId = searchParams.get("invoiceId") || undefined;
+    const projectId = searchParams.get("projectId") || undefined;
 
     const rows = await prisma.withholdingTaxRecord.findMany({
       where: {
         ...branchFilter,
         ...(invoiceId ? { invoiceId } : {}),
+        ...(projectId ? { invoice: { projectId, deletedAt: null } } : {}),
       },
       include: {
         invoice: { select: { id: true, invoiceNumber: true, projectId: true } },

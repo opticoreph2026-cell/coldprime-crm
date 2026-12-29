@@ -85,6 +85,7 @@ export async function POST(request: Request) {
 
           const existing = await prisma.company.findFirst({
             where: {
+              deletedAt: null,
               OR: [
                 { name: { equals: row.company, mode: Prisma.QueryMode.insensitive } },
                 ...(row.email ? [{ email: { equals: row.email, mode: Prisma.QueryMode.insensitive } }] : []),

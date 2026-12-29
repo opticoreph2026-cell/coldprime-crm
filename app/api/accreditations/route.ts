@@ -8,6 +8,7 @@ import { parseOr400, readJson } from "@/lib/validations";
 import { accreditationCreateSchema } from "@/lib/validations/accreditation";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
+import { notifyRecordUpdate } from "@/lib/notifications";
 import { onAccreditationUpdated } from "@/lib/sales-automation";
 
 export async function GET(request: Request) {
@@ -121,7 +122,7 @@ export async function POST(request: Request) {
         ? now
         : null;
 
-    const accreditation = await prisma.$transaction(async (tx) => {
+    const txResult = await prisma.$transaction(async (tx) => {
       const created = await tx.accreditation.create({
         data: {
           branchId,
@@ -136,21 +137,37 @@ export async function POST(request: Request) {
         },
       });
 
-      if (status === "ACCREDITED") {
-        await onAccreditationUpdated({
-          tx,
-          branchId,
-          actorId: session.id,
-          actorName: session.name,
-          companyId: company.id,
-          companyName: company.name,
-          newStatus: status,
-          previousStatus: "NOT_STARTED",
-        });
-      }
+      const auto =
+        status === "ACCREDITED"
+          ? await onAccreditationUpdated({
+              tx,
+              branchId,
+              actorId: session.id,
+              actorName: session.name,
+              companyId: company.id,
+              companyName: company.name,
+              newStatus: status,
+              previousStatus: "NOT_STARTED",
+            })
+          : { companyPromoted: false, notifyQueue: [] };
 
-      return created;
+      return {
+        accreditation: created,
+        companyPromoted: auto.companyPromoted,
+        notifyQueue: auto.notifyQueue,
+      };
     });
+
+    const { accreditation, companyPromoted, notifyQueue } = txResult;
+
+    for (const notice of notifyQueue) {
+      await notifyRecordUpdate({
+        branchId,
+        actorId: session.id,
+        actorName: session.name,
+        ...notice,
+      });
+    }
 
     await logAudit({
       userId: session.id,
@@ -183,7 +200,7 @@ export async function POST(request: Request) {
       });
     }
 
-    return NextResponse.json(accreditation, { status: 201 });
+    return NextResponse.json({ ...accreditation, companyPromoted }, { status: 201 });
   } catch (error) {
     const denied = accessErrorResponse(error);
     if (denied) return denied;

@@ -3,12 +3,12 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { useSession } from "next-auth/react";
 import { ArrowLeft, ExternalLink, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import type { Vendor, VendorContact, VendorMaterial, Document } from "@/lib/types";
 import { DOCUMENT_CATEGORIES } from "@/lib/enums";
 import { priceValidity } from "@/lib/dates";
+import { useCapabilities } from "@/components/shell/capabilities-context";
 import {
   Badge,
   Button,
@@ -48,8 +48,8 @@ function ValidityBadge({ value }: { value?: string | null }) {
 
 export default function VendorDetailPage() {
   const { id } = useParams();
-  const { data: session } = useSession();
-  const canSeeCost = session?.user?.role === "BRANCH_ADMIN" || session?.user?.role === "HEAD_ADMIN";
+  const caps = useCapabilities();
+  const canSeeCost = caps.has("cost.view");
   const [vendor, setVendor] = useState<Vendor | null>(null);
   const [contacts, setContacts] = useState<VendorContact[]>([]);
   const [materials, setMaterials] = useState<VendorMaterial[]>([]);
@@ -112,7 +112,7 @@ export default function VendorDetailPage() {
     setError("");
     try {
       const res = await fetch(
-        contactModal.id ? `/api/vendors/${id}/contacts/${contactModal.id}` : `/api/vendors/${id}/contacts`,
+        contactModal.id ? `/api/vendors/contacts/${contactModal.id}` : `/api/vendors/${id}/contacts`,
         {
           method: contactModal.id ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
@@ -157,7 +157,7 @@ export default function VendorDetailPage() {
     setError("");
     try {
       const res = await fetch(
-        materialModal.id ? `/api/vendors/${id}/materials/${materialModal.id}` : `/api/vendors/${id}/materials`,
+        materialModal.id ? `/api/vendors/materials/${materialModal.id}` : `/api/vendors/${id}/materials`,
         {
           method: materialModal.id ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, resolveBranchForParents } from "@/lib/branch";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { parseOr400, readJson } from "@/lib/validations";
@@ -78,20 +78,44 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireRouteAccess(request, "POST");
-    let branchId = await requireBranchId();
 
     const parsed = parseOr400(purchaseOrderCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
 
-    const vendor = await prisma.vendor.findFirst({
-      where: { id: body.vendorId },
-      select: { id: true, branchId: true, name: true },
-    });
+    const [vendor, project, quotation] = await Promise.all([
+      prisma.vendor.findFirst({
+        where: { id: body.vendorId },
+        select: { id: true, branchId: true, name: true },
+      }),
+      body.projectId
+        ? prisma.project.findFirst({
+            where: { id: body.projectId, deletedAt: null },
+            select: { id: true, branchId: true },
+          })
+        : Promise.resolve(null),
+      body.quotationId
+        ? prisma.quotation.findFirst({
+            where: { id: body.quotationId, deletedAt: null },
+            select: { id: true, branchId: true },
+          })
+        : Promise.resolve(null),
+    ]);
     if (!vendor) {
       return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
     }
-    branchId = vendor.branchId;
+    if (body.projectId && !project) {
+      return NextResponse.json({ error: "Project not found" }, { status: 400 });
+    }
+    if (body.quotationId && !quotation) {
+      return NextResponse.json({ error: "Quotation not found" }, { status: 400 });
+    }
+
+    const branchId = await resolveBranchForParents(session, [
+      vendor.branchId,
+      project?.branchId,
+      quotation?.branchId,
+    ]);
 
     const lineValues = body.lines.map((l) => {
       const qty = Number(l.qtyOrdered);

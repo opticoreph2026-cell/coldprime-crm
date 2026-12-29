@@ -103,17 +103,38 @@ export async function PUT(
       version: { increment: 1 },
     };
 
-    if (body.version !== undefined) {
-      const res = await prisma.invoice.updateMany({
-        where: { id, version: body.version, deletedAt: null },
-        data: updateData,
-      });
-      if (res.count === 0) return conflictResponse("invoice");
-    } else {
-      await prisma.invoice.update({ where: { id }, data: updateData });
-    }
+    const fresh = await prisma.$transaction(async (tx) => {
+      if (body.version !== undefined) {
+        const res = await tx.invoice.updateMany({
+          where: { id, version: body.version, deletedAt: null },
+          data: updateData,
+        });
+        if (res.count === 0) return null;
+      } else {
+        await tx.invoice.update({ where: { id }, data: updateData });
+      }
 
-    const fresh = await prisma.invoice.findUniqueOrThrow({ where: { id } });
+      if (body.status === "VOID" && existing.status !== "VOID" && existing.milestoneId) {
+        const otherActive = await tx.invoice.count({
+          where: {
+            milestoneId: existing.milestoneId,
+            id: { not: id },
+            deletedAt: null,
+            status: { not: "VOID" },
+          },
+        });
+        if (otherActive === 0) {
+          await tx.billingMilestone.update({
+            where: { id: existing.milestoneId },
+            data: { status: "PENDING" },
+          });
+        }
+      }
+
+      return tx.invoice.findUniqueOrThrow({ where: { id } });
+    });
+
+    if (!fresh) return conflictResponse("invoice");
 
     await logAudit({
       userId: session.id,
@@ -168,9 +189,27 @@ export async function DELETE(
       );
     }
 
-    await prisma.invoice.update({
-      where: { id },
-      data: { deletedAt: new Date(), status: "VOID", version: { increment: 1 } },
+    await prisma.$transaction(async (tx) => {
+      await tx.invoice.update({
+        where: { id },
+        data: { deletedAt: new Date(), status: "VOID", version: { increment: 1 } },
+      });
+      if (existing.milestoneId) {
+        const otherActive = await tx.invoice.count({
+          where: {
+            milestoneId: existing.milestoneId,
+            id: { not: id },
+            deletedAt: null,
+            status: { not: "VOID" },
+          },
+        });
+        if (otherActive === 0) {
+          await tx.billingMilestone.update({
+            where: { id: existing.milestoneId },
+            data: { status: "PENDING" },
+          });
+        }
+      }
     });
 
     await logAudit({

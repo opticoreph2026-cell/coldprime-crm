@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, resolveBranchForParents } from "@/lib/branch";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { parseOr400, readJson } from "@/lib/validations";
@@ -71,19 +71,33 @@ export async function POST(request: Request) {
   try {
     const session = await requireRouteAccess(request, "POST");
     const canViewCost = session.capabilities.has("cost.view");
-    let branchId = await requireBranchId();
 
     const parsed = parseOr400(designRequestCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
 
-    if (body.opportunityId) {
-      const opp = await prisma.opportunity.findFirst({
-        where: { id: body.opportunityId, deletedAt: null },
-        select: { branchId: true },
-      });
-      if (opp) branchId = opp.branchId;
+    const [opp, comp] = await Promise.all([
+      body.opportunityId
+        ? prisma.opportunity.findFirst({
+            where: { id: body.opportunityId, deletedAt: null },
+            select: { branchId: true },
+          })
+        : Promise.resolve(null),
+      body.companyId
+        ? prisma.company.findFirst({
+            where: { id: body.companyId, deletedAt: null },
+            select: { branchId: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    if (body.opportunityId && !opp) {
+      return NextResponse.json({ error: "Opportunity not found" }, { status: 400 });
     }
+    if (body.companyId && !comp) {
+      return NextResponse.json({ error: "Company not found" }, { status: 400 });
+    }
+
+    const branchId = await resolveBranchForParents(session, [opp?.branchId, comp?.branchId]);
 
     const created = await prisma.$transaction(async (tx) => {
       const alloc = await allocateDocumentNumber("design:DES", tx);

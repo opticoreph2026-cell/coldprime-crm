@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, resolveBranchForParents } from "@/lib/branch";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { parseOr400, readJson } from "@/lib/validations";
@@ -44,19 +44,21 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await requireRouteAccess(request, "POST");
-    let branchId = await requireBranchId();
+    const session = await requireRouteAccess(request, "POST");
     const parsed = parseOr400(crewSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
 
-    if (body.projectId) {
-      const p = await prisma.project.findFirst({
-        where: { id: body.projectId, deletedAt: null },
-        select: { branchId: true },
-      });
-      if (p) branchId = p.branchId;
+    const proj = body.projectId
+      ? await prisma.project.findFirst({
+          where: { id: body.projectId, deletedAt: null },
+          select: { branchId: true },
+        })
+      : null;
+    if (body.projectId && !proj) {
+      return NextResponse.json({ error: "Project not found" }, { status: 404 });
     }
+    const branchId = await resolveBranchForParents(session, [proj?.branchId]);
 
     const created = await prisma.crewAssignment.create({
       data: {

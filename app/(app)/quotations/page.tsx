@@ -138,6 +138,12 @@ function QuotationsPageContent() {
         companyId: companyParam || prev.companyId,
       }));
       setCreateOpen(true);
+      const next = new URLSearchParams(window.location.search);
+      next.delete("opportunityId");
+      next.delete("companyId");
+      next.delete("new");
+      const qs = next.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
     }
   }, [searchParams]);
 

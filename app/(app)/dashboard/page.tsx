@@ -174,7 +174,31 @@ export default function DashboardPage() {
   const router = useRouter();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [error, setError] = useState("");
-  const branchName = session?.user?.branchName || "All Branches";
+  const [activeBranchLabel, setActiveBranchLabel] = useState<string>("");
+
+  const isHeadAdmin = session?.user?.role === "HEAD_ADMIN";
+  const activeBranchId = session?.user?.activeBranchId ?? null;
+  const branchName = activeBranchId
+    ? activeBranchLabel || session?.user?.branchName || "Branch"
+    : isHeadAdmin
+      ? "All Branches"
+      : session?.user?.branchName || "All Branches";
+
+  useEffect(() => {
+    if (!activeBranchId) {
+      setActiveBranchLabel("");
+      return;
+    }
+    fetch("/api/branches")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        const matched = Array.isArray(res?.data)
+          ? res.data.find((b: { id: string; name: string }) => b.id === activeBranchId)
+          : null;
+        if (matched?.name) setActiveBranchLabel(matched.name);
+      })
+      .catch(() => {});
+  }, [activeBranchId]);
 
   const loadDashboard = useCallback(async () => {
     setError("");

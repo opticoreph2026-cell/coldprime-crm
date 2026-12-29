@@ -535,7 +535,7 @@ export async function syncDeadlineNotifications(options: {
   const projectTasks = await prisma.projectTask.findMany({
     where: {
       ...branchWhere,
-      status: { in: ["NOT_STARTED", "IN_PROGRESS", "DELAYED"] },
+      status: { in: ["NOT_STARTED", "IN_PROGRESS", "BLOCKED"] },
       dueDate: { gte: lookbackStart, lte: lookaheadEnd },
     },
     select: {
@@ -562,7 +562,7 @@ export async function syncDeadlineNotifications(options: {
         severity: overdue ? "critical" : "warning",
         title: `Schedule task ${overdue ? "overdue" : "due"}: ${task.project.projectName}`,
         body: `[${task.phase}] ${task.title} ${overdue ? "is overdue" : "is due"} (${formatManilaDateTime(task.dueDate)}).`,
-        recordUrl: `/projects/schedule`,
+        recordUrl: `/projects/schedule?projectId=${encodeURIComponent(task.project.id)}`,
         dueAt: task.dueDate,
         dedupeKey: `deadline:task:${task.id}:${today}`,
       });

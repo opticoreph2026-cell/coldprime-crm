@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { normalizeCustomFieldValues } from "@/lib/custom-fields";
-import { ACTIVITY_STATUSES } from "@/lib/enums";
+import { ACTIVITY_STATUSES, DOCUMENT_CATEGORIES } from "@/lib/enums";
 import { convertLeadInTransaction } from "@/lib/leads/convert";
 import { evaluateWorkflowRules, matchesWorkflowCondition } from "@/lib/workflow-engine";
 
@@ -13,6 +13,24 @@ const state = vi.hoisted(() => ({
   contactRecord: { id: "cont-cebu", branchId: "cebu" } as Record<string, unknown> | null,
   workflowRules: [] as Record<string, unknown>[],
   createdActivity: null as Record<string, unknown> | null,
+  createdDesignRequest: null as Record<string, unknown> | null,
+  createdDocument: null as Record<string, unknown> | null,
+  milestoneStatusUpdated: null as string | null,
+  invoiceRecord: {
+    id: "inv-1",
+    branchId: "cebu",
+    invoiceNumber: "SI-0001",
+    status: "ISSUED",
+    milestoneId: "ms-1",
+    eInvoiceStatus: "NOT_APPLICABLE",
+    subtotalNet: 100000,
+    vatAmount: 12000,
+    grossAmount: 112000,
+    cwtExpected: 0,
+    amountCollected: 0,
+    cwtCollected: 0,
+    version: 1,
+  } as Record<string, unknown> | null,
   statusDefs: [
     { name: "New Lead", semantic: "open", probability: 10, sortOrder: 10 },
     { name: "Qualified", semantic: "open", probability: 25, sortOrder: 20 },
@@ -92,12 +110,53 @@ vi.mock("@/lib/prisma", () => ({
     auditLog: {
       create: vi.fn(async () => ({ id: "audit-1" })),
     },
+    documentSequence: {
+      findUnique: vi.fn(async () => ({ key: "design:DES", prefix: "DES", lastNumber: 1, padWidth: 4 })),
+    },
+    $queryRaw: vi.fn(async () => [{ prefix: "DES", last_number: 2, pad_width: 4 }]),
+    $transaction: vi.fn(async (arg: unknown) => {
+      if (typeof arg === "function") {
+        const self = await import("@/lib/prisma");
+        return (arg as (tx: unknown) => Promise<unknown>)(self.prisma);
+      }
+      return arg;
+    }),
+    designRequest: {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        state.createdDesignRequest = { id: "dr-new", ...data, scheduleItems: [] };
+        return state.createdDesignRequest;
+      }),
+    },
+    document: {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        state.createdDocument = { id: "doc-new", ...data };
+        return state.createdDocument;
+      }),
+    },
+    invoice: {
+      findFirst: vi.fn(async () => state.invoiceRecord),
+      update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        state.invoiceRecord = { ...state.invoiceRecord, ...data };
+        return state.invoiceRecord;
+      }),
+      findUniqueOrThrow: vi.fn(async () => state.invoiceRecord),
+      count: vi.fn(async () => 0),
+    },
+    billingMilestone: {
+      update: vi.fn(async ({ data }: { data: { status?: string } }) => {
+        state.milestoneStatusUpdated = data.status ?? null;
+        return { id: "ms-1", status: data.status };
+      }),
+    },
   },
 }));
 
 import { proxy } from "../proxy";
 import { POST as postOpportunity } from "../app/api/opportunities/route";
 import { GET as getCustomValues, PUT as putCustomValues } from "../app/api/custom-fields/values/route";
+import { POST as postDesignRequest } from "../app/api/design-requests/route";
+import { POST as postDocument } from "../app/api/documents/route";
+import { PUT as putInvoice } from "../app/api/billing/invoices/[id]/route";
 
 function signIn(role: "HEAD_ADMIN" | "BRANCH_ADMIN" | "STAFF" = "STAFF") {
   state.session = { user: { id: "user-1" } };
@@ -400,5 +459,52 @@ describe("runtime API regressions", () => {
       companyId: "comp-1",
       contactId: "cont-1",
     });
+  });
+
+  it("enforces resolveBranchForParents on design-requests & documents across branches", async () => {
+    signIn("STAFF");
+    state.companyRecord = { id: "comp-manila", branchId: "manila", name: "Manila Corp" };
+
+    const blocked = await postDesignRequest(
+      new Request("http://localhost/api/design-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Cross-branch design", companyId: "comp-manila" }),
+      })
+    );
+    expect(blocked.status).toBe(400);
+
+    signIn("HEAD_ADMIN");
+    state.user = { ...state.user, branchId: "cebu", activeBranchId: null };
+    state.createdDocument = null;
+    const docRes = await postDocument(
+      new Request("http://localhost/api/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category: DOCUMENT_CATEGORIES[0],
+          fileName: "chiller-spec.pdf",
+          fileUrl: "https://example.com/chiller-spec.pdf",
+          companyId: "comp-manila",
+        }),
+      })
+    );
+    expect(docRes.status).toBe(201);
+    const docBody = await docRes.json();
+    expect(docBody.branchId).toBe("manila");
+  });
+
+  it("reverts linked BillingMilestone back to PENDING when invoice is voided", async () => {
+    state.milestoneStatusUpdated = null;
+    const res = await putInvoice(
+      new Request("http://localhost/api/billing/invoices/inv-1", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "VOID" }),
+      }),
+      { params: Promise.resolve({ id: "inv-1" }) }
+    );
+    expect(res.status).toBe(200);
+    expect(state.milestoneStatusUpdated).toBe("PENDING");
   });
 });

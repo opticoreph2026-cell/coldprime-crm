@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getBranchFilter, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, resolveBranchForParents } from "@/lib/branch";
 import { requireRouteAccess } from "@/lib/access-server";
 import { accessErrorResponse } from "@/lib/api-errors";
 import { parseOr400, readJson } from "@/lib/validations";
@@ -48,17 +48,27 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireRouteAccess(request, "POST");
-    let branchId = await requireBranchId();
     const parsed = parseOr400(ticketCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
 
-    const comp = await prisma.company.findFirst({
-      where: { id: body.companyId, deletedAt: null },
-      select: { branchId: true },
-    });
+    const [comp, proj] = await Promise.all([
+      prisma.company.findFirst({
+        where: { id: body.companyId, deletedAt: null },
+        select: { branchId: true },
+      }),
+      body.projectId
+        ? prisma.project.findFirst({
+            where: { id: body.projectId, deletedAt: null },
+            select: { branchId: true },
+          })
+        : Promise.resolve(null),
+    ]);
     if (!comp) return NextResponse.json({ error: "Company not found" }, { status: 404 });
-    branchId = comp.branchId;
+    if (body.projectId && !proj) {
+      return NextResponse.json({ error: "Project not found" }, { status: 400 });
+    }
+    const branchId = await resolveBranchForParents(session, [comp.branchId, proj?.branchId]);
 
     const created = await prisma.$transaction(async (tx) => {
       const alloc = await allocateDocumentNumber("srv:SRV", tx);

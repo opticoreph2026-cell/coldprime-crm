@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma, CompanyType } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, requireBranchId, resolveBranchForParents } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { isValidStatus } from "@/lib/status";
 import { isCompanyType } from "@/lib/enums";
@@ -92,7 +92,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireRouteAccess(request, "POST");
-    const branchId = await requireBranchId();
 
     const parsed = parseOr400(companyCreateRequestSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
@@ -107,18 +106,25 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: `Invalid company type: ${type}` }, { status: 400 });
     }
 
+    let parentBranchId: string | null = null;
+    if (parentCompanyId) {
+      const parent = await prisma.company.findFirst({
+        where: { id: parentCompanyId, deletedAt: null },
+        select: { id: true, branchId: true },
+      });
+      if (!parent) return NextResponse.json({ error: "Parent company not found" }, { status: 400 });
+      parentBranchId = parent.branchId;
+    }
+
+    const branchId = parentCompanyId
+      ? await resolveBranchForParents(session, [parentBranchId])
+      : await requireBranchId();
+
     if (status && !(await isValidStatus(branchId, "company", status))) {
       return NextResponse.json({ error: `Invalid status: ${status}` }, { status: 400 });
     }
     if (industry && !(await isValidStatus(branchId, "industry", industry))) {
       return NextResponse.json({ error: `Invalid industry: ${industry}` }, { status: 400 });
-    }
-    if (parentCompanyId) {
-      const parent = await prisma.company.findFirst({
-        where: { id: parentCompanyId, branchId, deletedAt: null },
-        select: { id: true },
-      });
-      if (!parent) return NextResponse.json({ error: "Parent company not found in your branch" }, { status: 400 });
     }
 
     const phones = [mobile1, mobile2, mobile3, landline1, landline2, landline3]
