@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, resolveBranchForParents } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { projectCreateSchema } from "@/lib/validations/project";
 import { logAudit } from "@/lib/audit";
@@ -19,8 +19,8 @@ export async function GET(request: Request) {
     const search = searchParams.get("search") || "";
     const status = searchParams.get("status") || "";
     const companyId = searchParams.get("companyId") || "";
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "50");
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1") || 1);
+    const limit = Math.min(1000, Math.max(1, parseInt(searchParams.get("limit") || "50") || 50));
     const offset = (page - 1) * limit;
 
     const where: Prisma.ProjectWhereInput = { ...branchFilter, deletedAt: null };
@@ -63,8 +63,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireRouteAccess(request, "POST");
-    const branchId = await requireBranchId();
-
     const parsed = parseOr400(projectCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
@@ -78,43 +76,31 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Company and project name are required" }, { status: 400 });
     }
 
-    // Verify company belongs to same branch
-    const company = await prisma.company.findFirst({
-      where: { id: companyId, deletedAt: null },
-      select: { branchId: true, name: true },
-    });
-    if (!company || company.branchId !== branchId) {
-      return NextResponse.json({ error: "Company not found in your branch" }, { status: 400 });
+    const [company, contact, opp, quote] = await Promise.all([
+      prisma.company.findFirst({ where: { id: companyId, deletedAt: null }, select: { branchId: true, name: true } }),
+      contactId ? prisma.contact.findFirst({ where: { id: contactId, deletedAt: null }, select: { branchId: true } }) : Promise.resolve(null),
+      opportunityId ? prisma.opportunity.findFirst({ where: { id: opportunityId, deletedAt: null }, select: { branchId: true } }) : Promise.resolve(null),
+      quotationId ? prisma.quotation.findFirst({ where: { id: quotationId, deletedAt: null }, select: { branchId: true } }) : Promise.resolve(null),
+    ]);
+    if (!company) {
+      return NextResponse.json({ error: "Company not found" }, { status: 404 });
+    }
+    if (contactId && !contact) {
+      return NextResponse.json({ error: "Contact not found" }, { status: 400 });
+    }
+    if (opportunityId && !opp) {
+      return NextResponse.json({ error: "Opportunity not found" }, { status: 400 });
+    }
+    if (quotationId && !quote) {
+      return NextResponse.json({ error: "Quotation not found" }, { status: 400 });
     }
 
-    // Verify contact belongs to same branch (if provided)
-    if (contactId) {
-      const contact = await prisma.contact.findFirst({
-        where: { id: contactId, deletedAt: null },
-        select: { branchId: true },
-      });
-      if (!contact || contact.branchId !== branchId) {
-        return NextResponse.json({ error: "Contact not found in your branch" }, { status: 400 });
-      }
-    }
-    if (opportunityId) {
-      const opp = await prisma.opportunity.findFirst({
-        where: { id: opportunityId, branchId, deletedAt: null },
-        select: { id: true },
-      });
-      if (!opp) {
-        return NextResponse.json({ error: "Opportunity not found in your branch" }, { status: 400 });
-      }
-    }
-    if (quotationId) {
-      const quote = await prisma.quotation.findFirst({
-        where: { id: quotationId, branchId, deletedAt: null },
-        select: { id: true },
-      });
-      if (!quote) {
-        return NextResponse.json({ error: "Quotation not found in your branch" }, { status: 400 });
-      }
-    }
+    const branchId = await resolveBranchForParents(session, [
+      company.branchId,
+      contact?.branchId,
+      opp?.branchId,
+      quote?.branchId,
+    ]);
 
     let resolvedStatus = status?.trim() || "";
     if (resolvedStatus) {

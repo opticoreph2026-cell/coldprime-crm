@@ -49,7 +49,7 @@ import {
 
 type View = "all" | "my" | "calendar";
 
-const TYPES = [
+const DEFAULT_ACTIVITY_TYPES = [
   "Phone Call",
   "Email",
   "SMS",
@@ -61,9 +61,6 @@ const TYPES = [
   "Quotation Follow-Up",
   "Accreditation Follow-Up",
   "Data Gathering",
-  "Task",
-  "Event",
-  "Note",
   "Other",
 ];
 
@@ -85,15 +82,6 @@ const CATEGORY_DEFAULT_TYPE: Record<string, string> = {
   event: "Event",
 };
 
-const CATEGORY_BADGE: Record<string, string> = {
-  call: "blue",
-  email: "blue",
-  meeting: "green",
-  task: "yellow",
-  note: "gray",
-  event: "purple",
-};
-
 const CATEGORY_TONE: Record<string, string> = {
   call: "blue",
   email: "blue",
@@ -102,6 +90,7 @@ const CATEGORY_TONE: Record<string, string> = {
   note: "gray",
   event: "purple",
 };
+const CATEGORY_BADGE = CATEGORY_TONE;
 
 const RECURRENCE_LABELS: Record<string, string> = {
   daily: "Daily",
@@ -196,6 +185,7 @@ export default function ActivitiesPage() {
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
+  const [activityTypes, setActivityTypes] = useState<string[]>(DEFAULT_ACTIVITY_TYPES);
   const [profileId, setProfileId] = useState("");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -240,16 +230,15 @@ export default function ActivitiesPage() {
       if (debouncedSearch) params.set("search", debouncedSearch);
       if (categoryFilter) params.set("category", categoryFilter);
       if (statusFilter) params.set("status", statusFilter);
-      if (view === "my" && profileId) {
-        params.set("assigneeId", profileId);
-        params.set("limit", "200");
+      if (view === "my" && !profileId) {
+        return;
       }
       if (view === "my") {
+        params.set("assigneeId", profileId);
+        params.set("limit", "200");
         const [actRes, qRes] = await Promise.all([
           fetch(`/api/activities?${params}`),
-          profileId
-            ? fetch(`/api/quotations?assigneeId=${encodeURIComponent(profileId)}&limit=100`)
-            : Promise.resolve(null),
+          fetch(`/api/quotations?assigneeId=${encodeURIComponent(profileId)}&limit=100`),
         ]);
         const data = await actRes.json();
         if (!actRes.ok) {
@@ -323,15 +312,25 @@ export default function ActivitiesPage() {
         }
       })
       .catch(() => {});
+    fetch("/api/status-definitions?type=activity")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => {
+        if (Array.isArray(d) && d.length > 0) {
+          setActivityTypes(d.map((s: { name: string }) => s.name));
+        }
+      })
+      .catch(() => {});
     fetch("/api/users/assignable")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (Array.isArray(d?.data)) {
-          setUsers(
-            d.data
-              .filter((user: { isActive?: boolean }) => user.isActive !== false)
-              .map((user: { id: string; name: string }) => ({ id: user.id, name: user.name }))
-          );
+          const list = d.data
+            .filter((user: { isActive?: boolean }) => user.isActive !== false)
+            .map((user: { id: string; name: string }) => ({ id: user.id, name: user.name }));
+          setUsers((prev) => {
+            const seen = new Set(list.map((u: UserOption) => u.id));
+            return [...list, ...prev.filter((u) => !seen.has(u.id))];
+          });
         }
       })
       .catch(() => {});
@@ -1008,7 +1007,10 @@ export default function ActivitiesPage() {
                 value={form.type}
                 onChange={(e) => setForm({ ...form, type: e.target.value })}
               >
-                {TYPES.map((t) => (
+                {(activityTypes.includes(form.type)
+                  ? activityTypes
+                  : [form.type, ...activityTypes].filter(Boolean)
+                ).map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </select>

@@ -42,10 +42,16 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const sessionToken = request.cookies.get("authjs.session-token")?.value
-    || request.cookies.get("__Secure-authjs.session-token")?.value;
+  const hasSessionCookie =
+    Boolean(request.cookies.get("authjs.session-token")?.value) ||
+    Boolean(request.cookies.get("__Secure-authjs.session-token")?.value) ||
+    Boolean(request.cookies.get("authjs.session-token.0")?.value) ||
+    Boolean(request.cookies.get("__Secure-authjs.session-token.0")?.value);
 
-  if (!sessionToken) {
+  if (!hasSessionCookie) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("callbackUrl", pathname);
     return NextResponse.redirect(loginUrl);

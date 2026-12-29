@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileText,
   FolderKanban,
+  Inbox,
   Mail,
   Pencil,
   Plus,
@@ -380,6 +381,7 @@ export default function CompanyDetailPage() {
 
   const accreditations: Accreditation[] = company.accreditations ?? [];
   const contacts = company.contacts ?? [];
+  const leads = company.leads ?? [];
   const opportunities: OpportunityRef[] = company.opportunities ?? [];
   const quotations = company.quotations ?? [];
   const projects = company.projects ?? [];
@@ -674,12 +676,20 @@ export default function CompanyDetailPage() {
                   {contacts.length}
                 </span>
               </h2>
-              <Link
-                href={`/contacts?companyId=${encodeURIComponent(company.id)}`}
-                className="text-[12px] text-brand hover:underline"
-              >
-                View all
-              </Link>
+              <div className="flex items-center gap-2 text-[12px]">
+                <Link
+                  href={`/contacts?new=1&companyId=${encodeURIComponent(company.id)}`}
+                  className="text-brand hover:underline"
+                >
+                  + Add
+                </Link>
+                <Link
+                  href={`/contacts?companyId=${encodeURIComponent(company.id)}`}
+                  className="text-brand hover:underline"
+                >
+                  View all
+                </Link>
+              </div>
             </div>
             {contacts.length === 0 ? (
               <p className="text-[12px] text-ink-muted">No contacts linked yet.</p>
@@ -712,12 +722,20 @@ export default function CompanyDetailPage() {
                   {company._count?.opportunities ?? opportunities.length}
                 </span>
               </h2>
-              <Link
-                href={`/opportunities?companyId=${encodeURIComponent(company.id)}`}
-                className="text-[12px] text-brand hover:underline"
-              >
-                View all
-              </Link>
+              <div className="flex items-center gap-2 text-[12px]">
+                <Link
+                  href={`/opportunities?new=1&companyId=${encodeURIComponent(company.id)}`}
+                  className="text-brand hover:underline"
+                >
+                  + Add
+                </Link>
+                <Link
+                  href={`/opportunities?companyId=${encodeURIComponent(company.id)}`}
+                  className="text-brand hover:underline"
+                >
+                  View all
+                </Link>
+              </div>
             </div>
             {opportunities.length === 0 ? (
               <p className="text-[12px] text-ink-muted">No opportunities for this account yet.</p>
@@ -748,12 +766,20 @@ export default function CompanyDetailPage() {
                   {projects.length}
                 </span>
               </h2>
-              <Link
-                href={`/projects?companyId=${encodeURIComponent(company.id)}`}
-                className="text-[12px] text-brand hover:underline"
-              >
-                View all
-              </Link>
+              <div className="flex items-center gap-2 text-[12px]">
+                <Link
+                  href={`/projects?new=1&companyId=${encodeURIComponent(company.id)}`}
+                  className="text-brand hover:underline"
+                >
+                  + Add
+                </Link>
+                <Link
+                  href={`/projects?companyId=${encodeURIComponent(company.id)}`}
+                  className="text-brand hover:underline"
+                >
+                  View all
+                </Link>
+              </div>
             </div>
             {projects.length === 0 ? (
               <p className="text-[12px] text-ink-muted">No projects for this account yet.</p>
@@ -777,6 +803,47 @@ export default function CompanyDetailPage() {
             )}
           </section>
         </div>
+
+        <section className="mb-4 rounded-md border border-line bg-white p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+              <Inbox size={14} className="text-brand" /> Leads (Inquiries)
+              <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
+                {company._count?.leads ?? leads.length}
+              </span>
+            </h2>
+            <div className="flex items-center gap-2 text-[12px]">
+              <Link
+                href={`/leads?new=1&companyId=${encodeURIComponent(company.id)}`}
+                className="text-brand hover:underline"
+              >
+                + Add
+              </Link>
+              <Link
+                href={`/leads?companyId=${encodeURIComponent(company.id)}`}
+                className="text-brand hover:underline"
+              >
+                View all
+              </Link>
+            </div>
+          </div>
+          {leads.length === 0 ? (
+            <p className="text-[12px] text-ink-muted">No leads recorded for this account yet.</p>
+          ) : (
+            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {leads.slice(0, 6).map((lead) => (
+                <li key={lead.id} className="rounded border border-line px-3 py-2 text-[12px]">
+                  <Link href={`/leads/${lead.id}`} className="font-medium text-brand hover:underline">
+                    {lead.title || lead.contactName || lead.companyName || "Lead inquiry"}
+                  </Link>
+                  <div className="mt-0.5 text-[11px] text-ink-muted">
+                    {lead.status} · {lead.priority} priority
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
         <section className="mb-4 rounded-md border border-line bg-white p-4">
           <div className="mb-3 flex items-center justify-between gap-2">

@@ -129,11 +129,13 @@ function QuotationsPageContent() {
 
   useEffect(() => {
     const oppParam = searchParams.get("opportunityId");
+    const companyParam = searchParams.get("companyId");
     const newParam = searchParams.get("new");
-    if (oppParam || newParam === "1") {
+    if (oppParam || companyParam || newParam === "1") {
       setForm((prev) => ({
         ...prev,
         opportunityId: oppParam || prev.opportunityId,
+        companyId: companyParam || prev.companyId,
       }));
       setCreateOpen(true);
     }

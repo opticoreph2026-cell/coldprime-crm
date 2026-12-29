@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { CalendarClock, ClipboardList, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  LEAD_SOURCES,
   LEAD_TYPES,
   LEAD_TYPE_LABELS,
   STATUS_SEMANTIC_LABELS,
@@ -73,6 +74,7 @@ export default function OpportunitiesPage() {
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [assignableUsers, setAssignableUsers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [statusDefs, setStatusDefs] = useState<StatusDefinitionRow[]>([]);
+  const [industries, setIndustries] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -186,6 +188,12 @@ export default function OpportunitiesPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setAssignableUsers(Array.isArray(d?.data) ? d.data : []))
       .catch(() => {});
+    fetch("/api/status-definitions?type=industry")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => {
+        if (Array.isArray(d)) setIndustries(d.map((s: { name: string }) => s.name));
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -290,7 +298,7 @@ export default function OpportunitiesPage() {
     if (semantic === "won" || semantic === "lost" || semantic === "disqualified") {
       // Closing outcomes must be recorded through the outcome endpoint so the
       // reason, notes, competitor and price gap are captured together.
-      router.push(`/opportunities/${id}`);
+      router.push(`/opportunities/${id}?outcome=${encodeURIComponent(status)}`);
       return;
     }
     const res = await fetch(`/api/opportunities/${id}`, {
@@ -449,21 +457,19 @@ export default function OpportunitiesPage() {
                 ))}
               </select>
             </FormField>
-            {editingId && (
-              <FormField label="Status">
-                <select
-                  className="w-full"
-                  value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value })}
-                >
-                  {statuses
-                    .filter((s) => s === form.status || !isClosingSemantic(semanticByStatus.get(s)))
-                    .map((status) => (
-                      <option key={status}>{status}</option>
-                    ))}
-                </select>
-              </FormField>
-            )}
+            <FormField label="Stage / Status">
+              <select
+                className="w-full"
+                value={form.status || statuses.find((s) => !isClosingSemantic(semanticByStatus.get(s))) || ""}
+                onChange={(e) => setForm({ ...form, status: e.target.value })}
+              >
+                {statuses
+                  .filter((s) => s === form.status || !isClosingSemantic(semanticByStatus.get(s)))
+                  .map((status) => (
+                    <option key={status} value={status}>{status}</option>
+                  ))}
+              </select>
+            </FormField>
             <FormField label="Priority">
               <select
                 className="w-full"
@@ -515,19 +521,34 @@ export default function OpportunitiesPage() {
               />
             </FormField>
             <FormField label="Source">
-              <input
+              <select
                 className="w-full"
                 value={form.source}
                 onChange={(e) => setForm({ ...form, source: e.target.value })}
-                placeholder="Referral, Website, Walk-in..."
-              />
+              >
+                <option value="">Select source…</option>
+                {LEAD_SOURCES.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+                {form.source && !(LEAD_SOURCES as readonly string[]).includes(form.source) && (
+                  <option value={form.source}>{form.source}</option>
+                )}
+              </select>
             </FormField>
             <FormField label="Industry">
-              <input
+              <select
                 className="w-full"
                 value={form.industry}
                 onChange={(e) => setForm({ ...form, industry: e.target.value })}
-              />
+              >
+                <option value="">Select industry…</option>
+                {industries.map((ind) => (
+                  <option key={ind} value={ind}>{ind}</option>
+                ))}
+                {form.industry && !industries.includes(form.industry) && (
+                  <option value={form.industry}>{form.industry}</option>
+                )}
+              </select>
             </FormField>
             <FormField label="Sales Owner">
               <select

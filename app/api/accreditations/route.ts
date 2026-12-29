@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma, AccreditationStatus } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, resolveBranchForParents } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { isAccreditationStatus } from "@/lib/enums";
 import { parseOr400, readJson } from "@/lib/validations";
@@ -19,8 +19,8 @@ export async function GET(request: Request) {
     const search = searchParams.get("search") || "";
     const status = searchParams.get("status") || "";
     const companyId = searchParams.get("companyId") || "";
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "50");
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1") || 1);
+    const limit = Math.min(1000, Math.max(1, parseInt(searchParams.get("limit") || "50") || 50));
     const offset = (page - 1) * limit;
 
     const where: Prisma.AccreditationWhereInput = {
@@ -76,19 +76,19 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireRouteAccess(request, "POST");
-    const branchId = await requireBranchId();
-
     const parsed = parseOr400(accreditationCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
 
     const company = await prisma.company.findFirst({
-      where: { id: body.companyId, branchId, deletedAt: null },
-      select: { id: true, name: true },
+      where: { id: body.companyId, deletedAt: null },
+      select: { id: true, name: true, branchId: true },
     });
     if (!company) {
-      return NextResponse.json({ error: "Company not found in your branch" }, { status: 400 });
+      return NextResponse.json({ error: "Company not found" }, { status: 404 });
     }
+
+    const branchId = await resolveBranchForParents(session, [company.branchId]);
 
     const existingAccreditation = await prisma.accreditation.findFirst({
       where: { branchId, companyId: company.id, deletedAt: null },

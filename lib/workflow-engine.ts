@@ -183,7 +183,7 @@ export async function evaluateWorkflowRules(ctx: WorkflowTriggerContext): Promis
             projectId: ctx.projectId ?? (ctx.entity === "project" ? ctx.recordId : null),
             type: "Task",
             category: "task",
-            status: "Not Started",
+            status: "Open",
             date: taskDueDate,
             dueDate: taskDueDate,
             allDay: false,

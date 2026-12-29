@@ -629,7 +629,9 @@ export default function LeadDetailPage() {
             </FormField>
             <FormField label="Status">
               <select className="w-full" value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
-                {stageNames.map((s) => <option key={s} value={s}>{s}</option>)}
+                {statusDefs
+                  .filter((d) => d.name === editForm.status || d.semantic !== "converted")
+                  .map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
               </select>
             </FormField>
             {editStatusSemantic === "disqualified" && (

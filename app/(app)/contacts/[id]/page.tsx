@@ -254,7 +254,7 @@ export default function ContactDetailPage() {
       <section className="mt-4 rounded-md border border-line bg-white p-4">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-[13px] font-semibold text-ink">Opportunities</h2>
-          <Link href={`/opportunities?new=1`} className="text-[12px] text-brand hover:underline">
+          <Link href={`/opportunities?new=1&companyId=${encodeURIComponent(contact.company.id)}`} className="text-[12px] text-brand hover:underline">
             New Opportunity
           </Link>
         </div>

@@ -84,7 +84,7 @@ function SetupChecklist({ stats }: { stats: DashboardStats }) {
   const steps = [
     { label: "Add your first company", href: "/companies", done: stats.totalCompanies > 0 },
     { label: "Add contacts to your companies", href: "/contacts", done: stats.totalContacts > 0 },
-    { label: "Create an opportunity to start your pipeline", href: "/opportunities", done: stats.totalLeads > 0 },
+    { label: "Create an opportunity to start your pipeline", href: "/opportunities", done: (stats.totalOpportunities ?? stats.totalLeads) > 0 },
     { label: "Log an activity or follow-up", href: "/activities", done: stats.totalActivities > 0 },
     { label: "Add an HVAC/IAQ vendor", href: "/vendors", done: stats.totalVendors > 0 },
   ];
@@ -253,7 +253,7 @@ export default function DashboardPage() {
       key: "pipeline",
       label: "Pipeline Value",
       value: peso(stats.pipelineTotal),
-      sub: `${stats.activeLeads} open opportunities`,
+      sub: `${stats.activeOpportunities ?? stats.activeLeads} open opportunities`,
       href: "/opportunities",
       icon: TrendingUp,
     },
@@ -285,7 +285,7 @@ export default function DashboardPage() {
       key: "week",
       label: "This Week",
       value: stats.activitiesThisWeek.toLocaleString(),
-      sub: `${stats.newLeadsThisWeek} new opportunities since Monday`,
+      sub: `${stats.newOpportunitiesThisWeek ?? stats.newLeadsThisWeek} new opportunities since Monday`,
       href: "/reports",
       icon: Activity,
     },
@@ -326,7 +326,7 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-muted">
             <span>
               This month: <strong className="text-ink">{stats.activitiesThisMonth}</strong> activities ·{" "}
-              <strong className="text-ink">{stats.newLeadsThisMonth}</strong> new opportunities
+              <strong className="text-ink">{stats.newOpportunitiesThisMonth ?? stats.newLeadsThisMonth}</strong> new opportunities
             </span>
             <Link href="/reports" className="btn btn-secondary btn-sm">
               <FileText size={13} /> Weekly Report

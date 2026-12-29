@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
 import { AccessError, requireRouteAccess } from "./access-server";
+import { BranchError } from "./branch";
 
 /**
- * Map an access error to a JSON response. Returns null for non-access errors so
- * callers can keep their existing 500 handling.
+ * Map an access or branch-resolution error to a JSON response. Returns null
+ * for unexpected errors so callers can keep their existing 500 handling.
  */
 export function accessErrorResponse(error: unknown): NextResponse | null {
   if (error instanceof AccessError) {
+    return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+  if (error instanceof BranchError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
   return null;

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, resolveBranchForParents } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { contactCreateSchema } from "@/lib/validations/contact";
 import { logAudit } from "@/lib/audit";
@@ -17,8 +17,8 @@ export async function GET(request: Request) {
     const search = searchParams.get("search") || "";
     const companyId = searchParams.get("companyId") || "";
     const status = searchParams.get("status") || "";
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "50");
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1") || 1);
+    const limit = Math.min(1000, Math.max(1, parseInt(searchParams.get("limit") || "50") || 50));
     const offset = (page - 1) * limit;
 
     const where: Prisma.ContactWhereInput = { ...branchFilter, deletedAt: null };
@@ -61,8 +61,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireRouteAccess(request, "POST");
-    const branchId = await requireBranchId();
-
     const parsed = parseOr400(contactCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
@@ -73,12 +71,14 @@ export async function POST(request: Request) {
     }
 
     const company = await prisma.company.findFirst({
-      where: { id: companyId, branchId, deletedAt: null },
-      select: { id: true, name: true },
+      where: { id: companyId, deletedAt: null },
+      select: { id: true, name: true, branchId: true },
     });
     if (!company) {
       return NextResponse.json({ error: "Company not found" }, { status: 404 });
     }
+
+    const branchId = await resolveBranchForParents(session, [company.branchId]);
 
     const contact = await prisma.contact.create({
       data: {

@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import {
   CONTACT_ROLES,
   DISQUALIFICATION_REASONS,
+  LEAD_SOURCES,
   LEAD_TYPES,
   LEAD_TYPE_LABELS,
   LOSS_REASONS,
@@ -109,6 +110,7 @@ export default function OpportunityDetailPage() {
   const canViewMargin = caps.has("margin.view");
   const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
   const [statusDefs, setStatusDefs] = useState<StatusDefinitionRow[]>([]);
+  const [industries, setIndustries] = useState<string[]>([]);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [contacts, setContacts] = useState<
     { id: string; firstName: string; lastName: string | null }[]
@@ -212,7 +214,34 @@ export default function OpportunityDetailPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setAssignableUsers(Array.isArray(d?.data) ? d.data : []))
       .catch(() => {});
+    fetch("/api/status-definitions?type=industry")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => {
+        if (Array.isArray(d)) setIndustries(d.map((s: { name: string }) => s.name));
+      })
+      .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!opportunity || statusDefs.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const pendingOutcome = params.get("outcome");
+    if (!pendingOutcome || pendingOutcome === opportunity.status) return;
+    const def = statusDefs.find((d) => d.name === pendingOutcome);
+    if (!def || !isClosingSemantic(def.semantic)) return;
+    setOutcomeTarget(def);
+    setOutcomeForm({
+      outcomeReason: "",
+      outcomeNotes: opportunity.outcomeNotes || "",
+      competitorId: opportunity.competitor?.id || "",
+      outcomePriceGap:
+        opportunity.outcomePriceGap === null || opportunity.outcomePriceGap === undefined
+          ? ""
+          : String(opportunity.outcomePriceGap),
+      createProject: false,
+      projectName: opportunity.company?.name ? `${opportunity.company.name} — Delivery Project` : "",
+    });
+  }, [opportunity, statusDefs]);
 
   useEffect(() => {
     if (!opportunity?.company?.id) {
@@ -1227,18 +1256,34 @@ export default function OpportunityDetailPage() {
               />
             </FormField>
             <FormField label="Source">
-              <input
+              <select
                 className="w-full"
                 value={form.source}
                 onChange={(event) => setForm({ ...form, source: event.target.value })}
-              />
+              >
+                <option value="">Select source…</option>
+                {LEAD_SOURCES.map((src) => (
+                  <option key={src} value={src}>{src}</option>
+                ))}
+                {form.source && !(LEAD_SOURCES as readonly string[]).includes(form.source) && (
+                  <option value={form.source}>{form.source}</option>
+                )}
+              </select>
             </FormField>
             <FormField label="Industry">
-              <input
+              <select
                 className="w-full"
                 value={form.industry}
                 onChange={(event) => setForm({ ...form, industry: event.target.value })}
-              />
+              >
+                <option value="">Select industry…</option>
+                {industries.map((ind) => (
+                  <option key={ind} value={ind}>{ind}</option>
+                ))}
+                {form.industry && !industries.includes(form.industry) && (
+                  <option value={form.industry}>{form.industry}</option>
+                )}
+              </select>
             </FormField>
             <FormField label="Sales Owner">
               <select

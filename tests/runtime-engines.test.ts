@@ -1,11 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
 import { normalizeCustomFieldValues } from "@/lib/custom-fields";
-import { matchesWorkflowCondition } from "@/lib/workflow-engine";
+import { ACTIVITY_STATUSES } from "@/lib/enums";
+import { evaluateWorkflowRules, matchesWorkflowCondition } from "@/lib/workflow-engine";
 
 const state = vi.hoisted(() => ({
   session: null as { user: { id: string } } | null,
   user: null as Record<string, unknown> | null,
   opportunityBranchId: "cebu",
+  companyRecord: { id: "comp-cebu", branchId: "cebu", name: "Cebu Hotel Corp" } as Record<string, unknown> | null,
+  contactRecord: { id: "cont-cebu", branchId: "cebu" } as Record<string, unknown> | null,
+  workflowRules: [] as Record<string, unknown>[],
+  createdActivity: null as Record<string, unknown> | null,
   statusDefs: [
     { name: "New Lead", semantic: "open", probability: 10, sortOrder: 10 },
     { name: "Qualified", semantic: "open", probability: 25, sortOrder: 20 },
@@ -18,6 +24,10 @@ const state = vi.hoisted(() => ({
   createdOpportunity: null as Record<string, unknown> | null,
 }));
 
+vi.mock("@/lib/rate-limit", () => ({
+  checkRateLimit: vi.fn(async () => ({ allowed: true, remaining: 9, resetAt: Date.now() + 60_000 })),
+}));
+
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(async () => state.session),
 }));
@@ -28,6 +38,12 @@ vi.mock("@/lib/prisma", () => ({
       findUnique: vi.fn(async () => state.user),
       findFirst: vi.fn(async () => null),
       findMany: vi.fn(async () => []),
+    },
+    company: {
+      findFirst: vi.fn(async () => state.companyRecord),
+    },
+    contact: {
+      findFirst: vi.fn(async () => state.contactRecord),
     },
     statusDefinition: {
       count: vi.fn(async () => state.statusDefs.length),
@@ -51,8 +67,16 @@ vi.mock("@/lib/prisma", () => ({
         return state.createdOpportunity;
       }),
     },
+    activity: {
+      findUnique: vi.fn(async () => null),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        state.createdActivity = data;
+        return data;
+      }),
+    },
     workflowRule: {
-      findMany: vi.fn(async () => []),
+      findMany: vi.fn(async () => state.workflowRules),
+      update: vi.fn(async () => ({})),
     },
     customFieldDefinition: {
       findMany: vi.fn(async () => state.customFieldDefs),
@@ -70,6 +94,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
+import { proxy } from "../proxy";
 import { POST as postOpportunity } from "../app/api/opportunities/route";
 import { GET as getCustomValues, PUT as putCustomValues } from "../app/api/custom-fields/values/route";
 
@@ -90,6 +115,10 @@ function signIn(role: "HEAD_ADMIN" | "BRANCH_ADMIN" | "STAFF" = "STAFF") {
 beforeEach(() => {
   signIn("STAFF");
   state.createdOpportunity = null;
+  state.companyRecord = { id: "comp-cebu", branchId: "cebu", name: "Cebu Hotel Corp" };
+  state.contactRecord = { id: "cont-cebu", branchId: "cebu" };
+  state.workflowRules = [];
+  state.createdActivity = null;
 });
 
 describe("custom field normalization", () => {
@@ -202,5 +231,97 @@ describe("runtime API regressions", () => {
       })
     );
     expect(putRes.status).toBe(200);
+  });
+
+  it("allows HEAD_ADMIN in All-Branches mode to inherit branchId from parent company", async () => {
+    signIn("HEAD_ADMIN");
+    state.user = { ...state.user, branchId: null, activeBranchId: null };
+    state.companyRecord = { id: "comp-cebu", branchId: "cebu", name: "Cebu Hotel Corp" };
+
+    const res = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId: "comp-cebu",
+          type: "PROJECT_BID",
+          status: "New Lead",
+          priority: "High",
+        }),
+      })
+    );
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.branchId).toBe("cebu");
+    expect(body.companyId).toBe("comp-cebu");
+  });
+
+  it("rejects mixed-branch parent links in All-Branches mode with 400", async () => {
+    signIn("HEAD_ADMIN");
+    state.user = { ...state.user, branchId: null, activeBranchId: null };
+    state.companyRecord = { id: "comp-cebu", branchId: "cebu", name: "Cebu Hotel Corp" };
+    state.contactRecord = { id: "cont-manila", branchId: "manila" };
+
+    const res = await postOpportunity(
+      new Request("http://localhost/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId: "comp-cebu",
+          contactId: "cont-manila",
+          type: "PROJECT_BID",
+          status: "New Lead",
+        }),
+      })
+    );
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "Linked parent records belong to different branches.",
+    });
+  });
+
+  it("creates workflow follow-up tasks with canonical Open status", async () => {
+    state.workflowRules = [
+      {
+        id: "rule-1",
+        name: "Auto Follow-up",
+        entity: "opportunity",
+        triggerEvent: "STATUS_CHANGE",
+        actionType: "CREATE_TASK",
+        conditionJson: {},
+        actionConfig: { dueOffsetDays: 2 },
+        isActive: true,
+      },
+    ];
+    const ran = await evaluateWorkflowRules({
+      branchId: "cebu",
+      entity: "opportunity",
+      recordId: "opp-1",
+      recordLabel: "Cebu Hotel Corp",
+      recordUrl: "/opportunities/opp-1",
+      triggerEvent: "STATUS_CHANGE",
+      fromStatus: "New Lead",
+      toStatus: "Qualified",
+    });
+    expect(ran).toBe(1);
+    expect(state.createdActivity).toMatchObject({ status: "Open", category: "task" });
+    expect(ACTIVITY_STATUSES).toContain(state.createdActivity?.status);
+  });
+
+  it("returns 401 JSON for unauthenticated /api/*, 307 redirect for pages, and accepts chunked session cookies", async () => {
+    const apiUnauth = await proxy(new NextRequest("https://coldprime-crm.vercel.app/api/companies"));
+    expect(apiUnauth.status).toBe(401);
+    await expect(apiUnauth.json()).resolves.toMatchObject({ error: "Unauthorized" });
+
+    const pageUnauth = await proxy(new NextRequest("https://coldprime-crm.vercel.app/companies"));
+    expect(pageUnauth.status).toBe(307);
+    expect(pageUnauth.headers.get("location")).toContain("/login");
+
+    const apiChunked = await proxy(
+      new NextRequest("https://coldprime-crm.vercel.app/api/companies", {
+        headers: { cookie: "__Secure-authjs.session-token.0=chunk0; __Secure-authjs.session-token.1=chunk1" },
+      })
+    );
+    expect(apiChunked.status).toBe(200);
   });
 });

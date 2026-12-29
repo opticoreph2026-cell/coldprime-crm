@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma, LeadType } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, resolveBranchForParents } from "@/lib/branch";
 import { defaultStatusName, isValidStatus, resolveStatusSemantic, statusProbability } from "@/lib/status";
 import type { StatusLike } from "@/lib/status";
 import { isLeadType } from "@/lib/enums";
@@ -96,8 +96,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireRouteAccess(request, "POST");
-    const branchId = await requireBranchId();
-
     const parsed = parseOr400(leadCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
@@ -105,6 +103,31 @@ export async function POST(request: Request) {
     if (body.type !== undefined && !isLeadType(body.type)) {
       return NextResponse.json({ error: `Invalid lead type: ${body.type}` }, { status: 400 });
     }
+
+    const [company, contact] = await Promise.all([
+      body.companyId
+        ? prisma.company.findFirst({
+            where: { id: body.companyId, deletedAt: null },
+            select: { id: true, branchId: true, name: true },
+          })
+        : Promise.resolve(null),
+      body.contactId
+        ? prisma.contact.findFirst({
+            where: { id: body.contactId, deletedAt: null },
+            select: { id: true, branchId: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    if (body.companyId && !company) {
+      return NextResponse.json({ error: "Company not found" }, { status: 400 });
+    }
+    if (body.contactId && !contact) {
+      return NextResponse.json({ error: "Contact not found" }, { status: 400 });
+    }
+
+    const branchId = await resolveBranchForParents(session, [company?.branchId, contact?.branchId]);
+    const companyName = company?.name ?? null;
+
     const requestedStatus = body.status?.trim() || "";
     let status: string;
     if (requestedStatus) {
@@ -114,27 +137,6 @@ export async function POST(request: Request) {
       status = requestedStatus;
     } else {
       status = (await defaultStatusName(branchId, "lead")) || "New";
-    }
-
-    let companyName: string | null = null;
-    if (body.companyId) {
-      const company = await prisma.company.findFirst({
-        where: { id: body.companyId, deletedAt: null },
-        select: { branchId: true, name: true },
-      });
-      if (!company || company.branchId !== branchId) {
-        return NextResponse.json({ error: "Company not found in your branch" }, { status: 400 });
-      }
-      companyName = company.name;
-    }
-    if (body.contactId) {
-      const contact = await prisma.contact.findFirst({
-        where: { id: body.contactId, deletedAt: null },
-        select: { branchId: true },
-      });
-      if (!contact || contact.branchId !== branchId) {
-        return NextResponse.json({ error: "Contact not found in your branch" }, { status: 400 });
-      }
     }
 
     const definitions: StatusLike[] = await prisma.statusDefinition.findMany({

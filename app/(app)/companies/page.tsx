@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
-import { COMPANY_TYPES, COMPANY_TYPE_LABELS } from "@/lib/enums";
+import { COMPANY_TYPES, COMPANY_TYPE_LABELS, LEAD_SOURCES } from "@/lib/enums";
 import type { Company } from "@/lib/types";
 import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
 import { ListView } from "@/components/crm/list-view";
@@ -23,10 +23,10 @@ import {
 } from "@/components/ui";
 
 const emptyForm = {
-  name: "", type: "OTHER", industry: "Other", email: "",
+  name: "", registeredName: "", tin: "", type: "OTHER", industry: "Other", email: "",
   mobile1: "", mobile2: "", mobile3: "",
   landline1: "", landline2: "", landline3: "",
-  address: "", website: "", status: "Prospect", notes: "", source: "",
+  address: "", city: "", province: "", website: "", status: "Prospect", notes: "", source: "",
 };
 
 const TYPE_LABELS = COMPANY_TYPE_LABELS;
@@ -216,10 +216,12 @@ export default function CompaniesPage() {
   const handleEdit = (c: Company) => {
     setFormError("");
     setForm({
-      name: c.name, type: c.type || "OTHER", industry: c.industry, email: c.email || "",
+      name: c.name, registeredName: c.registeredName || "", tin: c.tin || "",
+      type: c.type || "OTHER", industry: c.industry, email: c.email || "",
       mobile1: c.mobile1 || "", mobile2: c.mobile2 || "", mobile3: c.mobile3 || "",
       landline1: c.landline1 || "", landline2: c.landline2 || "", landline3: c.landline3 || "",
-      address: c.address || "", website: c.website || "", status: c.status, notes: c.notes || "", source: c.source || "",
+      address: c.address || "", city: c.city || "", province: c.province || "",
+      website: c.website || "", status: c.status, notes: c.notes || "", source: c.source || "",
     });
     const mobs = [c.mobile1, c.mobile2, c.mobile3].filter((p): p is string => Boolean(p));
     const lins = [c.landline1, c.landline2, c.landline3].filter((p): p is string => Boolean(p));
@@ -310,6 +312,12 @@ export default function CompaniesPage() {
             <FormField label="Company Name" required>
               <input required className="w-full" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </FormField>
+            <FormField label="Registered Name">
+              <input className="w-full" value={form.registeredName} onChange={(e) => setForm({ ...form, registeredName: e.target.value })} />
+            </FormField>
+            <FormField label="TIN">
+              <input className="w-full" value={form.tin} onChange={(e) => setForm({ ...form, tin: e.target.value })} />
+            </FormField>
             <FormField label="Client Type">
               <select className="w-full" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
                 {COMPANY_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABELS[t] || t}</option>)}
@@ -333,6 +341,12 @@ export default function CompaniesPage() {
             </FormField>
             <FormField label="Address" span={2}>
               <input className="w-full" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+            </FormField>
+            <FormField label="City / Municipality">
+              <input className="w-full" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+            </FormField>
+            <FormField label="Province">
+              <input className="w-full" value={form.province} onChange={(e) => setForm({ ...form, province: e.target.value })} />
             </FormField>
 
             <div className="sm:col-span-2">
@@ -370,7 +384,13 @@ export default function CompaniesPage() {
             </div>
 
             <FormField label="Source" span={2}>
-              <input className="w-full" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} placeholder="Referral, Website, Walk-in..." />
+              <select className="w-full" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
+                <option value="">Select source…</option>
+                {LEAD_SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
+                {form.source && !(LEAD_SOURCES as readonly string[]).includes(form.source) && (
+                  <option value={form.source}>{form.source}</option>
+                )}
+              </select>
             </FormField>
             <FormField label="Notes" span={2}>
               <textarea rows={2} className="w-full" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />

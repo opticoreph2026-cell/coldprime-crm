@@ -457,9 +457,11 @@ export default function LeadsPage() {
                   value={form.status}
                   onChange={(event) => setForm({ ...form, status: event.target.value })}
                 >
-                  {statusNames.map((status) => (
-                    <option key={status}>{status}</option>
-                  ))}
+                  {statusDefs
+                    .filter((d) => d.name === form.status || d.semantic !== "converted")
+                    .map((d) => (
+                      <option key={d.id} value={d.name}>{d.name}</option>
+                    ))}
                 </select>
               </FormField>
             )}

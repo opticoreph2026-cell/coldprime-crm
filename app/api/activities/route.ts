@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/lib/prisma/client/client";
-import { getBranchFilter, requireBranchId } from "@/lib/branch";
+import { getBranchFilter, resolveBranchForParents } from "@/lib/branch";
 import { parseOr400, readJson } from "@/lib/validations";
 import { activityCreateSchema } from "@/lib/validations/activity";
 import { expandRecurrenceDates } from "@/lib/activities/recurrence";
@@ -125,8 +125,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireRouteAccess(request, "POST");
-    const branchId = await requireBranchId();
-
     const parsed = parseOr400(activityCreateSchema, await readJson(request));
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
@@ -135,36 +133,31 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Activity type is required" }, { status: 400 });
     }
 
-    // Verify all referenced entities belong to the caller's branch
-    let companyName: string | null = null;
-    if (body.companyId) {
-      const c = await prisma.company.findFirst({ where: { id: body.companyId, branchId, deletedAt: null }, select: { id: true, name: true } });
-      if (!c) return NextResponse.json({ error: "Company not found" }, { status: 404 });
-      companyName = c.name;
-    }
-    if (body.projectId) {
-      const p = await prisma.project.findFirst({ where: { id: body.projectId, branchId, deletedAt: null }, select: { id: true } });
-      if (!p) return NextResponse.json({ error: "Project not found" }, { status: 404 });
-    }
-    if (body.contactId) {
-      const ct = await prisma.contact.findFirst({ where: { id: body.contactId, branchId, deletedAt: null }, select: { id: true } });
-      if (!ct) return NextResponse.json({ error: "Contact not found" }, { status: 404 });
-    }
-    if (body.opportunityId) {
-      const opp = await prisma.opportunity.findFirst({ where: { id: body.opportunityId, branchId, deletedAt: null }, select: { id: true } });
-      if (!opp) return NextResponse.json({ error: "Opportunity not found" }, { status: 404 });
-    }
-    if (body.leadId) {
-      const lead = await prisma.lead.findFirst({ where: { id: body.leadId, branchId, deletedAt: null }, select: { id: true } });
-      if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
-    }
-    if (body.accreditationId) {
-      const accreditation = await prisma.accreditation.findFirst({
-        where: { id: body.accreditationId, branchId, deletedAt: null },
-        select: { id: true },
-      });
-      if (!accreditation) return NextResponse.json({ error: "Accreditation not found" }, { status: 404 });
-    }
+    const [c, p, ct, opp, lead, accreditation] = await Promise.all([
+      body.companyId ? prisma.company.findFirst({ where: { id: body.companyId, deletedAt: null }, select: { id: true, name: true, branchId: true } }) : Promise.resolve(null),
+      body.projectId ? prisma.project.findFirst({ where: { id: body.projectId, deletedAt: null }, select: { id: true, branchId: true } }) : Promise.resolve(null),
+      body.contactId ? prisma.contact.findFirst({ where: { id: body.contactId, deletedAt: null }, select: { id: true, branchId: true } }) : Promise.resolve(null),
+      body.opportunityId ? prisma.opportunity.findFirst({ where: { id: body.opportunityId, deletedAt: null }, select: { id: true, branchId: true } }) : Promise.resolve(null),
+      body.leadId ? prisma.lead.findFirst({ where: { id: body.leadId, deletedAt: null }, select: { id: true, branchId: true } }) : Promise.resolve(null),
+      body.accreditationId ? prisma.accreditation.findFirst({ where: { id: body.accreditationId, deletedAt: null }, select: { id: true, branchId: true } }) : Promise.resolve(null),
+    ]);
+    if (body.companyId && !c) return NextResponse.json({ error: "Company not found" }, { status: 404 });
+    if (body.projectId && !p) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    if (body.contactId && !ct) return NextResponse.json({ error: "Contact not found" }, { status: 404 });
+    if (body.opportunityId && !opp) return NextResponse.json({ error: "Opportunity not found" }, { status: 404 });
+    if (body.leadId && !lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+    if (body.accreditationId && !accreditation) return NextResponse.json({ error: "Accreditation not found" }, { status: 404 });
+
+    const branchId = await resolveBranchForParents(session, [
+      c?.branchId,
+      p?.branchId,
+      ct?.branchId,
+      opp?.branchId,
+      lead?.branchId,
+      accreditation?.branchId,
+    ]);
+    const companyName: string | null = c?.name ?? null;
+
     if (body.assigneeId) {
       const assignee = await prisma.user.findFirst({ where: { id: body.assigneeId, isActive: true }, select: { id: true } });
       if (!assignee) return NextResponse.json({ error: "Assignee not found" }, { status: 404 });

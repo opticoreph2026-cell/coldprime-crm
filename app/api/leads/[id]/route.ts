@@ -90,7 +90,7 @@ export async function PUT(
       if (convertedOpp) {
         return NextResponse.json(
           {
-            error: "Cannot delete a converted lead while its converted Opportunity still exists.",
+            error: "Converted leads are locked for provenance and cannot be edited.",
             code: "ALREADY_CONVERTED",
           },
           { status: 409 }
@@ -261,7 +261,7 @@ export async function DELETE(
       if (convertedOpp) {
         return NextResponse.json(
           {
-            error: "Cannot delete a converted lead while its converted Opportunity still exists.",
+            error: "Converted leads are locked for provenance and cannot be edited.",
             code: "ALREADY_CONVERTED",
           },
           { status: 409 }
