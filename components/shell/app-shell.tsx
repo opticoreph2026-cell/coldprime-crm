@@ -13,9 +13,9 @@ import {
   CheckCheck,
   ChevronDown,
   FileCheck2,
-  LayoutGrid,
   LogOut,
   MapPin,
+  Menu,
   Plus,
   Search,
   Settings,
@@ -32,10 +32,10 @@ import {
 } from "@/lib/sound";
 import { notifyCrmMutation } from "@/lib/crm-sync";
 import { AppLauncher } from "./app-launcher";
+import { AppSidebar } from "./app-sidebar";
 import { CapabilitiesProvider } from "./capabilities-context";
 import { CommandPalette } from "./command-palette";
 import { ProfileModal } from "./profile-modal";
-import { WorkspaceTabs } from "./workspace-tabs";
 import type { Capability } from "@/lib/access";
 import {
   appsForCapabilities,
@@ -44,7 +44,7 @@ import {
   quickCreateForCapabilities,
 } from "@/lib/apps";
 
-type MenuId = "create" | "notifications" | "branch" | "user" | "tabs" | null;
+type MenuId = "create" | "notifications" | "branch" | "user" | null;
 
 interface NotificationItem {
   id: string;
@@ -76,6 +76,8 @@ export function AppShell({
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   const [switching, setSwitching] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -92,6 +94,10 @@ export function AppShell({
     const matched = findApp(pathname);
     return apps.find((app) => app.id === matched.id) ?? apps[0] ?? matched;
   }, [apps, pathname]);
+  const activeTab = useMemo(
+    () => activeApp.tabs.find((tab) => isTabActive(tab.href, pathname)),
+    [activeApp, pathname]
+  );
   const ActiveIcon = activeApp.icon;
   const canSetup = apps.some((app) => app.id === "admin");
   const canSwitchBranch = caps.has("branch.switch");
@@ -172,12 +178,30 @@ export function AppShell({
     setMenu(null);
     setLauncherOpen(false);
     setPaletteOpen(false);
+    setMobileNavOpen(false);
   }, [pathname]);
 
   useEffect(() => {
+    try {
+      setSidebarCollapsed(window.localStorage.getItem("cp_sidebar_collapsed") === "1");
+    } catch {
+      // Ignore storage access failures.
+    }
     setMuted(readNotificationMuted());
     return attachAudioUnlock();
   }, []);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("cp_sidebar_collapsed", next ? "1" : "0");
+      } catch {
+        // Ignore storage access failures.
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     loadNotifications({ syncDeadlines: true });
@@ -297,7 +321,7 @@ export function AppShell({
 
   return (
     <CapabilitiesProvider capabilities={capabilities}>
-      <div className="flex h-screen flex-col overflow-hidden bg-shell">
+      <div className="flex h-screen overflow-hidden bg-canvas">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[90] focus:rounded focus:bg-white focus:px-3 focus:py-1.5 focus:text-sm focus:text-brand focus:shadow"
@@ -305,24 +329,40 @@ export function AppShell({
         Skip to content
       </a>
 
-      <header className="relative z-40 flex h-12 shrink-0 items-center gap-1 border-b border-line bg-white px-2">
+      <AppSidebar
+        apps={apps}
+        activeApp={activeApp}
+        pathname={pathname}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebarCollapsed}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        onOpenLauncher={() => {
+          setMenu(null);
+          setLauncherOpen(true);
+        }}
+        setupHref={canSetup ? "/users" : null}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <header className="relative z-40 flex h-12 shrink-0 items-center gap-1.5 border-b border-line bg-white px-3">
         <button
           type="button"
-          className="shell-icon-btn"
-          aria-label="Open App Launcher"
-          aria-haspopup="dialog"
+          className="shell-icon-btn lg:hidden"
+          aria-label="Open navigation menu"
+          aria-expanded={mobileNavOpen}
           onClick={() => {
             setMenu(null);
-            setLauncherOpen(true);
+            setMobileNavOpen(true);
           }}
         >
-          <LayoutGrid size={18} />
+          <Menu size={18} />
         </button>
 
         <Link
           href="/dashboard"
           title="Coldprime CRM home"
-          className="flex items-center gap-1.5 rounded px-1.5 py-1 no-underline hover:bg-shell"
+          className="hidden items-center gap-1.5 rounded px-1 py-1 no-underline hover:bg-canvas sm:flex lg:hidden"
         >
           <Image
             src="/brand/coldprime-logo.png"
@@ -330,19 +370,26 @@ export function AppShell({
             width={512}
             height={512}
             unoptimized
-            className="h-8 w-8 shrink-0 object-contain"
+            className="h-7 w-7 shrink-0 object-contain"
           />
-          <span className="text-[15px] font-bold tracking-tight text-ink">COLDPRIME</span>
-          <span className="hidden rounded bg-brand-light px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-brand-dark sm:inline">
-            CRM
-          </span>
         </Link>
 
-        <span className="mx-2 hidden h-5 w-px bg-line sm:block" />
-
-        <div className="hidden min-w-0 items-center gap-1.5 text-[13px] md:flex">
-          <ActiveIcon size={15} className="shrink-0 text-brand" />
-          <span className="truncate font-medium text-ink">{activeApp.label}</span>
+        <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
+          <ActiveIcon size={15} className="shrink-0 text-[#1e3a8a]" />
+          <span className="truncate font-semibold text-ink sm:hidden">
+            {activeTab?.label ?? activeApp.label}
+          </span>
+          <span className="hidden truncate font-semibold text-ink sm:inline">
+            {activeApp.label}
+          </span>
+          {activeTab && activeTab.label !== activeApp.label && (
+            <>
+              <span className="hidden text-ink-muted sm:inline">/</span>
+              <span className="hidden truncate font-medium text-ink-2 sm:inline">
+                {activeTab.label}
+              </span>
+            </>
+          )}
         </div>
 
         <div className="flex-1" />
@@ -350,9 +397,9 @@ export function AppShell({
         <button
           type="button"
           onClick={() => setPaletteOpen(true)}
-          className="hidden h-8 w-[300px] items-center gap-2 rounded border border-line bg-shell px-2.5 text-[13px] text-ink-muted hover:bg-[#ecebea] lg:flex xl:w-[360px]"
+          className="hidden h-8 w-[260px] items-center gap-2 rounded-md border border-line bg-canvas px-2.5 text-[12.5px] text-ink-muted transition-colors hover:border-line-strong hover:bg-white lg:flex xl:w-[340px]"
         >
-          <Search size={15} />
+          <Search size={14} />
           <span className="truncate">Search records &amp; pages...</span>
           <kbd className="ml-auto rounded border border-line bg-white px-1.5 py-0.5 text-[10px] font-medium xl:inline">
             Ctrl K
@@ -517,7 +564,7 @@ export function AppShell({
           <div className="relative">
             <button
               type="button"
-              className="shell-icon-btn flex max-w-[140px] gap-1 sm:max-w-[190px] sm:gap-1.5"
+              className="shell-icon-btn flex max-w-[140px] gap-1 px-1.5 sm:max-w-[190px] sm:gap-1.5 sm:px-2"
               aria-label={`Switch branch - ${activeBranchName}`}
               title={`Active branch: ${activeBranchName}`}
               aria-haspopup="menu"
@@ -525,11 +572,11 @@ export function AppShell({
               onClick={() => toggleMenu("branch")}
               disabled={switching}
             >
-              <MapPin size={15} className="shrink-0 text-brand" />
+              <MapPin size={15} className="shrink-0 text-[#1e3a8a]" />
               <span className="hidden truncate text-[12px] font-medium sm:inline">
                 {activeBranchName}
               </span>
-              <ChevronDown size={13} className="shrink-0" />
+              <ChevronDown size={13} className="hidden shrink-0 sm:inline" />
             </button>
             {menu === "branch" && (
               <MenuPanel width="w-60">
@@ -567,7 +614,7 @@ export function AppShell({
         )}
 
         {canSetup && (
-          <Link href="/users" className="shell-icon-btn" aria-label="Setup" title="Setup">
+          <Link href="/users" className="shell-icon-btn hidden sm:inline-flex" aria-label="Setup" title="Setup">
             <Settings size={18} />
           </Link>
         )}
@@ -641,81 +688,12 @@ export function AppShell({
         <div className="fixed inset-0 z-30" onMouseDown={() => setMenu(null)} aria-hidden="true" />
       )}
 
-      <nav
-        aria-label="App navigation"
-        className="no-scrollbar flex h-10 shrink-0 items-stretch overflow-x-auto border-b border-line bg-white px-1"
-      >
-        {activeApp.tabs.map((tab) => {
-          const active = isTabActive(tab.href, pathname);
-          return (
-            <Link
-              key={`${activeApp.id}-${tab.id}`}
-              href={tab.href}
-              aria-current={active ? "page" : undefined}
-              className={`shell-tab ${active ? "shell-tab-active" : ""}`}
-            >
-              {tab.label}
-              {tab.planned && (
-                <span className="rounded bg-shell px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-ink-muted">
-                  Soon
-                </span>
-              )}
-            </Link>
-          );
-        })}
-        <div className="flex-1" />
-        <div className="relative flex items-center">
-          <button
-            type="button"
-            className="shell-icon-btn"
-            aria-label="All tabs"
-            title="All sections & tabs"
-            aria-haspopup="menu"
-            aria-expanded={menu === "tabs"}
-            onClick={() => toggleMenu("tabs")}
-          >
-            <ChevronDown size={16} />
-          </button>
-          {menu === "tabs" && (
-            <MenuPanel width="w-72" maxHeight>
-              {apps.map((app) => (
-                <div key={app.id} className="border-b border-line py-1 last:border-b-0">
-                  <p className="shell-menu-label flex items-center gap-1.5">
-                    <app.icon size={12} className="text-ink-muted" />
-                    {app.label}
-                  </p>
-                  {app.tabs.map((tab) => {
-                    const active = isTabActive(tab.href, pathname);
-                    return (
-                      <Link
-                        key={`${app.id}-${tab.id}`}
-                        href={tab.href}
-                        onClick={() => setMenu(null)}
-                        className={`shell-menu-item pl-7 ${active ? "bg-brand-light font-semibold text-brand-dark" : ""}`}
-                      >
-                        {tab.label}
-                        {tab.planned && (
-                          <span className="ml-auto text-[9px] font-bold uppercase tracking-wide text-ink-muted">
-                            Soon
-                          </span>
-                        )}
-                      </Link>
-                    );
-                  })}
-                </div>
-              ))}
-            </MenuPanel>
-          )}
-        </div>
-      </nav>
-
-      <WorkspaceTabs />
-
       <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-hidden focus:outline-none">
         <div key={pathname} className="page-fade-in h-full overflow-y-auto">
           {children}
         </div>
       </main>
+      </div>
 
       <AppLauncher
         open={launcherOpen}
@@ -749,7 +727,7 @@ function MenuPanel({
   return (
     <div
       role="menu"
-      className={`absolute right-0 top-[calc(100%+6px)] z-50 overflow-y-auto rounded-md border border-line bg-white py-1 shadow-[0_4px_16px_rgba(0,0,0,0.16)] ${width} ${
+      className={`absolute right-0 top-[calc(100%+6px)] z-50 overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-lg ${width} ${
         maxHeight ? "max-h-[70vh]" : ""
       }`}
     >

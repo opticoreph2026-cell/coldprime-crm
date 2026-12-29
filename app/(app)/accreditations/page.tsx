@@ -15,10 +15,11 @@ import { ListView } from "@/components/crm/list-view";
 import {
   Badge,
   Button,
+  CollapsibleSection,
   ConfirmDialog,
+  Drawer,
   ErrorBanner,
   FormField,
-  Modal,
   PageHeader,
   Pagination,
   SearchInput,
@@ -261,7 +262,7 @@ export default function AccreditationsPage() {
 
       <ErrorBanner message={error} />
 
-      <Modal
+      <Drawer
         open={showForm}
         title={editingId ? "Edit Accreditation" : "New Accreditation"}
         onClose={() => {
@@ -269,8 +270,25 @@ export default function AccreditationsPage() {
           setEditingId(null);
           setEditingVersion(undefined);
         }}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+                setEditingVersion(undefined);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="accreditation-drawer-form" variant="primary" busy={saving}>
+              {editingId ? "Update Accreditation" : "Create Accreditation"}
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={handleSubmit}>
+        <form id="accreditation-drawer-form" onSubmit={handleSubmit}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Company" required>
@@ -302,48 +320,41 @@ export default function AccreditationsPage() {
                 ))}
               </select>
             </FormField>
-            <FormField label="Submitted Date">
-              <input
-                type="date"
-                className="w-full"
-                value={form.submittedAt}
-                onChange={(e) => setForm({ ...form, submittedAt: e.target.value })}
-              />
-            </FormField>
-            <FormField label="Decision Date">
-              <input
-                type="date"
-                className="w-full"
-                value={form.decisionAt}
-                onChange={(e) => setForm({ ...form, decisionAt: e.target.value })}
-              />
-            </FormField>
-            <FormField label="Notes" span={2}>
-              <textarea
-                rows={3}
-                className="w-full"
-                value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              />
-            </FormField>
-          </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setShowForm(false);
-                setEditingId(null);
-                setEditingVersion(undefined);
-              }}
+            <CollapsibleSection
+              title="More details (dates, notes)"
+              defaultOpen={Boolean(editingId || form.submittedAt || form.decisionAt || form.notes)}
+              className="sm:col-span-2"
             >
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={saving}>
-              {editingId ? "Update Accreditation" : "Create Accreditation"}
-            </Button>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="Submitted Date">
+                  <input
+                    type="date"
+                    className="w-full"
+                    value={form.submittedAt}
+                    onChange={(e) => setForm({ ...form, submittedAt: e.target.value })}
+                  />
+                </FormField>
+                <FormField label="Decision Date">
+                  <input
+                    type="date"
+                    className="w-full"
+                    value={form.decisionAt}
+                    onChange={(e) => setForm({ ...form, decisionAt: e.target.value })}
+                  />
+                </FormField>
+                <FormField label="Notes" span={2}>
+                  <textarea
+                    rows={3}
+                    className="w-full"
+                    value={form.notes}
+                    onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  />
+                </FormField>
+              </div>
+            </CollapsibleSection>
           </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={deleteTarget !== null}

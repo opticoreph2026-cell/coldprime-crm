@@ -165,14 +165,14 @@ export function ActivityFeed({
   return (
     <div className="space-y-4">
       {/* Inline Salesforce Feed + ClickUp Task Assignment Composer */}
-      <form onSubmit={handleCreate} className="rounded-md border border-line bg-white p-4">
+      <form onSubmit={handleCreate} className="rounded-lg border border-line bg-white p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-md border border-line bg-[#fafaf9] p-0.5">
+          <div className="inline-flex rounded-md border border-line bg-canvas p-0.5">
             <button
               type="button"
               onClick={() => setMode("activity")}
               className={`rounded px-2.5 py-1 text-[12px] font-medium transition-colors ${
-                mode === "activity" ? "bg-brand text-white" : "text-ink-muted hover:text-ink"
+                mode === "activity" ? "bg-[#1e3a8a] text-white" : "text-ink-muted hover:text-ink"
               }`}
             >
               Log Call / Activity
@@ -181,13 +181,13 @@ export function ActivityFeed({
               type="button"
               onClick={() => setMode("task")}
               className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[12px] font-medium transition-colors ${
-                mode === "task" ? "bg-brand text-white" : "text-ink-muted hover:text-ink"
+                mode === "task" ? "bg-[#1e3a8a] text-white" : "text-ink-muted hover:text-ink"
               }`}
             >
               <ClipboardList size={12} /> Assign Task
             </button>
           </div>
-          <span className="text-[11px] text-ink-muted">Feed & Tasks</span>
+          <span className="text-[11px] font-medium text-ink-muted">Feed &amp; Tasks</span>
         </div>
         <ErrorBanner message={error} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -284,29 +284,29 @@ export function ActivityFeed({
       {activities.length === 0 ? (
         <EmptyState message={emptyMessage} />
       ) : (
-        <div className="rounded-md border border-line bg-white px-4">
+        <div className="rounded-lg border border-line bg-white px-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
           {activities.map((a, idx) => {
             const isTask = a.category === "task" || a.category === "event";
             const isClosed = a.status === "Completed" || a.status === "Cancelled";
             return (
-              <div key={a.id} className={`py-3 ${idx > 0 ? "border-t border-[#ecebea]" : ""}`}>
+              <div key={a.id} className={`py-3 ${idx > 0 ? "border-t border-line" : ""}`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge color={isTask ? (isClosed ? "green" : "yellow") : "blue"}>{a.type}</Badge>
                   {isTask && a.status && (
                     <Badge color={isClosed ? "green" : "gray"}>{a.status}</Badge>
                   )}
-                  <span className="text-[12px] text-ink-muted">
+                  <span className="text-[12px] text-ink-muted tabular-nums">
                     {new Date(a.date).toLocaleDateString("en-PH")}
                     {a.performedBy ? ` · ${a.performedBy}` : ""}
                     {a.contactPerson ? ` · With ${a.contactPerson}` : ""}
                   </span>
                   {a.assignee && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-shell px-2 py-0.5 text-[11px] font-medium text-ink">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-ink">
                       <User size={10} /> {a.assignee.name}
                     </span>
                   )}
                   {(a.dueDate || a.nextFollowUp) && (
-                    <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-brand-dark">
+                    <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-[#1e3a8a] tabular-nums">
                       <CalendarClock size={11} />
                       {a.dueDate
                         ? `Due ${new Date(a.dueDate).toLocaleDateString("en-PH")}`

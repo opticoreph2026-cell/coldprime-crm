@@ -12,9 +12,9 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  Drawer,
   ErrorBanner,
   FormField,
-  Modal,
   PageHeader,
   SearchInput,
 } from "@/components/ui";
@@ -203,15 +203,31 @@ export default function CompetitorsPage() {
 
       <ErrorBanner message={error} />
 
-      <Modal
+      <Drawer
         open={showForm}
         title={editingId ? "Edit Competitor" : "New Competitor"}
         onClose={() => {
           setShowForm(false);
           setEditingId(null);
         }}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="competitor-drawer-form" variant="primary" busy={saving}>
+              {editingId ? "Update Competitor" : "Add Competitor"}
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={handleSubmit}>
+        <form id="competitor-drawer-form" onSubmit={handleSubmit}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Name" required>
@@ -263,22 +279,8 @@ export default function CompetitorsPage() {
               Active competitor
             </label>
           </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setShowForm(false);
-                setEditingId(null);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={saving}>
-              {editingId ? "Update Competitor" : "Add Competitor"}
-            </Button>
-          </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={deleteTarget !== null}

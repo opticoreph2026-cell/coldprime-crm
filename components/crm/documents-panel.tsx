@@ -81,9 +81,9 @@ export function DocumentsPanel({
   };
 
   return (
-    <section className="rounded-md border border-line bg-white p-4">
+    <section className="rounded-lg border border-line bg-white p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
       <h2 className="mb-3 text-[13px] font-semibold text-ink">Documents</h2>
-      <div className="rounded-md border border-line bg-[#fafaf9] p-3">
+      <div className="rounded-lg border border-line bg-canvas p-3">
         <div className="grid grid-cols-1 items-end gap-2 text-[12px] sm:grid-cols-[170px_1fr_1fr_auto]">
           <FormField label="Category">
             <select
@@ -148,7 +148,7 @@ export function DocumentsPanel({
                     </span>
                   )}
                 </td>
-                <td className="whitespace-nowrap">
+                <td className="whitespace-nowrap tabular-nums">
                   {new Date(d.createdAt).toLocaleDateString("en-PH")}
                 </td>
                 <td className="whitespace-nowrap">

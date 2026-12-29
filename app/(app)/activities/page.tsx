@@ -33,7 +33,9 @@ import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import {
   Badge,
   Button,
+  CollapsibleSection,
   ConfirmDialog,
+  Drawer,
   EmptyRow,
   EmptyState,
   ErrorBanner,
@@ -620,7 +622,7 @@ export default function ActivitiesPage() {
       <ErrorBanner message={error} />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-md border border-line bg-white p-0.5">
+        <div className="inline-flex rounded-md border border-line bg-canvas p-0.5">
           {(
             [
               { id: "all", label: "All Activities", icon: ClipboardList },
@@ -635,8 +637,8 @@ export default function ActivitiesPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setView(tab.id)}
-                className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium transition-colors ${
-                  active ? "bg-brand text-white" : "text-ink-muted hover:text-ink"
+                className={`inline-flex items-center gap-1.5 rounded px-3 py-1 text-[12px] font-medium transition-colors ${
+                  active ? "bg-white text-[#1e3a8a] shadow-xs" : "text-ink-muted hover:text-ink"
                 }`}
               >
                 <Icon size={13} /> {tab.label}
@@ -974,7 +976,7 @@ export default function ActivitiesPage() {
 
       {view === "all" && total > 50 && <Pagination page={page} total={total} onPage={setPage} />}
 
-      <Modal
+      <Drawer
         open={showForm}
         title={editingId ? "Edit Activity" : "Log Activity"}
         onClose={() => {
@@ -982,9 +984,26 @@ export default function ActivitiesPage() {
           setEditingId(null);
           setEditingActivity(null);
         }}
-        width={700}
+        width={600}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+                setEditingActivity(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="activity-drawer-form" variant="primary" busy={saving}>
+              {editingId ? "Update Activity" : form.recurrenceRule ? "Create Recurrence" : "Save Activity"}
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={handleSubmit}>
+        <form id="activity-drawer-form" onSubmit={handleSubmit}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Category">
@@ -1068,20 +1087,6 @@ export default function ActivitiesPage() {
                     ))}
                   </select>
                 </FormField>
-                <FormField label="Project">
-                  <select
-                    className="w-full"
-                    value={form.projectId}
-                    onChange={(e) => setForm({ ...form, projectId: e.target.value })}
-                  >
-                    <option value="">Select project</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.projectName}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
                 <FormField label="Opportunity">
                   <select
                     className="w-full"
@@ -1097,24 +1102,10 @@ export default function ActivitiesPage() {
                     ))}
                   </select>
                 </FormField>
-                <FormField label="Lead (Inquiry)">
-                  <select
-                    className="w-full"
-                    value={form.leadId}
-                    onChange={(e) => setForm({ ...form, leadId: e.target.value })}
-                  >
-                    <option value="">None</option>
-                    {leads.map((lead) => (
-                      <option key={lead.id} value={lead.id}>
-                        {lead.title || lead.companyName || lead.contactName || "Untitled inquiry"}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
               </>
             )}
             {editingId && editingActivity && (
-              <div className="col-span-2 rounded-md border border-line bg-shell px-3 py-2 text-[12px] text-ink-muted">
+              <div className="sm:col-span-2 rounded-md border border-line bg-canvas px-3 py-2 text-[12px] text-ink-muted">
                 Linked to:{" "}
                 {editingActivity.company?.name ||
                   (editingActivity.opportunityId ? "Opportunity" : editingActivity.leadId ? "Lead inquiry" : "No record")}
@@ -1129,95 +1120,25 @@ export default function ActivitiesPage() {
                 onChange={(e) => setForm({ ...form, date: e.target.value })}
               />
             </FormField>
-            <FormField label="Time">
-              <input
-                type="time"
-                className="w-full"
-                value={form.time}
-                onChange={(e) => setForm({ ...form, time: e.target.value })}
-              />
-            </FormField>
-            {(form.category === "task" || form.category === "event") && (
-              <>
-                <FormField label="Due Date">
-                  <input
-                    type="date"
-                    className="w-full"
-                    value={form.dueDate}
-                    onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-                  />
-                </FormField>
-                {form.category === "event" && (
-                  <FormField label="End Date">
-                    <input
-                      type="date"
-                      className="w-full"
-                      value={form.endDate}
-                      onChange={(e) => setForm({ ...form, endDate: e.target.value })}
-                    />
-                  </FormField>
-                )}
-                <label className="flex items-center gap-2 text-[12px] text-ink">
-                  <input
-                    type="checkbox"
-                    checked={form.allDay}
-                    onChange={(e) => setForm({ ...form, allDay: e.target.checked })}
-                  />
-                  All day
-                </label>
-              </>
+            {(form.category === "task" || form.category === "event") ? (
+              <FormField label="Due Date">
+                <input
+                  type="date"
+                  className="w-full"
+                  value={form.dueDate}
+                  onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+                />
+              </FormField>
+            ) : (
+              <FormField label="Time">
+                <input
+                  type="time"
+                  className="w-full"
+                  value={form.time}
+                  onChange={(e) => setForm({ ...form, time: e.target.value })}
+                />
+              </FormField>
             )}
-            {!editingId && (
-              <>
-                <FormField label="Recurrence">
-                  <select
-                    className="w-full"
-                    value={form.recurrenceRule}
-                    onChange={(e) => setForm({ ...form, recurrenceRule: e.target.value })}
-                  >
-                    <option value="">Does not repeat</option>
-                    <option value="daily">Daily</option>
-                    <option value="weekly">Weekly</option>
-                    <option value="monthly">Monthly</option>
-                  </select>
-                </FormField>
-                {form.recurrenceRule && (
-                  <>
-                    <FormField label="Repeat Every">
-                      <IntegerInput
-                        min={1}
-                        max={365}
-                        value={form.recurrenceInterval}
-                        onChange={(value) => setForm({ ...form, recurrenceInterval: value })}
-                      />
-                    </FormField>
-                    <FormField label="Repeat Until">
-                      <input
-                        type="date"
-                        className="w-full"
-                        value={form.recurrenceUntil}
-                        onChange={(e) => setForm({ ...form, recurrenceUntil: e.target.value })}
-                      />
-                    </FormField>
-                  </>
-                )}
-              </>
-            )}
-            <FormField label="Contact Person">
-              <input
-                className="w-full"
-                value={form.contactPerson}
-                onChange={(e) => setForm({ ...form, contactPerson: e.target.value })}
-              />
-            </FormField>
-            <FormField label="Performed By">
-              <input
-                className="w-full"
-                value={form.performedBy}
-                onChange={(e) => setForm({ ...form, performedBy: e.target.value })}
-                placeholder="Defaults to you"
-              />
-            </FormField>
             <FormField label="Description" span={2}>
               <textarea
                 rows={2}
@@ -1226,55 +1147,162 @@ export default function ActivitiesPage() {
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
               />
             </FormField>
-            <FormField label="Result">
-              <input
-                className="w-full"
-                value={form.result}
-                onChange={(e) => setForm({ ...form, result: e.target.value })}
-                placeholder="Completed, No Answer, Scheduled..."
-              />
-            </FormField>
-            <FormField label="Next Action">
-              <input
-                className="w-full"
-                value={form.nextAction}
-                onChange={(e) => setForm({ ...form, nextAction: e.target.value })}
-              />
-            </FormField>
-            <FormField label="Next Follow-Up">
-              <input
-                type="date"
-                className="w-full"
-                value={form.nextFollowUp}
-                onChange={(e) => setForm({ ...form, nextFollowUp: e.target.value })}
-              />
-            </FormField>
-            <FormField label="Notes" span={2}>
-              <textarea
-                rows={2}
-                className="w-full"
-                value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              />
-            </FormField>
-          </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setShowForm(false);
-                setEditingId(null);
-                setEditingActivity(null);
-              }}
+
+            <CollapsibleSection
+              title="More details (project/lead links, recurrence, outcome, follow-up, notes)"
+              defaultOpen={Boolean(editingId || form.projectId || form.leadId || form.recurrenceRule || form.result || form.nextAction || form.nextFollowUp)}
+              className="sm:col-span-2"
             >
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={saving}>
-              {editingId ? "Update Activity" : form.recurrenceRule ? "Create Recurrence" : "Save Activity"}
-            </Button>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {!editingId && (
+                  <>
+                    <FormField label="Project">
+                      <select
+                        className="w-full"
+                        value={form.projectId}
+                        onChange={(e) => setForm({ ...form, projectId: e.target.value })}
+                      >
+                        <option value="">Select project</option>
+                        {projects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.projectName}
+                          </option>
+                        ))}
+                      </select>
+                    </FormField>
+                    <FormField label="Lead (Inquiry)">
+                      <select
+                        className="w-full"
+                        value={form.leadId}
+                        onChange={(e) => setForm({ ...form, leadId: e.target.value })}
+                      >
+                        <option value="">None</option>
+                        {leads.map((lead) => (
+                          <option key={lead.id} value={lead.id}>
+                            {lead.title || lead.companyName || lead.contactName || "Untitled inquiry"}
+                          </option>
+                        ))}
+                      </select>
+                    </FormField>
+                  </>
+                )}
+                {(form.category === "task" || form.category === "event") && (
+                  <>
+                    <FormField label="Time">
+                      <input
+                        type="time"
+                        className="w-full"
+                        value={form.time}
+                        onChange={(e) => setForm({ ...form, time: e.target.value })}
+                      />
+                    </FormField>
+                    {form.category === "event" && (
+                      <FormField label="End Date">
+                        <input
+                          type="date"
+                          className="w-full"
+                          value={form.endDate}
+                          onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                        />
+                      </FormField>
+                    )}
+                    <label className="flex items-center gap-2 text-[12px] text-ink">
+                      <input
+                        type="checkbox"
+                        checked={form.allDay}
+                        onChange={(e) => setForm({ ...form, allDay: e.target.checked })}
+                      />
+                      All day
+                    </label>
+                  </>
+                )}
+                {!editingId && (
+                  <>
+                    <FormField label="Recurrence">
+                      <select
+                        className="w-full"
+                        value={form.recurrenceRule}
+                        onChange={(e) => setForm({ ...form, recurrenceRule: e.target.value })}
+                      >
+                        <option value="">Does not repeat</option>
+                        <option value="daily">Daily</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="monthly">Monthly</option>
+                      </select>
+                    </FormField>
+                    {form.recurrenceRule && (
+                      <>
+                        <FormField label="Repeat Every">
+                          <IntegerInput
+                            min={1}
+                            max={365}
+                            value={form.recurrenceInterval}
+                            onChange={(value) => setForm({ ...form, recurrenceInterval: value })}
+                          />
+                        </FormField>
+                        <FormField label="Repeat Until">
+                          <input
+                            type="date"
+                            className="w-full"
+                            value={form.recurrenceUntil}
+                            onChange={(e) => setForm({ ...form, recurrenceUntil: e.target.value })}
+                          />
+                        </FormField>
+                      </>
+                    )}
+                  </>
+                )}
+                <FormField label="Contact Person">
+                  <input
+                    className="w-full"
+                    value={form.contactPerson}
+                    onChange={(e) => setForm({ ...form, contactPerson: e.target.value })}
+                  />
+                </FormField>
+                <FormField label="Performed By">
+                  <input
+                    className="w-full"
+                    value={form.performedBy}
+                    onChange={(e) => setForm({ ...form, performedBy: e.target.value })}
+                    placeholder="Defaults to you"
+                  />
+                </FormField>
+                <FormField label="Result">
+                  <input
+                    className="w-full"
+                    value={form.result}
+                    onChange={(e) => setForm({ ...form, result: e.target.value })}
+                    placeholder="Completed, No Answer, Scheduled..."
+                  />
+                </FormField>
+                <FormField label="Next Action">
+                  <input
+                    className="w-full"
+                    value={form.nextAction}
+                    onChange={(e) => setForm({ ...form, nextAction: e.target.value })}
+                  />
+                </FormField>
+                <FormField label="Next Follow-Up" span={2}>
+                  <input
+                    type="date"
+                    className="w-full"
+                    value={form.nextFollowUp}
+                    onChange={(e) => setForm({ ...form, nextFollowUp: e.target.value })}
+                  />
+                </FormField>
+                <FormField label="Notes" span={2}>
+                  <textarea
+                    rows={2}
+                    className="w-full"
+                    value={form.notes}
+                    onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  />
+                </FormField>
+              </div>
+            </CollapsibleSection>
           </div>
         </form>
-      </Modal>
+      </Drawer>
 
       {deleteTarget && deleteTarget.seriesId ? (
         <Modal

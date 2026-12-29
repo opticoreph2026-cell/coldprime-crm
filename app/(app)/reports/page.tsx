@@ -202,18 +202,22 @@ export default function ReportsPage() {
         {error && <ErrorBanner message={error} />}
 
         {/* Controls */}
-        <div className="bg-white border border-line mb-5 rounded-[10px] p-4">
-          <div className="flex gap-2 flex-wrap mb-3">
+        <div className="bg-white border border-line mb-5 rounded-lg p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+          <div className="flex gap-1.5 flex-wrap mb-3">
             {PRESETS.map((p) => (
               <button
                 key={p.id}
-                className={`${preset === p.id ? "btn btn-secondary" : "btn btn-ghost"} text-[13px] px-3 py-[5px]`}
+                className={`rounded-md px-3 py-1 text-[12.5px] font-medium transition-colors ${
+                  preset === p.id
+                    ? "border border-[#c7d2fe] bg-[#eef2ff] text-[#1e3a8a]"
+                    : "border border-line bg-white text-ink-muted hover:text-ink"
+                }`}
                 onClick={() => applyPreset(p.id)}
               >
                 {p.label}
               </button>
             ))}
-            <span className="self-center text-[13px] text-ink-muted">Custom</span>
+            <span className="self-center pl-1 text-[12px] text-ink-muted">Custom</span>
           </div>
 
           <div className="flex gap-4 flex-wrap items-end">
@@ -253,31 +257,31 @@ export default function ReportsPage() {
         {report && !loading && (
           <>
             {/* Totals */}
-            <div className="bg-white border border-line mb-5 rounded-[10px] p-4">
-              <div className="font-bold mb-3">
+            <div className="bg-white border border-line mb-5 rounded-lg p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+              <div className="font-semibold mb-3">
                 Totals{" "}
-                <span className="font-normal text-ink-muted text-[13px]">
+                <span className="font-normal text-ink-muted text-[12.5px]">
                   {report.scope.branchName} | {report.scope.userName || "Everyone"} | {report.range.from} to {report.range.to}
                 </span>
               </div>
-              <div className="grid grid-cols-[repeat(auto-fill,_minmax(150px,_1fr))] gap-2">
+              <div className="grid grid-cols-[repeat(auto-fill,_minmax(150px,_1fr))] gap-2.5">
                 {KPI_KEYS.map((k) => (
-                  <div key={k} className="bg-[#fafaf9] border border-line px-2.5 py-2 rounded-lg">
-                    <div className="text-ink-muted text-[11px]">{KPI_LABELS[k]}</div>
-                    <div className={`font-bold ${report.totals[k] > 0 ? "text-brand-dark" : "text-ink-muted"} text-[17.6px]`}>{report.totals[k]}</div>
+                  <div key={k} className="bg-canvas border border-line px-3 py-2 rounded-lg">
+                    <div className="text-ink-muted text-[11px] font-medium uppercase tracking-[0.04em]">{KPI_LABELS[k]}</div>
+                    <div className={`font-bold tabular-nums ${report.totals[k] > 0 ? "text-[#1e3a8a]" : "text-ink-muted"} text-[18px]`}>{report.totals[k]}</div>
                   </div>
                 ))}
               </div>
             </div>
 
             {/* Week-by-week table */}
-            <div className="bg-white border border-line mb-5 rounded-[10px] p-4">
-              <div className="font-bold mb-3">Week by week</div>
+            <div className="bg-white border border-line mb-5 rounded-lg p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+              <div className="font-semibold mb-3">Week by week</div>
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px] border-collapse">
                   <thead>
                     <tr>
-                      <th className="text-left px-2.5 py-2 border-b-2 border-b-line sticky left-0 bg-white">Week</th>
+                      <th className="text-left px-2.5 py-2 border-b-2 border-b-line sticky left-0 bg-[#f9fafb]">Week</th>
                       {KPI_KEYS.map((k) => (
                         <th key={k} className="text-right px-2.5 py-2 border-b-2 border-b-line whitespace-nowrap text-ink-muted">{KPI_LABELS[k]}</th>
                       ))}
@@ -286,18 +290,18 @@ export default function ReportsPage() {
                   <tbody>
                     {report.weeks.map((w) => (
                       <tr key={w.label}>
-                        <td className="px-2.5 py-2 border-b border-[#ecebea] whitespace-nowrap sticky left-0 bg-white">{w.label}</td>
+                        <td className="px-2.5 py-2 border-b border-line whitespace-nowrap sticky left-0 bg-white tabular-nums">{w.label}</td>
                         {KPI_KEYS.map((k) => (
-                          <td key={k} className={`text-right px-2.5 py-2 border-b border-[#ecebea] ${w.kpis[k] > 0 ? "text-brand-dark font-semibold" : "text-ink-muted font-normal"}`}>
+                          <td key={k} className={`text-right px-2.5 py-2 border-b border-line tabular-nums ${w.kpis[k] > 0 ? "text-[#1e3a8a] font-semibold" : "text-ink-muted font-normal"}`}>
                             {w.kpis[k]}
                           </td>
                         ))}
                       </tr>
                     ))}
-                    <tr className="bg-[#fafaf9]">
-                      <td className="px-2.5 py-2 font-bold sticky left-0 bg-[#fafaf9]">TOTAL</td>
+                    <tr className="bg-canvas">
+                      <td className="px-2.5 py-2 font-bold sticky left-0 bg-canvas">TOTAL</td>
                       {KPI_KEYS.map((k) => (
-                        <td key={k} className="text-right px-2.5 py-2 font-bold">{report.totals[k]}</td>
+                        <td key={k} className="text-right px-2.5 py-2 font-bold tabular-nums">{report.totals[k]}</td>
                       ))}
                     </tr>
                   </tbody>
@@ -307,7 +311,7 @@ export default function ReportsPage() {
 
             {/* Weekly note (single-week ranges only) */}
             {singleWeek && (
-              <div className="bg-white border border-line mb-5 rounded-[10px] p-4">
+              <div className="bg-white border border-line mb-5 rounded-lg p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
                 <div className="font-bold mb-1">Weekly note</div>
                 <div className="text-[13px] text-ink-muted mb-2.5">
                   Highlights and blockers for {mondayOf(from)}

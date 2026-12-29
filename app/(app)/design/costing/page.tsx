@@ -94,17 +94,17 @@ export default function DesignCostingPage() {
       <ErrorBanner message={error} />
 
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-md border border-line bg-white p-3">
-          <div className="text-[11px] font-bold uppercase text-ink-muted">Active Design Schedules</div>
-          <div className="mt-1 text-[18px] font-bold text-ink">{rows.length}</div>
+        <div className="rounded-lg border border-line bg-white p-3.5 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Active Design Schedules</div>
+          <div className="mt-1 text-[18px] font-bold text-ink tabular-nums">{rows.length}</div>
         </div>
-        <div className="rounded-md border border-line bg-white p-3">
-          <div className="text-[11px] font-bold uppercase text-ink-muted">Scheduled Cooling Load</div>
-          <div className="mt-1 text-[18px] font-bold text-brand">{summary.totalTr.toFixed(1)} TR</div>
+        <div className="rounded-lg border border-line bg-white p-3.5 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Scheduled Cooling Load</div>
+          <div className="mt-1 text-[18px] font-bold text-[#1e3a8a] tabular-nums">{summary.totalTr.toFixed(1)} TR</div>
         </div>
-        <div className="rounded-md border border-line bg-white p-3">
-          <div className="text-[11px] font-bold uppercase text-ink-muted">Estimated Take-Off Cost</div>
-          <div className="mt-1 text-[18px] font-bold text-[#2e844a]">{fmtMoney(summary.totalCost)}</div>
+        <div className="rounded-lg border border-line bg-white p-3.5 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Estimated Take-Off Cost</div>
+          <div className="mt-1 text-[18px] font-bold text-success tabular-nums">{fmtMoney(summary.totalCost)}</div>
         </div>
       </div>
 

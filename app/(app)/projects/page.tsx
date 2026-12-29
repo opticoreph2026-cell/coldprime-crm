@@ -10,10 +10,11 @@ import { ListView } from "@/components/crm/list-view";
 import {
   Badge,
   Button,
+  CollapsibleSection,
   ConfirmDialog,
+  Drawer,
   ErrorBanner,
   FormField,
-  Modal,
   PageHeader,
   Pagination,
   SearchInput,
@@ -278,15 +279,27 @@ export default function ProjectsPage() {
 
       <ErrorBanner message={error} />
 
-      <Modal open={showForm} title={editingId ? "Edit Project" : "New Project"} onClose={() => { setShowForm(false); setEditingId(null); }}>
-        <form onSubmit={handleSubmit}>
+      <Drawer
+        open={showForm}
+        title={editingId ? "Edit Project" : "New Project"}
+        onClose={() => { setShowForm(false); setEditingId(null); }}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
+            <Button type="submit" form="project-drawer-form" variant="primary" busy={saving}>
+              {editingId ? "Update Project" : "Create Project"}
+            </Button>
+          </div>
+        }
+      >
+        <form id="project-drawer-form" onSubmit={handleSubmit}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Company" required>
               <select
                 required
                 disabled={Boolean(editingId)}
-                className={`w-full ${editingId ? "bg-shell text-ink-muted" : ""}`}
+                className={`w-full ${editingId ? "bg-canvas text-ink-muted" : ""}`}
                 value={form.companyId}
                 onChange={(e) => setForm({ ...form, companyId: e.target.value })}
               >
@@ -311,37 +324,42 @@ export default function ProjectsPage() {
             <FormField label="Start Date">
               <input type="date" className="w-full" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
             </FormField>
-            <FormField label="Target Completion">
+            <FormField label="Target Completion" span={2}>
               <input type="date" className="w-full" value={form.targetCompletion} onChange={(e) => setForm({ ...form, targetCompletion: e.target.value })} />
             </FormField>
-            <FormField label="Installation Status">
-              <select className="w-full" value={form.installationStatus} onChange={(e) => setForm({ ...form, installationStatus: e.target.value })}>
-                <option value="">—</option>
-                {SUB_STATUSES.map((s) => <option key={s}>{s}</option>)}
-              </select>
-            </FormField>
-            <FormField label="Testing Status">
-              <select className="w-full" value={form.testingStatus} onChange={(e) => setForm({ ...form, testingStatus: e.target.value })}>
-                <option value="">—</option>
-                {SUB_STATUSES.map((s) => <option key={s}>{s}</option>)}
-              </select>
-            </FormField>
-            <FormField label="Commissioning Status">
-              <select className="w-full" value={form.commissioningStatus} onChange={(e) => setForm({ ...form, commissioningStatus: e.target.value })}>
-                <option value="">—</option>
-                {SUB_STATUSES.map((s) => <option key={s}>{s}</option>)}
-              </select>
-            </FormField>
-            <FormField label="Remarks" span={2}>
-              <textarea rows={2} className="w-full" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} />
-            </FormField>
-          </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
-            <Button type="submit" variant="primary" busy={saving}>{editingId ? "Update Project" : "Create Project"}</Button>
+
+            <CollapsibleSection
+              title="More details (sub-statuses & remarks)"
+              defaultOpen={Boolean(editingId || form.installationStatus || form.testingStatus || form.commissioningStatus || form.remarks)}
+              className="sm:col-span-2"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="Installation Status">
+                  <select className="w-full" value={form.installationStatus} onChange={(e) => setForm({ ...form, installationStatus: e.target.value })}>
+                    <option value="">—</option>
+                    {SUB_STATUSES.map((s) => <option key={s}>{s}</option>)}
+                  </select>
+                </FormField>
+                <FormField label="Testing Status">
+                  <select className="w-full" value={form.testingStatus} onChange={(e) => setForm({ ...form, testingStatus: e.target.value })}>
+                    <option value="">—</option>
+                    {SUB_STATUSES.map((s) => <option key={s}>{s}</option>)}
+                  </select>
+                </FormField>
+                <FormField label="Commissioning Status" span={2}>
+                  <select className="w-full" value={form.commissioningStatus} onChange={(e) => setForm({ ...form, commissioningStatus: e.target.value })}>
+                    <option value="">—</option>
+                    {SUB_STATUSES.map((s) => <option key={s}>{s}</option>)}
+                  </select>
+                </FormField>
+                <FormField label="Remarks" span={2}>
+                  <textarea rows={2} className="w-full" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} />
+                </FormField>
+              </div>
+            </CollapsibleSection>
           </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={deleteTarget !== null}

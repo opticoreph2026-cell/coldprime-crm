@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import type { Contact, CompanyOption } from "@/lib/types";
 import { exportRowsToCsv, type SavedListView } from "@/lib/list-view";
 import { ListView } from "@/components/crm/list-view";
-import { Badge, Button, ConfirmDialog, ErrorBanner, FormField, Modal, PageHeader, Pagination, SearchInput } from "@/components/ui";
+import { Badge, Button, CollapsibleSection, ConfirmDialog, Drawer, ErrorBanner, FormField, PageHeader, Pagination, SearchInput } from "@/components/ui";
 import { CONTACT_STATUSES } from "@/lib/enums";
 
 const CONTACT_BUILT_IN_VIEWS: SavedListView[] = [
@@ -208,8 +208,20 @@ export default function ContactsPage() {
 
       <ErrorBanner message={error} />
 
-      <Modal open={showForm} title={editingId ? "Edit Contact" : "New Contact"} onClose={() => { setShowForm(false); setEditingId(null); }}>
-        <form onSubmit={handleSubmit}>
+      <Drawer
+        open={showForm}
+        title={editingId ? "Edit Contact" : "New Contact"}
+        onClose={() => { setShowForm(false); setEditingId(null); }}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
+            <Button type="submit" form="contact-drawer-form" variant="primary" busy={saving}>
+              {editingId ? "Update Contact" : "Create Contact"}
+            </Button>
+          </div>
+        }
+      >
+        <form id="contact-drawer-form" onSubmit={handleSubmit}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Company" required span={2}>
@@ -233,9 +245,6 @@ export default function ContactsPage() {
             <FormField label="Mobile">
               <input className="w-full" value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} placeholder="0917-123-4567" />
             </FormField>
-            <FormField label="Landline">
-              <input className="w-full" value={form.landline} onChange={(e) => setForm({ ...form, landline: e.target.value })} placeholder="(032) 123-4567" />
-            </FormField>
             <FormField label="Status">
               <select className="w-full" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                 {CONTACT_STATUSES.map((s) => (
@@ -243,16 +252,23 @@ export default function ContactsPage() {
                 ))}
               </select>
             </FormField>
-            <FormField label="Notes" span={2}>
-              <textarea rows={2} className="w-full" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-            </FormField>
-          </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
-            <Button type="submit" variant="primary" busy={saving}>{editingId ? "Update Contact" : "Create Contact"}</Button>
+            <CollapsibleSection
+              title="More details (landline, notes)"
+              defaultOpen={Boolean(editingId || form.landline || form.notes)}
+              className="sm:col-span-2"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="Landline" span={2}>
+                  <input className="w-full" value={form.landline} onChange={(e) => setForm({ ...form, landline: e.target.value })} placeholder="(032) 123-4567" />
+                </FormField>
+                <FormField label="Notes" span={2}>
+                  <textarea rows={2} className="w-full" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+                </FormField>
+              </div>
+            </CollapsibleSection>
           </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={deleteTarget !== null}

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   Building2,
   CalendarClock,
   FolderKanban,
@@ -18,7 +17,9 @@ import type { Project } from "@/lib/types";
 import { LEAD_TYPE_LABELS, PROJECT_SUB_STATUSES } from "@/lib/enums";
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
+import { RecordHeader } from "@/components/crm/record-header";
 import { RecordPath } from "@/components/crm/record-path";
+import { RecordTabs } from "@/components/crm/record-tabs";
 import { ActivityFeed } from "@/components/crm/activity-feed";
 import { DocumentsPanel } from "@/components/crm/documents-panel";
 import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
@@ -28,11 +29,10 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  Drawer,
   ErrorBanner,
   FormField,
   LoadingState,
-  Modal,
-  PageHeader,
 } from "@/components/ui";
 
 const DEFAULT_PROJECT_STATUSES = [
@@ -76,6 +76,7 @@ export default function ProjectDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [activeTab, setActiveTab] = useState("details");
   const [statuses, setStatuses] = useState<string[]>(DEFAULT_PROJECT_STATUSES);
   const [form, setForm] = useState({
     projectName: "",
@@ -245,20 +246,19 @@ export default function ProjectDetailPage() {
     : "—";
 
   return (
-    <div className="page">
-      <div className="mb-2">
-        <Link
-          href="/projects"
-          className="inline-flex items-center gap-1 text-[12px] text-brand hover:underline"
-        >
-          <ArrowLeft size={13} /> Projects
-        </Link>
-      </div>
-
-      <PageHeader
+    <div className="page !pt-0">
+      <RecordHeader
+        backHref="/projects"
+        backLabel="Projects"
         title={project.projectName}
-        subtitle={`${companyName} · ${project.status}`}
-        actions={
+        subtitle={companyName}
+        statusBadge={<Badge color="blue">{project.status}</Badge>}
+        primaryAction={
+          <Button variant="primary" size="sm" onClick={openEdit}>
+            <Pencil size={13} /> Edit Project
+          </Button>
+        }
+        secondaryActions={
           <>
             <Link
               href={`/projects/schedule?projectId=${encodeURIComponent(project.id)}`}
@@ -270,11 +270,8 @@ export default function ProjectDetailPage() {
               href={`/projects/billing?projectId=${encodeURIComponent(project.id)}`}
               className="btn btn-secondary btn-sm"
             >
-              Billing & Collections
+              Billing &amp; Collections
             </Link>
-            <Button variant="secondary" size="sm" onClick={openEdit}>
-              <Pencil size={13} /> Edit Project
-            </Button>
             <Link
               href={`/companies/${project.company.id}`}
               className="btn btn-secondary btn-sm"
@@ -293,295 +290,329 @@ export default function ProjectDetailPage() {
         }
       />
 
-      <ErrorBanner message={error} />
+      <div className="page-scroll pt-4">
+        <ErrorBanner message={error} />
 
-      <HighlightsPanel
-        items={[
-          { label: "Status", value: project.status },
-          { label: "Location", value: project.projectLocation || "—" },
-          { label: "Project type", value: project.projectType || "—" },
-          { label: "Target completion", value: fmtDate(project.targetCompletion) },
-        ]}
-      />
-
-      <div className="mt-3">
-        <RecordPath
-          title="Delivery path"
-          stages={statuses.map((name) => ({ key: name, label: name }))}
-          currentStageKey={project.status}
-          terminalBadge={
-            project.status === "Cancelled" || project.status === "On Hold"
-              ? { label: project.status, color: project.status === "Cancelled" ? "red" : "yellow" }
-              : null
-          }
-          onStageClick={!saving ? (stageKey) => void advanceProjectStage(stageKey) : undefined}
+        <HighlightsPanel
+          items={[
+            { label: "Status", value: project.status },
+            { label: "Location", value: project.projectLocation || "—" },
+            { label: "Project type", value: project.projectType || "—" },
+            { label: "Target completion", value: fmtDate(project.targetCompletion) },
+            { label: "Assigned to", value: project.assignedTo || "Unassigned" },
+          ]}
         />
-      </div>
 
-      <div className="page-scroll mt-4">
-        <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <section className="rounded-md border border-line bg-white p-4 lg:col-span-2">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-                <FolderKanban size={14} className="text-brand" /> Project details
-              </h2>
-              <Badge color="blue">{project.status}</Badge>
-            </div>
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2">
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Company
-                </dt>
-                <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
-                  <Building2 size={14} className="shrink-0 text-ink-muted" />
-                  <Link
-                    href={`/companies/${project.company.id}`}
-                    className="text-brand hover:underline"
-                  >
-                    {companyName}
-                  </Link>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Contact
-                </dt>
-                <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
-                  <User size={14} className="shrink-0 text-ink-muted" />
-                  {project.contact ? (
-                    <Link
-                      href={`/contacts/${project.contact.id}`}
-                      className="text-brand hover:underline"
-                    >
-                      {contactName}
-                    </Link>
-                  ) : (
-                    <span>{contactName}</span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Location
-                </dt>
-                <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
-                  <MapPin size={14} className="shrink-0 text-ink-muted" />
-                  <span>{project.projectLocation || "—"}</span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Project type
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">{project.projectType || "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Assigned to
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">{project.assignedTo || "—"}</dd>
-              </div>
-              {project.opportunity && (
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                    Source Opportunity
-                  </dt>
-                  <dd className="mt-0.5 font-medium">
-                    <Link href={`/opportunities/${project.opportunity.id}`} className="text-brand hover:underline">
-                      {LEAD_TYPE_LABELS[project.opportunity.type] || project.opportunity.type} ({project.opportunity.status})
-                    </Link>
-                  </dd>
-                </div>
-              )}
-              {project.quotation && (
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                    Accepted Quotation
-                  </dt>
-                  <dd className="mt-0.5 font-medium">
-                    <Link href={`/quotations/${project.quotation.id}`} className="font-mono text-navy hover:underline">
-                      {project.quotation.quoteNumber} — {project.quotation.title}
-                    </Link>
-                  </dd>
-                </div>
-              )}
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Source
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">{project.source || "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Quotation date
-                </dt>
-                <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
-                  <CalendarClock size={14} className="shrink-0 text-ink-muted" />
-                  <span>{fmtDate(project.quotationDate)}</span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Start date
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">{fmtDate(project.startDate)}</dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Target completion
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {fmtDate(project.targetCompletion)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Actual completion
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {fmtDate(project.actualCompletion)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Created
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">{fmtDate(project.createdAt)}</dd>
-              </div>
-              <div className="sm:col-span-2">
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Remarks
-                </dt>
-                <dd className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
-                  {project.remarks || "No remarks yet."}
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          <section className="rounded-md border border-line bg-white p-4">
-            <h2 className="mb-3 text-[13px] font-semibold text-ink">Delivery status</h2>
-            <dl className="space-y-3 text-[13px]">
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-ink-muted">Installation</dt>
-                <dd>
-                  {project.installationStatus ? (
-                    <Badge color={subStatusColor(project.installationStatus)}>
-                      {project.installationStatus}
-                    </Badge>
-                  ) : (
-                    "—"
-                  )}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-ink-muted">Testing</dt>
-                <dd>
-                  {project.testingStatus ? (
-                    <Badge color={subStatusColor(project.testingStatus)}>
-                      {project.testingStatus}
-                    </Badge>
-                  ) : (
-                    "—"
-                  )}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-ink-muted">Commissioning</dt>
-                <dd>
-                  {project.commissioningStatus ? (
-                    <Badge color={subStatusColor(project.commissioningStatus)}>
-                      {project.commissioningStatus}
-                    </Badge>
-                  ) : (
-                    "—"
-                  )}
-                </dd>
-              </div>
-            </dl>
-            <div className="mt-4 border-t border-line pt-3">
-              <Button variant="secondary" size="sm" onClick={openEdit}>
-                <Pencil size={12} /> Update delivery status
-              </Button>
-            </div>
-          </section>
+        <div className="mt-3">
+          <RecordPath
+            title="Delivery path"
+            stages={statuses.map((name) => ({ key: name, label: name }))}
+            currentStageKey={project.status}
+            terminalBadge={
+              project.status === "Cancelled" || project.status === "On Hold"
+                ? { label: project.status, color: project.status === "Cancelled" ? "red" : "yellow" }
+                : null
+            }
+            onStageClick={!saving ? (stageKey) => void advanceProjectStage(stageKey) : undefined}
+          />
         </div>
 
-        {project.summary360 && (
-          <section className="mb-4 rounded-md border border-line bg-white p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-[13px] font-semibold text-ink">Execution 360 Summary</h2>
-              <span className="text-[11px] text-ink-muted">Live Billing, Procurement, WBS & Service</span>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="overflow-hidden rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(17,24,39,0.03)] lg:col-span-2">
+            <RecordTabs
+              tabs={[
+                { id: "details", label: "Details & 360" },
+                { id: "activity", label: "Activity & Tasks", count: project.activities?.length ?? 0 },
+                { id: "documents", label: "Documents", count: project.documents?.length ?? 0 },
+                { id: "fields", label: "Custom Fields" },
+              ]}
+              activeTab={activeTab}
+              onChange={setActiveTab}
+            />
+
+            <div className="space-y-5 p-4">
+              {activeTab === "details" && (
+                <>
+                  <dl className="grid grid-cols-1 gap-x-6 gap-y-3.5 text-[13px] sm:grid-cols-2">
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Company
+                      </dt>
+                      <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
+                        <Building2 size={14} className="shrink-0 text-ink-muted" />
+                        <Link
+                          href={`/companies/${project.company.id}`}
+                          className="text-brand hover:underline"
+                        >
+                          {companyName}
+                        </Link>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Contact
+                      </dt>
+                      <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
+                        <User size={14} className="shrink-0 text-ink-muted" />
+                        {project.contact ? (
+                          <Link
+                            href={`/contacts/${project.contact.id}`}
+                            className="text-brand hover:underline"
+                          >
+                            {contactName}
+                          </Link>
+                        ) : (
+                          <span>{contactName}</span>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Location
+                      </dt>
+                      <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
+                        <MapPin size={14} className="shrink-0 text-ink-muted" />
+                        <span>{project.projectLocation || "—"}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Project type
+                      </dt>
+                      <dd className="mt-0.5 font-medium text-ink">{project.projectType || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Assigned to
+                      </dt>
+                      <dd className="mt-0.5 font-medium text-ink">{project.assignedTo || "—"}</dd>
+                    </div>
+                    {project.opportunity && (
+                      <div>
+                        <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                          Source Opportunity
+                        </dt>
+                        <dd className="mt-0.5 font-medium">
+                          <Link href={`/opportunities/${project.opportunity.id}`} className="text-brand hover:underline">
+                            {LEAD_TYPE_LABELS[project.opportunity.type] || project.opportunity.type} ({project.opportunity.status})
+                          </Link>
+                        </dd>
+                      </div>
+                    )}
+                    {project.quotation && (
+                      <div>
+                        <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                          Accepted Quotation
+                        </dt>
+                        <dd className="mt-0.5 font-medium">
+                          <Link href={`/quotations/${project.quotation.id}`} className="font-mono text-[#1e3a8a] hover:underline">
+                            {project.quotation.quoteNumber} — {project.quotation.title}
+                          </Link>
+                        </dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Source
+                      </dt>
+                      <dd className="mt-0.5 font-medium text-ink">{project.source || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Quotation date
+                      </dt>
+                      <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink tabular-nums">
+                        <CalendarClock size={14} className="shrink-0 text-ink-muted" />
+                        <span>{fmtDate(project.quotationDate)}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Start date
+                      </dt>
+                      <dd className="mt-0.5 font-medium text-ink tabular-nums">{fmtDate(project.startDate)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Target completion
+                      </dt>
+                      <dd className="mt-0.5 font-medium text-ink tabular-nums">
+                        {fmtDate(project.targetCompletion)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Actual completion
+                      </dt>
+                      <dd className="mt-0.5 font-medium text-ink tabular-nums">
+                        {fmtDate(project.actualCompletion)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Created
+                      </dt>
+                      <dd className="mt-0.5 font-medium text-ink tabular-nums">{fmtDate(project.createdAt)}</dd>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Remarks
+                      </dt>
+                      <dd className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
+                        {project.remarks || "No remarks yet."}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {project.summary360 && (
+                    <section className="border-t border-line pt-4">
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <h2 className="text-[13px] font-semibold text-ink">Execution 360 Summary</h2>
+                        <span className="text-[11px] text-ink-muted">Live Billing, Procurement, WBS &amp; Service</span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <Link
+                          href={`/projects/billing?projectId=${encodeURIComponent(project.id)}`}
+                          className="rounded-lg border border-line bg-canvas p-3 transition-colors hover:border-[#1e3a8a]/50"
+                        >
+                          <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-muted">Billing &amp; Collections</div>
+                          <div className="mt-1 text-[14px] font-semibold text-ink tabular-nums">{fmtMoney(project.summary360.collectedTotal)} collected</div>
+                          <div className="text-[11.5px] text-ink-muted tabular-nums">
+                            of {fmtMoney(project.summary360.invoicedTotal)} invoiced ({project.summary360.milestonesInvoiced}/{project.summary360.milestonesTotal} milestones)
+                          </div>
+                        </Link>
+                        <Link
+                          href="/purchasing/purchase-orders"
+                          className="rounded-lg border border-line bg-canvas p-3 transition-colors hover:border-[#1e3a8a]/50"
+                        >
+                          <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-muted">Purchase Orders</div>
+                          <div className="mt-1 text-[14px] font-semibold text-ink tabular-nums">{project.summary360.openPoCount} open PO(s)</div>
+                          <div className="text-[11.5px] text-ink-muted tabular-nums">
+                            {canViewCost && project.summary360.poTotalAmount !== undefined && project.summary360.poTotalAmount !== null
+                              ? `Committed: ${fmtMoney(project.summary360.poTotalAmount)}`
+                              : "Procurement tracking"}
+                          </div>
+                        </Link>
+                        <Link
+                          href={`/projects/schedule?projectId=${encodeURIComponent(project.id)}`}
+                          className="rounded-lg border border-line bg-canvas p-3 transition-colors hover:border-[#1e3a8a]/50"
+                        >
+                          <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-muted">WBS Schedule</div>
+                          <div className="mt-1 text-[14px] font-semibold text-ink tabular-nums">{project.summary360.avgTaskProgress}% avg progress</div>
+                          <div className="text-[11.5px] text-ink-muted tabular-nums">
+                            {project.summary360.tasksCompleted}/{project.summary360.tasksTotal} tasks completed
+                          </div>
+                        </Link>
+                        <Link
+                          href="/operations/service"
+                          className="rounded-lg border border-line bg-canvas p-3 transition-colors hover:border-[#1e3a8a]/50"
+                        >
+                          <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-muted">Warranty &amp; Service</div>
+                          <div className="mt-1 text-[14px] font-semibold text-ink tabular-nums">{project.summary360.openTicketCount} open ticket(s)</div>
+                          <div className="text-[11.5px] text-ink-muted">PMS &amp; dispatch queue</div>
+                        </Link>
+                      </div>
+                    </section>
+                  )}
+                </>
+              )}
+
+              {activeTab === "activity" && (
+                <ActivityFeed
+                  projectId={project.id}
+                  companyId={project.companyId || project.company.id}
+                  activities={project.activities ?? []}
+                  onCreated={load}
+                  emptyMessage="No activities logged for this project yet."
+                />
+              )}
+
+              {activeTab === "documents" && (
+                <DocumentsPanel
+                  documents={project.documents ?? []}
+                  filters={{ projectId: project.id }}
+                  onChanged={load}
+                  defaultCategory="Other"
+                  emptyMessage="No documents attached to this project yet."
+                />
+              )}
+
+              {activeTab === "fields" && (
+                <CustomFieldsPanel entity="project" recordId={project.id} />
+              )}
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Link
-                href={`/projects/billing?projectId=${encodeURIComponent(project.id)}`}
-                className="rounded border border-line/80 bg-[#fafaf9] p-3 hover:border-brand/50"
-              >
-                <div className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Billing & Collections</div>
-                <div className="mt-1 text-[14px] font-semibold text-ink">{fmtMoney(project.summary360.collectedTotal)} collected</div>
-                <div className="text-[11.5px] text-ink-muted">
-                  of {fmtMoney(project.summary360.invoicedTotal)} invoiced ({project.summary360.milestonesInvoiced}/{project.summary360.milestonesTotal} milestones)
-                </div>
-              </Link>
-              <Link
-                href="/purchasing/purchase-orders"
-                className="rounded border border-line/80 bg-[#fafaf9] p-3 hover:border-brand/50"
-              >
-                <div className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Purchase Orders</div>
-                <div className="mt-1 text-[14px] font-semibold text-ink">{project.summary360.openPoCount} open PO(s)</div>
-                <div className="text-[11.5px] text-ink-muted">
-                  {canViewCost && project.summary360.poTotalAmount !== undefined && project.summary360.poTotalAmount !== null
-                    ? `Committed: ${fmtMoney(project.summary360.poTotalAmount)}`
-                    : "Procurement tracking"}
-                </div>
-              </Link>
-              <Link
-                href={`/projects/schedule?projectId=${encodeURIComponent(project.id)}`}
-                className="rounded border border-line/80 bg-[#fafaf9] p-3 hover:border-brand/50"
-              >
-                <div className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">WBS Schedule</div>
-                <div className="mt-1 text-[14px] font-semibold text-ink">{project.summary360.avgTaskProgress}% avg progress</div>
-                <div className="text-[11.5px] text-ink-muted">
-                  {project.summary360.tasksCompleted}/{project.summary360.tasksTotal} tasks completed
-                </div>
-              </Link>
-              <Link
-                href="/operations/service"
-                className="rounded border border-line/80 bg-[#fafaf9] p-3 hover:border-brand/50"
-              >
-                <div className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Warranty & Service</div>
-                <div className="mt-1 text-[14px] font-semibold text-ink">{project.summary360.openTicketCount} open ticket(s)</div>
-                <div className="text-[11.5px] text-ink-muted">PMS & dispatch queue</div>
-              </Link>
-            </div>
-          </section>
-        )}
+          </div>
 
-        <section className="mb-4 rounded-md border border-line bg-white p-4">
-          <h2 className="mb-3 text-[13px] font-semibold text-ink">Activity timeline</h2>
-          <ActivityFeed
-            projectId={project.id}
-            companyId={project.companyId || project.company.id}
-            activities={project.activities ?? []}
-            onCreated={load}
-            emptyMessage="No activities logged for this project yet."
-          />
-        </section>
-
-        <DocumentsPanel
-          documents={project.documents ?? []}
-          filters={{ projectId: project.id }}
-          onChanged={load}
-          defaultCategory="Other"
-          emptyMessage="No documents attached to this project yet."
-        />
-
-        <CustomFieldsPanel entity="project" recordId={project.id} className="mt-4" />
+          <aside className="space-y-4">
+            <section className="rounded-lg border border-line bg-white p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+              <h2 className="mb-3 flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                <FolderKanban size={14} className="text-[#1e3a8a]" /> Delivery status
+              </h2>
+              <dl className="space-y-3 text-[13px]">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-ink-muted">Installation</dt>
+                  <dd>
+                    {project.installationStatus ? (
+                      <Badge color={subStatusColor(project.installationStatus)}>
+                        {project.installationStatus}
+                      </Badge>
+                    ) : (
+                      "—"
+                    )}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-ink-muted">Testing</dt>
+                  <dd>
+                    {project.testingStatus ? (
+                      <Badge color={subStatusColor(project.testingStatus)}>
+                        {project.testingStatus}
+                      </Badge>
+                    ) : (
+                      "—"
+                    )}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-ink-muted">Commissioning</dt>
+                  <dd>
+                    {project.commissioningStatus ? (
+                      <Badge color={subStatusColor(project.commissioningStatus)}>
+                        {project.commissioningStatus}
+                      </Badge>
+                    ) : (
+                      "—"
+                    )}
+                  </dd>
+                </div>
+              </dl>
+              <div className="mt-4 border-t border-line pt-3">
+                <Button variant="secondary" size="sm" onClick={openEdit}>
+                  <Pencil size={12} /> Update delivery status
+                </Button>
+              </div>
+            </section>
+          </aside>
+        </div>
       </div>
 
-      <Modal open={editOpen} title="Edit Project" onClose={() => setEditOpen(false)} width={640}>
-        <form onSubmit={saveEdit} className="space-y-3">
+      <Drawer
+        open={editOpen}
+        title="Edit Project"
+        onClose={() => setEditOpen(false)}
+        width={580}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="project-edit-form" variant="primary" busy={saving}>
+              Save Project
+            </Button>
+          </div>
+        }
+      >
+        <form id="project-edit-form" onSubmit={saveEdit} className="space-y-3">
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Project Name" required span={2}>
@@ -701,16 +732,8 @@ export default function ProjectDetailPage() {
               />
             </FormField>
           </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setEditOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={saving}>
-              Save Project
-            </Button>
-          </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={deleteOpen}

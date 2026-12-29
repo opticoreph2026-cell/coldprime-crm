@@ -29,20 +29,24 @@ import type { CompanyOption, Competitor, Opportunity, OpportunityContactRole } f
 import { bidDeadlineCountdown } from "@/lib/bid-deadline";
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import { ActivityFeed } from "@/components/crm/activity-feed";
+import { HighlightsPanel } from "@/components/crm/highlights-panel";
+import { RecordHeader } from "@/components/crm/record-header";
 import { RecordPath } from "@/components/crm/record-path";
+import { RecordTabs } from "@/components/crm/record-tabs";
 import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
 import { useCapabilities } from "@/components/shell/capabilities-context";
 import { fmtMoney } from "@/lib/format-number";
 import {
   Badge,
   Button,
+  CollapsibleSection,
   ConfirmDialog,
+  Drawer,
   ErrorBanner,
   FormField,
   LoadingState,
   Modal,
   MoneyInput,
-  PageHeader,
 } from "@/components/ui";
 
 type StatusDefinitionRow = {
@@ -137,6 +141,7 @@ export default function OpportunityDetailPage() {
   const [roleForm, setRoleForm] = useState({ contactId: "", role: CONTACT_ROLES[0] as string, isPrimary: false });
   const [roleError, setRoleError] = useState("");
   const [mergeTarget, setMergeTarget] = useState<{ id: string; status: string; type: string } | null>(null);
+  const [activeTab, setActiveTab] = useState("details");
 
   const load = useCallback(async () => {
     try {
@@ -639,17 +644,24 @@ export default function OpportunityDetailPage() {
   const bidCountdown = bidDeadlineCountdown(opportunity.bidDeadline);
 
   return (
-    <div className="page">
-      <div className="mb-2">
-        <Link href="/opportunities" className="inline-flex items-center gap-1 text-[12px] text-brand hover:underline">
-          <ArrowLeft size={13} /> Opportunities
-        </Link>
-      </div>
-
-      <PageHeader
+    <div className="page !pt-0">
+      <RecordHeader
+        backHref="/opportunities"
+        backLabel="Opportunities"
         title={opportunity.company?.name || "Walk-in Opportunity"}
         subtitle={`${TYPE_LABELS[opportunity.type] || opportunity.type} · Added ${fmtDate(opportunity.dateAdded)}`}
-        actions={
+        statusBadge={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge color={semantic === "won" ? "green" : semantic === "lost" || semantic === "disqualified" ? "red" : "blue"}>
+              {opportunity.status}
+            </Badge>
+            <Badge color={opportunity.priority === "High" ? "red" : opportunity.priority === "Low" ? "gray" : "blue"}>
+              {opportunity.priority}
+            </Badge>
+            {bidCountdown && <Badge color={bidCountdown.tone}>{bidCountdown.label}</Badge>}
+          </div>
+        }
+        primaryAction={
           <>
             {semantic === "won" &&
               (opportunity.projects?.length ?? 0) === 0 &&
@@ -674,6 +686,22 @@ export default function OpportunityDetailPage() {
                 Open {opportunity.quotations![0].quoteNumber}
               </Link>
             )}
+          </>
+        }
+        secondaryActions={
+          <>
+            <select
+              aria-label="Move stage"
+              value={opportunity.status}
+              onChange={(event) => applyStatus(event.target.value)}
+              className="h-8 rounded-md border border-line bg-white px-2 text-[12px]"
+            >
+              {stages.map((stage) => (
+                <option key={stage} value={stage}>
+                  {stage}
+                </option>
+              ))}
+            </select>
             <Button variant="secondary" size="sm" onClick={openEdit}>
               <Pencil size={13} /> Edit
             </Button>
@@ -684,200 +712,229 @@ export default function OpportunityDetailPage() {
         }
       />
 
-      <ErrorBanner message={error} />
+      <div className="page-scroll pt-4">
+        <ErrorBanner message={error} />
 
-      <RecordPath
-        title="Opportunity Path"
-        stages={stages.map((stage) => ({ key: stage, label: stage }))}
-        currentStageKey={opportunity.status}
-        terminalBadge={terminal}
-        onStageClick={applyStatus}
-      />
-
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <label htmlFor="opportunity-stage" className="text-[12px] font-medium text-ink-muted">
-          Move stage
-        </label>
-        <select
-          id="opportunity-stage"
-          value={opportunity.status}
-          onChange={(event) => applyStatus(event.target.value)}
-        >
-          {stages.map((stage) => (
-            <option key={stage} value={stage}>
-              {stage}
-            </option>
-          ))}
-        </select>
-        <Badge color={opportunity.priority === "High" ? "red" : opportunity.priority === "Low" ? "gray" : "blue"}>
-          {opportunity.priority} priority
-        </Badge>
-        {typeof opportunity.probability === "number" && (
-          <Badge color="gray">{opportunity.probability}% probability</Badge>
-        )}
-        {bidCountdown && <Badge color={bidCountdown.tone}>{bidCountdown.label}</Badge>}
-      </div>
-
-      <div className="page-scroll">
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <div className="space-y-4 lg:col-span-2">
-          {/* Financial Summary */}
-          <section className="rounded-md border border-line bg-white p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="text-[13px] font-semibold text-ink">Financial Summary</h2>
-                <Badge color={opportunity.financialSummary?.isQuoteLinked ? "green" : "gray"}>
-                  {opportunity.financialSummary?.sourceLabel || "Manual estimate"}
-                </Badge>
-              </div>
-              {opportunity.financialSummary?.isQuoteLinked ? (
-                <div className="flex items-center gap-3">
-                  <span className="text-[11px] text-ink-muted">
-                    Locked to current quotation revision
-                  </span>
-                  {opportunity.financialSummary.quotationId && (
-                    <Link
-                      href={`/quotations/${opportunity.financialSummary.quotationId}`}
-                      className="text-[12px] font-medium text-navy hover:underline"
-                    >
-                      Open {opportunity.financialSummary.quoteNumber} →
-                    </Link>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <Link
-                    href={`/quotations?opportunityId=${opportunity.id}${opportunity.company?.id ? `&companyId=${opportunity.company.id}` : ""}&new=1`}
-                    className="rounded border border-line px-2 py-1 text-[12px] font-medium text-navy hover:bg-shell"
-                  >
-                    + Create Quotation
-                  </Link>
-                  <Button variant="ghost" size="sm" onClick={openEdit}>
-                    <Pencil size={12} /> Edit Estimate
-                  </Button>
-                </div>
-              )}
-            </div>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-              <Detail
-                label="Amount / Quote Price"
-                value={fmtMoney(opportunity.financialSummary?.amount ?? opportunity.estimatedValue)}
-              />
-              <Detail
-                label="Expected Revenue"
-                value={fmtMoney(opportunity.financialSummary?.expectedRevenue)}
-              />
-              <Detail
-                label="Discount (incl.)"
-                value={fmtMoney(opportunity.financialSummary?.discount ?? opportunity.manualDiscount)}
-              />
-              <Detail
-                label="VAT / Tax"
-                value={fmtMoney(opportunity.financialSummary?.tax ?? opportunity.manualTax)}
-              />
-              {canViewCost && (
-                <Detail
-                  label="COGS / Internal Cost"
-                  value={fmtMoney(opportunity.financialSummary?.cogs ?? opportunity.manualCogs)}
-                />
-              )}
-              {canViewCost && canViewMargin && (
-                <>
-                  <Detail
-                    label="Gross Profit"
-                    value={fmtMoney(opportunity.financialSummary?.grossProfit)}
-                  />
-                  <Detail
-                    label="Margin %"
-                    value={
-                      opportunity.financialSummary?.marginPct !== null &&
-                      opportunity.financialSummary?.marginPct !== undefined
-                        ? `${opportunity.financialSummary.marginPct}%`
-                        : "—"
-                    }
-                  />
-                </>
-              )}
-            </dl>
-          </section>
-
-          <section className="rounded-md border border-line bg-white p-4">
-          <h2 className="mb-3 text-[13px] font-semibold text-ink">Details</h2>
-          <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
-            <Detail label="Type" value={TYPE_LABELS[opportunity.type] || opportunity.type} />
-            <Detail label="Status" value={opportunity.status} />
-            <Detail label="Estimated value" value={fmtMoney(opportunity.estimatedValue)} />
-            <Detail label="Legacy amount" value={fmtMoney(opportunity.legacyAmount)} />
-            <Detail label="Priority" value={opportunity.priority} />
-            <Detail label="Source" value={opportunity.source || "—"} />
-            <Detail label="Industry" value={opportunity.industry || "—"} />
-            <Detail
-              label="Sales Owner"
-              value={opportunity.owner?.name || opportunity.assignedTo || "Unassigned"}
-            />
-            <Detail label="Next step" value={opportunity.nextStep || "—"} />
-            <Detail label="Next follow-up" value={fmtDate(opportunity.nextFollowUp)} />
-            <Detail label="Expected close" value={fmtDate(opportunity.closeDate)} />
-            <Detail label="Last contact" value={fmtDate(opportunity.lastContactDate)} />
-            <Detail label="Competitor" value={opportunity.competitor?.name || "—"} />
-            <Detail
-              label="Products of interest"
-              value={(opportunity.productsOfInterest || []).join(", ") || "—"}
-            />
-            <Detail label="Team" value={(opportunity.teamMembers || []).join(", ") || "—"} />
-          </dl>
-
-          {(opportunity.outcomeReason || opportunity.outcomeNotes) && (
-            <div className="mt-4 rounded-md border border-line bg-[#f8f8f7] p-3">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Recorded outcome</p>
-              <p className="mt-1 text-[13px] text-ink">
-                {opportunity.outcomeReason || "No reason recorded"}
-                {opportunity.outcomePriceGap !== null && opportunity.outcomePriceGap !== undefined
-                  ? ` · Price gap ${fmtMoney(opportunity.outcomePriceGap)}`
-                  : ""}
-              </p>
-              {opportunity.outcomeNotes && (
-                <p className="mt-1 whitespace-pre-wrap text-[12px] text-ink-muted">{opportunity.outcomeNotes}</p>
-              )}
-            </div>
-          )}
-
-          <div className="mt-4 border-t border-line pt-3">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Notes</p>
-            <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
-              {opportunity.notes || "No notes yet."}
-            </p>
-          </div>
-
-            <div className="mt-4 border-t border-line pt-3">
-            <h3 className="mb-2 text-[13px] font-semibold text-ink">Bid tracker</h3>
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
-              <Detail label="Invitation date" value={fmtDate(opportunity.bidInvitationDate)} />
-              <Detail
-                label="Bid deadline"
-                value={
-                  opportunity.bidDeadline
-                    ? `${fmtDate(opportunity.bidDeadline)}${bidCountdown ? ` · ${bidCountdown.label}` : ""}`
-                    : "—"
-                }
-              />
-              <Detail label="Pre-bid conference" value={fmtDate(opportunity.preBidConferenceAt)} />
-              <Detail label="Site visit" value={fmtDate(opportunity.siteVisitDate)} />
-              <Detail label="Bid bond" value={opportunity.bidBondRequired ? "Required" : "Not required"} />
-              <Detail label="Bid bond amount" value={fmtMoney(opportunity.bidBondAmount)} />
-              <Detail label="Submission status" value={opportunity.bidSubmissionStatus || "—"} />
-            </dl>
-          </div>
-        </section>
-
-          <ActivityFeed
-            opportunityId={opportunity.id}
-            companyId={opportunity.company?.id || undefined}
-            activities={opportunity.activities || []}
-            onCreated={load}
-            emptyMessage="No calls, meetings, or tasks on this opportunity yet."
+        <div className="mb-3">
+          <HighlightsPanel
+            items={[
+              {
+                label: "Amount / Est. Value",
+                value: fmtMoney(opportunity.financialSummary?.amount ?? opportunity.estimatedValue),
+                valueClassName: "text-[#1e3a8a]",
+              },
+              {
+                label: "Expected Revenue",
+                value: fmtMoney(opportunity.financialSummary?.expectedRevenue),
+              },
+              {
+                label: "Probability",
+                value: typeof opportunity.probability === "number" ? `${opportunity.probability}%` : "—",
+              },
+              {
+                label: "Expected Close",
+                value: fmtDate(opportunity.closeDate),
+              },
+              {
+                label: "Sales Owner",
+                value: opportunity.owner?.name || opportunity.assignedTo || "Unassigned",
+              },
+            ]}
           />
         </div>
+
+        <RecordPath
+          title="Opportunity Path"
+          stages={stages.map((stage) => ({ key: stage, label: stage }))}
+          currentStageKey={opportunity.status}
+          terminalBadge={terminal}
+          onStageClick={applyStatus}
+        />
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="overflow-hidden rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(17,24,39,0.03)] lg:col-span-2">
+            <RecordTabs
+              tabs={[
+                { id: "details", label: "Details & Financials" },
+                { id: "activity", label: "Activity & Tasks", count: opportunity.activities?.length ?? 0 },
+                { id: "bid", label: "Bid Tracker" },
+                { id: "fields", label: "Custom Fields" },
+              ]}
+              activeTab={activeTab}
+              onChange={setActiveTab}
+            />
+
+            <div className="space-y-5 p-4">
+              {activeTab === "details" && (
+                <>
+                  {/* Financial Summary */}
+                  <section className="rounded-lg border border-line bg-canvas p-3.5">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-[13px] font-semibold text-ink">Financial Summary</h2>
+                        <Badge color={opportunity.financialSummary?.isQuoteLinked ? "green" : "gray"}>
+                          {opportunity.financialSummary?.sourceLabel || "Manual estimate"}
+                        </Badge>
+                      </div>
+                      {opportunity.financialSummary?.isQuoteLinked ? (
+                        <div className="flex items-center gap-3">
+                          <span className="text-[11px] text-ink-muted">
+                            Locked to current quotation revision
+                          </span>
+                          {opportunity.financialSummary.quotationId && (
+                            <Link
+                              href={`/quotations/${opportunity.financialSummary.quotationId}`}
+                              className="text-[12px] font-medium text-[#1e3a8a] hover:underline"
+                            >
+                              Open {opportunity.financialSummary.quoteNumber} →
+                            </Link>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <Link
+                            href={`/quotations?opportunityId=${opportunity.id}${opportunity.company?.id ? `&companyId=${opportunity.company.id}` : ""}&new=1`}
+                            className="rounded border border-line bg-white px-2 py-1 text-[12px] font-medium text-[#1e3a8a] hover:bg-canvas"
+                          >
+                            + Create Quotation
+                          </Link>
+                          <Button variant="ghost" size="sm" onClick={openEdit}>
+                            <Pencil size={12} /> Edit Estimate
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+                      <Detail
+                        label="Amount / Quote Price"
+                        value={fmtMoney(opportunity.financialSummary?.amount ?? opportunity.estimatedValue)}
+                      />
+                      <Detail
+                        label="Expected Revenue"
+                        value={fmtMoney(opportunity.financialSummary?.expectedRevenue)}
+                      />
+                      <Detail
+                        label="Discount (incl.)"
+                        value={fmtMoney(opportunity.financialSummary?.discount ?? opportunity.manualDiscount)}
+                      />
+                      <Detail
+                        label="VAT / Tax"
+                        value={fmtMoney(opportunity.financialSummary?.tax ?? opportunity.manualTax)}
+                      />
+                      {canViewCost && (
+                        <Detail
+                          label="COGS / Internal Cost"
+                          value={fmtMoney(opportunity.financialSummary?.cogs ?? opportunity.manualCogs)}
+                        />
+                      )}
+                      {canViewCost && canViewMargin && (
+                        <>
+                          <Detail
+                            label="Gross Profit"
+                            value={fmtMoney(opportunity.financialSummary?.grossProfit)}
+                          />
+                          <Detail
+                            label="Margin %"
+                            value={
+                              opportunity.financialSummary?.marginPct !== null &&
+                              opportunity.financialSummary?.marginPct !== undefined
+                                ? `${opportunity.financialSummary.marginPct}%`
+                                : "—"
+                            }
+                          />
+                        </>
+                      )}
+                    </dl>
+                  </section>
+
+                  <section>
+                    <h2 className="mb-3 text-[13px] font-semibold text-ink">Opportunity Details</h2>
+                    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+                      <Detail label="Type" value={TYPE_LABELS[opportunity.type] || opportunity.type} />
+                      <Detail label="Status" value={opportunity.status} />
+                      <Detail label="Estimated value" value={fmtMoney(opportunity.estimatedValue)} />
+                      <Detail label="Legacy amount" value={fmtMoney(opportunity.legacyAmount)} />
+                      <Detail label="Priority" value={opportunity.priority} />
+                      <Detail label="Source" value={opportunity.source || "—"} />
+                      <Detail label="Industry" value={opportunity.industry || "—"} />
+                      <Detail
+                        label="Sales Owner"
+                        value={opportunity.owner?.name || opportunity.assignedTo || "Unassigned"}
+                      />
+                      <Detail label="Next step" value={opportunity.nextStep || "—"} />
+                      <Detail label="Next follow-up" value={fmtDate(opportunity.nextFollowUp)} />
+                      <Detail label="Expected close" value={fmtDate(opportunity.closeDate)} />
+                      <Detail label="Last contact" value={fmtDate(opportunity.lastContactDate)} />
+                      <Detail label="Competitor" value={opportunity.competitor?.name || "—"} />
+                      <Detail
+                        label="Products of interest"
+                        value={(opportunity.productsOfInterest || []).join(", ") || "—"}
+                      />
+                      <Detail label="Team" value={(opportunity.teamMembers || []).join(", ") || "—"} />
+                    </dl>
+
+                    {(opportunity.outcomeReason || opportunity.outcomeNotes) && (
+                      <div className="mt-4 rounded-md border border-line bg-canvas p-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Recorded outcome</p>
+                        <p className="mt-1 text-[13px] text-ink">
+                          {opportunity.outcomeReason || "No reason recorded"}
+                          {opportunity.outcomePriceGap !== null && opportunity.outcomePriceGap !== undefined
+                            ? ` · Price gap ${fmtMoney(opportunity.outcomePriceGap)}`
+                            : ""}
+                        </p>
+                        {opportunity.outcomeNotes && (
+                          <p className="mt-1 whitespace-pre-wrap text-[12px] text-ink-muted">{opportunity.outcomeNotes}</p>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="mt-4 border-t border-line pt-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Notes</p>
+                      <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
+                        {opportunity.notes || "No notes yet."}
+                      </p>
+                    </div>
+                  </section>
+                </>
+              )}
+
+              {activeTab === "activity" && (
+                <ActivityFeed
+                  opportunityId={opportunity.id}
+                  companyId={opportunity.company?.id || undefined}
+                  activities={opportunity.activities || []}
+                  onCreated={load}
+                  emptyMessage="No calls, meetings, or tasks on this opportunity yet."
+                />
+              )}
+
+              {activeTab === "bid" && (
+                <section>
+                  <h2 className="mb-3 text-[13px] font-semibold text-ink">Bid Tracker</h2>
+                  <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+                    <Detail label="Invitation date" value={fmtDate(opportunity.bidInvitationDate)} />
+                    <Detail
+                      label="Bid deadline"
+                      value={
+                        opportunity.bidDeadline
+                          ? `${fmtDate(opportunity.bidDeadline)}${bidCountdown ? ` · ${bidCountdown.label}` : ""}`
+                          : "—"
+                      }
+                    />
+                    <Detail label="Pre-bid conference" value={fmtDate(opportunity.preBidConferenceAt)} />
+                    <Detail label="Site visit" value={fmtDate(opportunity.siteVisitDate)} />
+                    <Detail label="Bid bond" value={opportunity.bidBondRequired ? "Required" : "Not required"} />
+                    <Detail label="Bid bond amount" value={fmtMoney(opportunity.bidBondAmount)} />
+                    <Detail label="Submission status" value={opportunity.bidSubmissionStatus || "—"} />
+                  </dl>
+                </section>
+              )}
+
+              {activeTab === "fields" && (
+                <CustomFieldsPanel entity="opportunity" recordId={opportunity.id} />
+              )}
+            </div>
+          </div>
 
         <aside className="space-y-4">
           <section className="rounded-md border border-line bg-white p-4">
@@ -1080,12 +1137,24 @@ export default function OpportunityDetailPage() {
           </section>
         </aside>
         </div>
-
-        <CustomFieldsPanel entity="opportunity" recordId={opportunity.id} className="mt-4" />
       </div>
 
-      <Modal open={editOpen} title="Edit Opportunity" onClose={() => setEditOpen(false)}>
-        <form onSubmit={save}>
+      <Drawer
+        open={editOpen}
+        title="Edit Opportunity"
+        onClose={() => setEditOpen(false)}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="opportunity-edit-form" variant="primary" busy={saving}>
+              Save changes
+            </Button>
+          </div>
+        }
+      >
+        <form id="opportunity-edit-form" onSubmit={save}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Company">
@@ -1300,67 +1369,66 @@ export default function OpportunityDetailPage() {
             </FormField>
           </div>
 
-          <h3 className="mb-2 mt-4 text-[12px] font-bold uppercase tracking-wide text-ink-muted">
-            Bid tracker
-          </h3>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="Invitation Date">
-              <input
-                type="date"
-                className="w-full"
-                value={form.bidInvitationDate}
-                onChange={(event) => setForm({ ...form, bidInvitationDate: event.target.value })}
-              />
-            </FormField>
-            <FormField label="Bid Deadline">
-              <input
-                type="date"
-                className="w-full"
-                value={form.bidDeadline}
-                onChange={(event) => setForm({ ...form, bidDeadline: event.target.value })}
-              />
-            </FormField>
-            <FormField label="Pre-bid Conference">
-              <input
-                type="datetime-local"
-                className="w-full"
-                value={form.preBidConferenceAt}
-                onChange={(event) => setForm({ ...form, preBidConferenceAt: event.target.value })}
-              />
-            </FormField>
-            <FormField label="Site Visit">
-              <input
-                type="date"
-                className="w-full"
-                value={form.siteVisitDate}
-                onChange={(event) => setForm({ ...form, siteVisitDate: event.target.value })}
-              />
-            </FormField>
-            <FormField label="Bid Bond Amount">
-              <MoneyInput
-                prefix={null}
-                value={form.bidBondAmount}
-                onChange={(value) => setForm({ ...form, bidBondAmount: value })}
-              />
-            </FormField>
-            <FormField label="Submission Status">
-              <input
-                className="w-full"
-                value={form.bidSubmissionStatus}
-                onChange={(event) => setForm({ ...form, bidSubmissionStatus: event.target.value })}
-              />
-            </FormField>
-            <label className="flex items-center gap-2 text-[12px] text-ink">
-              <input
-                type="checkbox"
-                checked={form.bidBondRequired}
-                onChange={(event) => setForm({ ...form, bidBondRequired: event.target.checked })}
-              />
-              Bid bond required
-            </label>
-          </div>
+          <CollapsibleSection title="Bid tracker" defaultOpen={Boolean(form.bidDeadline || form.bidInvitationDate || form.bidSubmissionStatus)} className="mt-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField label="Invitation Date">
+                <input
+                  type="date"
+                  className="w-full"
+                  value={form.bidInvitationDate}
+                  onChange={(event) => setForm({ ...form, bidInvitationDate: event.target.value })}
+                />
+              </FormField>
+              <FormField label="Bid Deadline">
+                <input
+                  type="date"
+                  className="w-full"
+                  value={form.bidDeadline}
+                  onChange={(event) => setForm({ ...form, bidDeadline: event.target.value })}
+                />
+              </FormField>
+              <FormField label="Pre-bid Conference">
+                <input
+                  type="datetime-local"
+                  className="w-full"
+                  value={form.preBidConferenceAt}
+                  onChange={(event) => setForm({ ...form, preBidConferenceAt: event.target.value })}
+                />
+              </FormField>
+              <FormField label="Site Visit">
+                <input
+                  type="date"
+                  className="w-full"
+                  value={form.siteVisitDate}
+                  onChange={(event) => setForm({ ...form, siteVisitDate: event.target.value })}
+                />
+              </FormField>
+              <FormField label="Bid Bond Amount">
+                <MoneyInput
+                  prefix={null}
+                  value={form.bidBondAmount}
+                  onChange={(value) => setForm({ ...form, bidBondAmount: value })}
+                />
+              </FormField>
+              <FormField label="Submission Status">
+                <input
+                  className="w-full"
+                  value={form.bidSubmissionStatus}
+                  onChange={(event) => setForm({ ...form, bidSubmissionStatus: event.target.value })}
+                />
+              </FormField>
+              <label className="flex items-center gap-2 text-[12px] text-ink">
+                <input
+                  type="checkbox"
+                  checked={form.bidBondRequired}
+                  onChange={(event) => setForm({ ...form, bidBondRequired: event.target.checked })}
+                />
+                Bid bond required
+              </label>
+            </div>
+          </CollapsibleSection>
 
-          <FormField label="Notes">
+          <FormField label="Notes" className="mt-3">
             <textarea
               rows={3}
               className="w-full"
@@ -1368,17 +1436,8 @@ export default function OpportunityDetailPage() {
               onChange={(event) => setForm({ ...form, notes: event.target.value })}
             />
           </FormField>
-
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setEditOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={saving}>
-              Save changes
-            </Button>
-          </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <Modal
         open={outcomeTarget !== null}

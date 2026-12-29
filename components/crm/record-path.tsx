@@ -25,9 +25,9 @@ export function RecordPath({
   const halted = Boolean(terminalBadge);
 
   return (
-    <section aria-label={title} className="mb-4 rounded-md border border-line bg-white px-4 py-3">
+    <section aria-label={title} className="mb-4 rounded-lg border border-line bg-white px-4 py-3 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
       <div className="mb-2.5 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
           {title}
         </span>
         {onStageClick && (
@@ -42,14 +42,14 @@ export function RecordPath({
           const interactive = Boolean(onStageClick && stage.key !== currentStageKey);
           const circle = (
             <div
-              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold transition-transform ${
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold tabular-nums transition-transform ${
                 reached
-                  ? "border-brand bg-brand text-white"
+                  ? "border-[#1e3a8a] bg-[#1e3a8a] text-white"
                   : halted && idx === 0
                     ? "border-danger bg-danger text-white"
                     : "border-line bg-white text-ink-muted"
-              } ${isCurrent ? "ring-2 ring-brand/25" : ""} ${
-                interactive ? "group-hover:scale-110 group-hover:border-brand" : ""
+              } ${isCurrent ? "ring-4 ring-[#eef2ff]" : ""} ${
+                interactive ? "group-hover:scale-110 group-hover:border-[#4f46e5]" : ""
               }`}
             >
               {reached && idx < currentStep ? <Check size={12} /> : idx + 1}
@@ -57,9 +57,13 @@ export function RecordPath({
           );
           const labelNode = (
             <p
-              className={`text-center text-[11px] ${
-                reached ? "font-semibold text-ink" : "text-ink-muted"
-              } ${interactive ? "group-hover:text-brand" : ""}`}
+              className={`text-center text-[11px] leading-tight ${
+                isCurrent
+                  ? "font-semibold text-[#1e3a8a]"
+                  : reached
+                    ? "font-medium text-ink"
+                    : "text-ink-muted"
+              } ${interactive ? "group-hover:text-[#1e3a8a]" : ""}`}
             >
               {stage.label}
             </p>
@@ -81,18 +85,18 @@ export function RecordPath({
                 >
                   <div className="flex w-full items-center">
                     <div
-                      className={`h-1.5 flex-1 rounded-l ${
-                        idx === 0 ? "bg-transparent" : reached ? "bg-brand" : "bg-[#ecebea]"
+                      className={`h-1 flex-1 rounded-l ${
+                        idx === 0 ? "bg-transparent" : reached ? "bg-[#1e3a8a]" : "bg-[#e5e7eb]"
                       }`}
                     />
                     {circle}
                     <div
-                      className={`h-1.5 flex-1 rounded-r ${
+                      className={`h-1 flex-1 rounded-r ${
                         idx === stages.length - 1
                           ? "bg-transparent"
                           : !halted && currentStep >= 0 && idx < currentStep
-                            ? "bg-brand"
-                            : "bg-[#ecebea]"
+                            ? "bg-[#1e3a8a]"
+                            : "bg-[#e5e7eb]"
                       }`}
                     />
                   </div>
@@ -102,18 +106,18 @@ export function RecordPath({
                 <>
                   <div className="flex w-full items-center">
                     <div
-                      className={`h-1.5 flex-1 rounded-l ${
-                        idx === 0 ? "bg-transparent" : reached ? "bg-brand" : "bg-[#ecebea]"
+                      className={`h-1 flex-1 rounded-l ${
+                        idx === 0 ? "bg-transparent" : reached ? "bg-[#1e3a8a]" : "bg-[#e5e7eb]"
                       }`}
                     />
                     {circle}
                     <div
-                      className={`h-1.5 flex-1 rounded-r ${
+                      className={`h-1 flex-1 rounded-r ${
                         idx === stages.length - 1
                           ? "bg-transparent"
                           : !halted && currentStep >= 0 && idx < currentStep
-                            ? "bg-brand"
-                            : "bg-[#ecebea]"
+                            ? "bg-[#1e3a8a]"
+                            : "bg-[#e5e7eb]"
                       }`}
                     />
                   </div>

@@ -21,7 +21,9 @@ import type { CompanyOption, Lead } from "@/lib/types";
 import {
   Badge,
   Button,
+  CollapsibleSection,
   ConfirmDialog,
+  Drawer,
   ErrorBanner,
   FormField,
   Modal,
@@ -372,15 +374,26 @@ export default function LeadsPage() {
 
       <ErrorBanner message={error} />
 
-      <Modal
+      <Drawer
         open={showForm}
         title={editingId ? "Edit Lead" : "New Lead"}
+        subtitle="Capture key inquiry details. Optional fields can be expanded below."
         onClose={() => {
           setShowForm(false);
           setEditingId(null);
         }}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setShowForm(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="lead-form" variant="primary" busy={saving}>
+              {editingId ? "Update Lead" : "Create Lead"}
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={handleSubmit}>
+        <form id="lead-form" onSubmit={handleSubmit}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Title / Inquiry" span={2}>
@@ -514,11 +527,12 @@ export default function LeadsPage() {
                 ))}
               </select>
             </FormField>
-            <details className="sm:col-span-2 rounded-md border border-line/70 bg-[#fafaf9] px-3 py-2" open={Boolean(editingId || form.notes || form.assignedTo)}>
-              <summary className="cursor-pointer select-none text-[12px] font-medium text-ink-muted">
-                More options (Assigned To, Notes)
-              </summary>
-              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <CollapsibleSection
+              title="More details (assigned owner, notes)"
+              defaultOpen={Boolean(editingId || form.notes || form.assignedTo)}
+              className="sm:col-span-2"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <FormField label="Assigned To">
                   <select
                     className="w-full"
@@ -545,18 +559,10 @@ export default function LeadsPage() {
                   />
                 </FormField>
               </div>
-            </details>
-          </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setShowForm(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={saving}>
-              {editingId ? "Update Lead" : "Create Lead"}
-            </Button>
+            </CollapsibleSection>
           </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <Modal
         open={convertTarget !== null}

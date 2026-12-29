@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Building2, Pencil, Trash2 } from "lucide-react";
+import { BadgeCheck, Building2, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   ACCREDITATION_STATUSES,
@@ -12,18 +12,19 @@ import {
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import type { Accreditation } from "@/lib/types";
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
+import { RecordHeader } from "@/components/crm/record-header";
 import { RecordPath } from "@/components/crm/record-path";
+import { RecordTabs } from "@/components/crm/record-tabs";
 import { ActivityFeed } from "@/components/crm/activity-feed";
 import { DocumentsPanel } from "@/components/crm/documents-panel";
 import {
   Badge,
   Button,
   ConfirmDialog,
+  Drawer,
   ErrorBanner,
   FormField,
   LoadingState,
-  Modal,
-  PageHeader,
 } from "@/components/ui";
 
 const PATH_STAGES = [
@@ -96,6 +97,7 @@ export default function AccreditationDetailPage() {
   } | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("details");
   const [form, setForm] = useState({
     status: "NOT_STARTED",
     submittedAt: "",
@@ -262,20 +264,37 @@ export default function AccreditationDetailPage() {
   );
 
   return (
-    <div className="page">
-      <div className="mb-2">
-        <Link
-          href="/accreditations"
-          className="inline-flex items-center gap-1 text-[12px] text-brand hover:underline"
-        >
-          <ArrowLeft size={13} /> Accreditations
-        </Link>
-      </div>
-
-      <PageHeader
+    <div className="page !pt-0">
+      <RecordHeader
+        backHref="/accreditations"
+        backLabel="Accreditations"
         title={`Accreditation — ${companyName}`}
-        subtitle={ACCREDITATION_STATUS_LABELS[accreditation.status] || accreditation.status}
-        actions={
+        subtitle="Vendor & client accreditation record"
+        statusBadge={
+          <Badge color={statusColor(accreditation.status)}>
+            {ACCREDITATION_STATUS_LABELS[accreditation.status] || accreditation.status}
+          </Badge>
+        }
+        primaryAction={
+          availableActions[0] ? (
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={saving}
+              onClick={() =>
+                availableActions[0].confirm
+                  ? setConfirmChange({
+                      status: availableActions[0].to,
+                      message: availableActions[0].confirm,
+                    })
+                  : changeStatus(availableActions[0].to)
+              }
+            >
+              {availableActions[0].label}
+            </Button>
+          ) : undefined
+        }
+        secondaryActions={
           <>
             <Button variant="secondary" size="sm" onClick={openEdit}>
               <Pencil size={13} /> Edit
@@ -292,166 +311,187 @@ export default function AccreditationDetailPage() {
         }
       />
 
-      <ErrorBanner message={error} />
+      <div className="page-scroll pt-4">
+        <ErrorBanner message={error} />
 
-      <HighlightsPanel
-        items={[
-          {
-            label: "Status",
-            value: ACCREDITATION_STATUS_LABELS[accreditation.status] || accreditation.status,
-            valueClassName:
-              accreditation.status === "ACCREDITED"
-                ? "text-success"
-                : accreditation.status === "REJECTED"
-                  ? "text-danger"
-                  : "text-ink",
-          },
-          { label: "Submitted", value: fmtDate(accreditation.submittedAt) },
-          { label: "Decision", value: fmtDate(accreditation.decisionAt) },
-          { label: "Updated", value: fmtDate(accreditation.updatedAt) },
-        ]}
-      />
-
-      <div className="mt-4">
-        <RecordPath
-          title="Accreditation Path"
-          stages={PATH_STAGES}
-          currentStageKey={accreditation.status}
-          terminalBadge={isRejected ? { label: "Rejected", color: "red" } : null}
+        <HighlightsPanel
+          items={[
+            {
+              label: "Status",
+              value: ACCREDITATION_STATUS_LABELS[accreditation.status] || accreditation.status,
+              valueClassName:
+                accreditation.status === "ACCREDITED"
+                  ? "text-success"
+                  : accreditation.status === "REJECTED"
+                    ? "text-danger"
+                    : "text-ink",
+            },
+            { label: "Submitted", value: fmtDate(accreditation.submittedAt) },
+            { label: "Decision", value: fmtDate(accreditation.decisionAt) },
+            { label: "Updated", value: fmtDate(accreditation.updatedAt) },
+          ]}
         />
-      </div>
 
-      <div className="page-scroll">
-        <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <section className="rounded-md border border-line bg-white p-4 lg:col-span-2">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-                <BadgeCheck size={15} className="text-brand" /> Accreditation details
-              </h2>
-              <Badge color={statusColor(accreditation.status)}>
-                {ACCREDITATION_STATUS_LABELS[accreditation.status] || accreditation.status}
-              </Badge>
-            </div>
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2">
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Company
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  <Link
-                    href={`/companies/${accreditation.companyId}`}
-                    className="inline-flex items-center gap-1 text-brand hover:underline"
-                  >
-                    <Building2 size={13} /> {companyName}
-                  </Link>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Client type
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {accreditation.company?.type || "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Submitted
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {fmtDate(accreditation.submittedAt)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Decision
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {fmtDate(accreditation.decisionAt)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Created
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {fmtDate(accreditation.createdAt)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Last updated
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {fmtDate(accreditation.updatedAt)}
-                </dd>
-              </div>
-              <div className="sm:col-span-2">
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Notes
-                </dt>
-                <dd className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
-                  {accreditation.notes || "No notes yet."}
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          <section className="rounded-md border border-line bg-white p-4">
-            <h2 className="mb-2 text-[13px] font-semibold text-ink">Update status</h2>
-            <p className="mb-3 text-[12px] text-ink-muted">
-              Progression: Not Started → Documents Submitted → Under Review → Accredited / Rejected.
-              Timestamps are recorded automatically.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {availableActions.map((action) => (
-                <Button
-                  key={action.to}
-                  variant={action.variant ?? "secondary"}
-                  size="sm"
-                  disabled={saving}
-                  onClick={() =>
-                    action.confirm
-                      ? setConfirmChange({ status: action.to, message: action.confirm })
-                      : changeStatus(action.to)
-                  }
-                >
-                  {action.label}
-                </Button>
-              ))}
-            </div>
-          </section>
+        <div className="mt-4">
+          <RecordPath
+            title="Accreditation Path"
+            stages={PATH_STAGES}
+            currentStageKey={accreditation.status}
+            terminalBadge={isRejected ? { label: "Rejected", color: "red" } : null}
+          />
         </div>
 
-        <section className="mb-4 rounded-md border border-line bg-white p-4">
-          <h2 className="mb-3 text-[13px] font-semibold text-ink">Activity timeline</h2>
-          <ActivityFeed
-            accreditationId={accreditation.id}
-            companyId={accreditation.companyId}
-            activities={accreditation.activities ?? []}
-            onCreated={load}
-            emptyMessage="No activities logged for this accreditation yet."
-          />
-        </section>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="overflow-hidden rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(17,24,39,0.03)] lg:col-span-2">
+            <RecordTabs
+              tabs={[
+                { id: "details", label: "Details" },
+                { id: "activity", label: "Activity & Tasks", count: accreditation.activities?.length ?? 0 },
+                { id: "documents", label: "Documents", count: accreditation.documents?.length ?? 0 },
+              ]}
+              activeTab={activeTab}
+              onChange={setActiveTab}
+            />
 
-        <DocumentsPanel
-          documents={accreditation.documents ?? []}
-          filters={{ accreditationId: accreditation.id }}
-          onChanged={load}
-          defaultCategory="Accreditation Form"
-          emptyMessage="No documents attached to this accreditation yet."
-        />
+            <div className="p-4">
+              {activeTab === "details" && (
+                <dl className="grid grid-cols-1 gap-x-6 gap-y-3.5 text-[13px] sm:grid-cols-2">
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Company
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink">
+                      <Link
+                        href={`/companies/${accreditation.companyId}`}
+                        className="inline-flex items-center gap-1 text-brand hover:underline"
+                      >
+                        <Building2 size={13} /> {companyName}
+                      </Link>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Client type
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink">
+                      {accreditation.company?.type || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Submitted
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink tabular-nums">
+                      {fmtDate(accreditation.submittedAt)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Decision
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink tabular-nums">
+                      {fmtDate(accreditation.decisionAt)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Created
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink tabular-nums">
+                      {fmtDate(accreditation.createdAt)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Last updated
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink tabular-nums">
+                      {fmtDate(accreditation.updatedAt)}
+                    </dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Notes
+                    </dt>
+                    <dd className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
+                      {accreditation.notes || "No notes yet."}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+
+              {activeTab === "activity" && (
+                <ActivityFeed
+                  accreditationId={accreditation.id}
+                  companyId={accreditation.companyId}
+                  activities={accreditation.activities ?? []}
+                  onCreated={load}
+                  emptyMessage="No activities logged for this accreditation yet."
+                />
+              )}
+
+              {activeTab === "documents" && (
+                <DocumentsPanel
+                  documents={accreditation.documents ?? []}
+                  filters={{ accreditationId: accreditation.id }}
+                  onChanged={load}
+                  defaultCategory="Accreditation Form"
+                  emptyMessage="No documents attached to this accreditation yet."
+                />
+              )}
+            </div>
+          </div>
+
+          <aside className="space-y-4">
+            <section className="rounded-lg border border-line bg-white p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+              <h2 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                <BadgeCheck size={15} className="text-[#1e3a8a]" /> Update status
+              </h2>
+              <p className="mb-3 text-[12px] text-ink-muted">
+                Progression: Not Started → Documents Submitted → Under Review → Accredited / Rejected.
+                Timestamps are recorded automatically.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {availableActions.map((action) => (
+                  <Button
+                    key={action.to}
+                    variant={action.variant ?? "secondary"}
+                    size="sm"
+                    disabled={saving}
+                    onClick={() =>
+                      action.confirm
+                        ? setConfirmChange({ status: action.to, message: action.confirm })
+                        : changeStatus(action.to)
+                    }
+                  >
+                    {action.label}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          </aside>
+        </div>
       </div>
 
-      <Modal
+      <Drawer
         open={editOpen}
         title="Edit Accreditation"
         onClose={() => setEditOpen(false)}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="accreditation-edit-form" variant="primary" busy={saving}>
+              Save changes
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={saveEdit}>
+        <form id="accreditation-edit-form" onSubmit={saveEdit}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="Status">
+            <FormField label="Status" span={2}>
               <select
                 className="w-full"
                 value={form.status}
@@ -464,7 +504,6 @@ export default function AccreditationDetailPage() {
                 ))}
               </select>
             </FormField>
-            <div />
             <FormField label="Submitted Date">
               <input
                 type="date"
@@ -490,16 +529,8 @@ export default function AccreditationDetailPage() {
               />
             </FormField>
           </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setEditOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={saving}>
-              Save changes
-            </Button>
-          </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={confirmChange !== null}

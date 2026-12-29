@@ -1,14 +1,15 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, CheckCircle2, Search, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, Search, X } from "lucide-react";
 import { useDialogFocus } from "@/lib/dialog-focus";
 import { IaqLoader } from "@/components/brand/iaq-loader";
 
-export function Modal({ open, title, onClose, children, footer, width = 560 }: {
+export function Modal({ open, title, subtitle, onClose, children, footer, width = 560 }: {
   open: boolean;
   title: string;
+  subtitle?: string;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
@@ -22,7 +23,7 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
   const dialog = (
     <div
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/45 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/40 p-4 backdrop-blur-[2px]"
     >
       <div
         ref={dialogRef}
@@ -30,23 +31,26 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="flex max-h-[90vh] w-full flex-col overflow-hidden rounded-lg border border-line bg-white shadow-[0_24px_48px_rgba(0,0,0,0.22)] focus:outline-none"
+        className="flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-line bg-white shadow-[0_24px_48px_rgba(17,24,39,0.2)] focus:outline-none"
         style={{ maxWidth: width }}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-line bg-white px-5 py-3.5">
-          <h2 className="m-0 text-[15px] font-semibold text-ink">{title}</h2>
+          <div className="min-w-0">
+            <h2 className="m-0 text-[14px] font-semibold text-ink">{title}</h2>
+            {subtitle && <p className="mt-0.5 text-[12px] text-ink-muted">{subtitle}</p>}
+          </div>
           <button
             type="button"
             aria-label="Close"
             onClick={onClose}
             className="shell-icon-btn"
           >
-            <X size={17} />
+            <X size={16} />
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
         {footer && (
-          <div className="flex shrink-0 justify-end gap-2 border-t border-line bg-[#fafaf9] px-5 py-3">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-line bg-[#f9fafb] px-5 py-3">
             {footer}
           </div>
         )}
@@ -56,6 +60,111 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
 
   if (typeof document === "undefined") return dialog;
   return createPortal(dialog, document.body);
+}
+
+/**
+ * ClickUp-style slide-over Drawer for compact Create/Edit workflows without
+ * blocking the context behind a heavy centered dialog.
+ */
+export function Drawer({
+  open,
+  title,
+  subtitle,
+  onClose,
+  children,
+  footer,
+  width = 520,
+}: {
+  open: boolean;
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  width?: number;
+}) {
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(open, onClose, drawerRef);
+
+  if (!open) return null;
+
+  const panel = (
+    <div
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex justify-end bg-ink/35 backdrop-blur-[1px]"
+    >
+      <div
+        ref={drawerRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="drawer-slide-in flex h-full w-full flex-col border-l border-line bg-white shadow-[-16px_0_40px_rgba(17,24,39,0.16)] focus:outline-none"
+        style={{ maxWidth: width }}
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-line bg-white px-5 py-3.5">
+          <div className="min-w-0">
+            <h2 className="m-0 truncate text-[14px] font-semibold text-ink">{title}</h2>
+            {subtitle && <p className="mt-0.5 truncate text-[12px] text-ink-muted">{subtitle}</p>}
+          </div>
+          <button type="button" aria-label="Close" onClick={onClose} className="shell-icon-btn">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        {footer && (
+          <div className="flex shrink-0 justify-end gap-2 border-t border-line bg-[#f9fafb] px-5 py-3">
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  if (typeof document === "undefined") return panel;
+  return createPortal(panel, document.body);
+}
+
+/**
+ * Collapsible secondary section for forms (keeps Essential fields up top and
+ * optional / advanced details compactly tucked away until needed).
+ */
+export function CollapsibleSection({
+  title = "More details",
+  hint,
+  defaultOpen = false,
+  className = "",
+  children,
+}: {
+  title?: string;
+  hint?: string;
+  defaultOpen?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(defaultOpen);
+  return (
+    <div className={`rounded-lg border border-line bg-[#f9fafb] ${className}`}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] font-medium text-ink-muted hover:text-ink"
+      >
+        <span>
+          {title}
+          {hint && <span className="ml-1.5 text-[11px] font-normal text-ink-muted/80">({hint})</span>}
+        </span>
+        <ChevronDown
+          size={14}
+          className={`shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`}
+        />
+      </button>
+      {expanded && <div className="border-t border-line bg-white p-3">{children}</div>}
+    </div>
+  );
 }
 
 export function ConfirmDialog({ open, title = "Are you sure?", message, confirmLabel = "Delete", cancelLabel = "Cancel", danger = true, busy = false, onConfirm, onCancel }: {
@@ -95,10 +204,10 @@ export function PageHeader({ title, subtitle, actions }: {
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="m-0 text-xl font-bold tracking-tight text-ink">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-[13px] text-ink-muted">{subtitle}</p>}
+        <h1 className="m-0 text-[18px] font-bold tracking-tight text-ink">{title}</h1>
+        {subtitle && <p className="mt-0.5 text-[12px] text-ink-muted">{subtitle}</p>}
       </div>
       {actions && <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>}
     </div>
@@ -108,9 +217,9 @@ export function PageHeader({ title, subtitle, actions }: {
 export function ErrorBanner({ message, children }: { message: string; children?: React.ReactNode }) {
   if (!message) return null;
   return (
-    <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#f5c2c7] bg-[#fdecec] px-3.5 py-2.5 text-[13px] text-danger">
+    <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3.5 py-2.5 text-[13px] text-danger">
       <div className="flex min-w-0 items-center gap-2">
-        <AlertCircle size={16} className="shrink-0" />
+        <AlertCircle size={15} className="shrink-0" />
         <span className="min-w-0 break-words">{message}</span>
       </div>
       {children}
@@ -121,9 +230,9 @@ export function ErrorBanner({ message, children }: { message: string; children?:
 export function NoticeBanner({ message, children }: { message: string; children?: React.ReactNode }) {
   if (!message) return null;
   return (
-    <div role="status" className="mb-3 flex items-center justify-between gap-3 rounded-md border border-[#b7e1ba] bg-[#ebf7e6] px-3.5 py-2.5 text-[13px] text-[#1d6b34]">
+    <div role="status" className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3.5 py-2.5 text-[13px] text-[#166534]">
       <div className="flex items-center gap-2">
-        <CheckCircle2 size={16} className="shrink-0" />
+        <CheckCircle2 size={15} className="shrink-0" />
         <span>{message}</span>
       </div>
       {children}
@@ -141,7 +250,7 @@ export function EmptyRow({ colSpan, message }: { colSpan: number; message: strin
 
 export function EmptyState({ message, action }: { message: string; action?: React.ReactNode }) {
   return (
-    <div className="rounded-md border border-line bg-white p-8 text-center text-[13px] text-ink-muted">
+    <div className="rounded-lg border border-line bg-white p-8 text-center text-[13px] text-ink-muted shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
       <div>{message}</div>
       {action && <div className="mt-3">{action}</div>}
     </div>
@@ -157,6 +266,89 @@ export function LoadingState({ message = "Loading..." }: { message?: string }) {
   );
 }
 
+export function Skeleton({ className = "h-4 w-full" }: { className?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`animate-pulse rounded bg-[#e5e7eb]/80 motion-reduce:animate-none ${className}`}
+    />
+  );
+}
+
+export function TableSkeleton({ rows = 6, cols = 5 }: { rows?: number; cols?: number }) {
+  return (
+    <div role="status" aria-label="Loading records" className="overflow-hidden rounded-lg border border-line bg-white">
+      <div className="grid gap-3 border-b border-line bg-[#f9fafb] px-3 py-2.5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+        {Array.from({ length: cols }).map((_, idx) => (
+          <Skeleton key={idx} className="h-3 w-20" />
+        ))}
+      </div>
+      <div className="divide-y divide-[#f1f5f9]">
+        {Array.from({ length: rows }).map((_, rIdx) => (
+          <div
+            key={rIdx}
+            className="grid items-center gap-3 px-3 py-2.5"
+            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+          >
+            {Array.from({ length: cols }).map((_, cIdx) => (
+              <Skeleton key={cIdx} className={`h-3.5 ${cIdx === 0 ? "w-4/5" : "w-3/5"}`} />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function DetailSkeleton() {
+  return (
+    <div role="status" aria-label="Loading record" className="space-y-4">
+      <div className="rounded-lg border border-line bg-white p-4">
+        <Skeleton className="h-5 w-56" />
+        <Skeleton className="mt-2 h-3.5 w-36" />
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="rounded-lg border border-line bg-white p-3">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="mt-2 h-4 w-24" />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="space-y-3 rounded-lg border border-line bg-white p-4 lg:col-span-2">
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+        <div className="space-y-3 rounded-lg border border-line bg-white p-4">
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="h-20 w-full" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AvatarBadge({ name, size = "sm" }: { name?: string | null; size?: "sm" | "md" }) {
+  const label = (name || "?").trim();
+  const initials = label
+    .split(/[\s@.]+/)
+    .filter(Boolean)
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase() || "?";
+  const sizeClass = size === "md" ? "h-6 w-6 text-[10px]" : "h-5 w-5 text-[9px]";
+  return (
+    <span
+      title={label}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-brand-light font-bold text-brand ring-1 ring-brand/15 ${sizeClass}`}
+    >
+      {initials}
+    </span>
+  );
+}
+
 export function Pagination({ page, total, limit = 50, onPage }: {
   page: number;
   total: number;
@@ -167,9 +359,9 @@ export function Pagination({ page, total, limit = 50, onPage }: {
   const start = total === 0 ? 0 : (page - 1) * limit + 1;
   const end = Math.min(total, page * limit);
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[12px] text-ink-muted">
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-[12px] text-ink-muted tabular-nums">
       <span>Showing {start}–{end} of {total}</span>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>Prev</Button>
         <span className="px-2 font-medium text-ink">Page {page} of {totalPages}</span>
         <Button variant="secondary" size="sm" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>Next</Button>
@@ -178,7 +370,7 @@ export function Pagination({ page, total, limit = 50, onPage }: {
   );
 }
 
-export function SearchInput({ value, onChange, placeholder, width = 280 }: {
+export function SearchInput({ value, onChange, placeholder, width = 260 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -210,14 +402,15 @@ export function SearchInput({ value, onChange, placeholder, width = 280 }: {
   );
 }
 
-export function FormField({ label, required, span, children }: {
+export function FormField({ label, required, span, className = "", children }: {
   label: string;
   required?: boolean;
   span?: 2;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className={span === 2 ? "col-span-2" : undefined}>
+    <div className={[span === 2 ? "sm:col-span-2" : "", className].filter(Boolean).join(" ") || undefined}>
       <label className="field-label">
         {label}{required && <span className="text-danger"> *</span>}
       </label>
@@ -229,6 +422,7 @@ export function FormField({ label, required, span, children }: {
 const BADGE_COLORS: Record<string, string> = {
   gray: "badge-gray",
   blue: "badge-blue",
+  navy: "badge-navy",
   green: "badge-green",
   red: "badge-red",
   yellow: "badge-yellow",
@@ -251,7 +445,7 @@ const CARD_PADDING: Record<number, string> = {
   24: "p-6",
 };
 
-export function Card({ children, padding = 24, className = "" }: {
+export function Card({ children, padding = 20, className = "" }: {
   children: React.ReactNode;
   padding?: number;
   className?: string;
@@ -259,7 +453,7 @@ export function Card({ children, padding = 24, className = "" }: {
   const padClass = CARD_PADDING[padding];
   return (
     <div
-      className={`rounded-md border border-line bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)] ${padClass ?? ""} ${className}`}
+      className={`rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(17,24,39,0.03)] ${padClass ?? ""} ${className}`}
       style={padClass === undefined ? { padding } : undefined}
     >
       {children}
@@ -269,10 +463,11 @@ export function Card({ children, padding = 24, className = "" }: {
 
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
-export function Button({ variant = "primary", size, type = "button", disabled, busy, onClick, className = "", title, children }: {
+export function Button({ variant = "primary", size, type = "button", form, disabled, busy, onClick, className = "", title, children }: {
   variant?: ButtonVariant;
   size?: "sm";
   type?: "button" | "submit";
+  form?: string;
   disabled?: boolean;
   busy?: boolean;
   onClick?: React.MouseEventHandler<HTMLButtonElement>;
@@ -282,7 +477,7 @@ export function Button({ variant = "primary", size, type = "button", disabled, b
 }) {
   const cls = ["btn", `btn-${variant}`, size === "sm" ? "btn-sm" : "", className].filter(Boolean).join(" ");
   return (
-    <button type={type} className={cls} disabled={disabled || busy} onClick={onClick} title={title}>
+    <button type={type} form={form} className={cls} disabled={disabled || busy} onClick={onClick} title={title}>
       {busy ? "Working\u2026" : children}
     </button>
   );
@@ -296,7 +491,7 @@ export function Table({ columns, children, className = "" }: {
   className?: string;
 }) {
   return (
-    <div className="overflow-hidden rounded-md border border-line bg-white">
+    <div className="overflow-hidden rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
       <table className={`border-0 ${className}`}>
         {columns && (
           <thead>

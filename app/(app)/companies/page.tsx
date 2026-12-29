@@ -12,11 +12,12 @@ import { ListView } from "@/components/crm/list-view";
 import {
   Badge,
   Button,
+  CollapsibleSection,
   ConfirmDialog,
+  Drawer,
   EmptyState,
   ErrorBanner,
   FormField,
-  Modal,
   PageHeader,
   Pagination,
   SearchInput,
@@ -305,18 +306,25 @@ export default function CompaniesPage() {
         </ErrorBanner>
       )}
 
-      <Modal open={showForm} title={editingId ? "Edit Company" : "New Company"} onClose={() => { setShowForm(false); setEditingId(null); }}>
-        <form onSubmit={handleSubmit}>
+      <Drawer
+        open={showForm}
+        title={editingId ? "Edit Company" : "New Company"}
+        subtitle="Set the account name, type, industry, and primary contact info."
+        onClose={() => { setShowForm(false); setEditingId(null); }}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
+            <Button type="submit" form="company-drawer-form" variant="primary" busy={saving}>
+              {editingId ? "Update Company" : "Create Company"}
+            </Button>
+          </div>
+        }
+      >
+        <form id="company-drawer-form" onSubmit={handleSubmit}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="Company Name" required>
+            <FormField label="Company Name" required span={2}>
               <input required className="w-full" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </FormField>
-            <FormField label="Registered Name">
-              <input className="w-full" value={form.registeredName} onChange={(e) => setForm({ ...form, registeredName: e.target.value })} />
-            </FormField>
-            <FormField label="TIN">
-              <input className="w-full" value={form.tin} onChange={(e) => setForm({ ...form, tin: e.target.value })} />
             </FormField>
             <FormField label="Client Type">
               <select className="w-full" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
@@ -331,24 +339,11 @@ export default function CompaniesPage() {
             <FormField label="Email">
               <input type="email" className="w-full" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </FormField>
-            <FormField label="Website">
-              <input className="w-full" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
-            </FormField>
             <FormField label="Status">
               <select className="w-full" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                 {statuses.map((s) => <option key={s}>{s}</option>)}
               </select>
             </FormField>
-            <FormField label="Address" span={2}>
-              <input className="w-full" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-            </FormField>
-            <FormField label="City / Municipality">
-              <input className="w-full" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-            </FormField>
-            <FormField label="Province">
-              <input className="w-full" value={form.province} onChange={(e) => setForm({ ...form, province: e.target.value })} />
-            </FormField>
-
             <div className="sm:col-span-2">
               <label className="field-label">Mobile Numbers</label>
               {mobiles.map((val, i) => (
@@ -366,42 +361,63 @@ export default function CompaniesPage() {
               )}
             </div>
 
-            <div className="sm:col-span-2">
-              <label className="field-label">Landline Numbers</label>
-              {landlines.map((val, i) => (
-                <div key={i} className="mb-1.5 flex gap-2">
-                  <input className="flex-1" value={val} onChange={(e) => updateLandline(i, e.target.value)} placeholder="(032) 123-4567" />
-                  {landlines.length > 1 && (
-                    <Button variant="ghost" size="sm" className="text-danger" onClick={() => removeLandline(i)} title="Remove landline">
-                      <X size={14} />
-                    </Button>
+            <CollapsibleSection
+              title="More details (registered name, TIN, address, landlines, source, notes)"
+              defaultOpen={Boolean(editingId || form.registeredName || form.tin || form.address || form.city || form.website || form.notes)}
+              className="sm:col-span-2"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="Registered Name">
+                  <input className="w-full" value={form.registeredName} onChange={(e) => setForm({ ...form, registeredName: e.target.value })} />
+                </FormField>
+                <FormField label="TIN">
+                  <input className="w-full" value={form.tin} onChange={(e) => setForm({ ...form, tin: e.target.value })} />
+                </FormField>
+                <FormField label="Website" span={2}>
+                  <input className="w-full" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
+                </FormField>
+                <FormField label="Address" span={2}>
+                  <input className="w-full" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+                </FormField>
+                <FormField label="City / Municipality">
+                  <input className="w-full" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+                </FormField>
+                <FormField label="Province">
+                  <input className="w-full" value={form.province} onChange={(e) => setForm({ ...form, province: e.target.value })} />
+                </FormField>
+                <div className="sm:col-span-2">
+                  <label className="field-label">Landline Numbers</label>
+                  {landlines.map((val, i) => (
+                    <div key={i} className="mb-1.5 flex gap-2">
+                      <input className="flex-1" value={val} onChange={(e) => updateLandline(i, e.target.value)} placeholder="(032) 123-4567" />
+                      {landlines.length > 1 && (
+                        <Button variant="ghost" size="sm" className="text-danger" onClick={() => removeLandline(i)} title="Remove landline">
+                          <X size={14} />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                  {landlines.length < 3 && (
+                    <Button variant="secondary" size="sm" onClick={addLandline}>+ Add Landline</Button>
                   )}
                 </div>
-              ))}
-              {landlines.length < 3 && (
-                <Button variant="secondary" size="sm" onClick={addLandline}>+ Add Landline</Button>
-              )}
-            </div>
-
-            <FormField label="Source" span={2}>
-              <select className="w-full" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
-                <option value="">Select source…</option>
-                {LEAD_SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
-                {form.source && !(LEAD_SOURCES as readonly string[]).includes(form.source) && (
-                  <option value={form.source}>{form.source}</option>
-                )}
-              </select>
-            </FormField>
-            <FormField label="Notes" span={2}>
-              <textarea rows={2} className="w-full" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-            </FormField>
-          </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
-            <Button type="submit" variant="primary" busy={saving}>{editingId ? "Update Company" : "Create Company"}</Button>
+                <FormField label="Source" span={2}>
+                  <select className="w-full" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
+                    <option value="">Select source…</option>
+                    {LEAD_SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
+                    {form.source && !(LEAD_SOURCES as readonly string[]).includes(form.source) && (
+                      <option value={form.source}>{form.source}</option>
+                    )}
+                  </select>
+                </FormField>
+                <FormField label="Notes" span={2}>
+                  <textarea rows={2} className="w-full" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+                </FormField>
+              </div>
+            </CollapsibleSection>
           </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={deleteTarget !== null}

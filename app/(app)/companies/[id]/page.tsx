@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   BadgeCheck,
   Building2,
   ExternalLink,
@@ -38,16 +37,17 @@ import { HighlightsPanel } from "@/components/crm/highlights-panel";
 import { ActivityFeed } from "@/components/crm/activity-feed";
 import { DocumentsPanel } from "@/components/crm/documents-panel";
 import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
+import { RecordHeader } from "@/components/crm/record-header";
+import { RecordTabs } from "@/components/crm/record-tabs";
 import { fmtMoney } from "@/lib/format-number";
 import {
   Badge,
   Button,
   ConfirmDialog,
+  Drawer,
   ErrorBanner,
   FormField,
   LoadingState,
-  Modal,
-  PageHeader,
   Table,
 } from "@/components/ui";
 
@@ -154,6 +154,7 @@ export default function CompanyDetailPage() {
   });
   const [relError, setRelError] = useState("");
   const [relSaving, setRelSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState("details");
 
   const load = useCallback(async () => {
     try {
@@ -401,21 +402,35 @@ export default function CompanyDetailPage() {
     ? statuses
     : [company.status, ...statuses];
 
-  return (
-    <div className="page">
-      <div className="mb-2">
-        <Link
-          href="/companies"
-          className="inline-flex items-center gap-1 text-[12px] text-brand hover:underline"
-        >
-          <ArrowLeft size={13} /> Companies
-        </Link>
-      </div>
+  const relatedCount =
+    contacts.length +
+    opportunities.length +
+    projects.length +
+    leads.length +
+    quotations.length +
+    relationships.length;
 
-      <PageHeader
+  return (
+    <div className="page !pt-0">
+      <RecordHeader
+        backHref="/companies"
+        backLabel="Companies"
         title={company.name}
-        subtitle={`${TYPE_LABELS[company.type] || company.type} · ${company.industry} · ${company.status}`}
-        actions={
+        subtitle={`${TYPE_LABELS[company.type] || company.type} · ${company.industry}`}
+        statusBadge={
+          <Badge color={company.status === "Active" ? "green" : "gray"}>
+            {company.status}
+          </Badge>
+        }
+        primaryAction={
+          <Link
+            href={`/opportunities?new=1&companyId=${encodeURIComponent(company.id)}`}
+            className="btn btn-primary btn-sm"
+          >
+            <Plus size={13} /> New Opportunity
+          </Link>
+        }
+        secondaryActions={
           <>
             <Button variant="secondary" size="sm" onClick={openEdit}>
               <Pencil size={13} /> Edit
@@ -432,585 +447,598 @@ export default function CompanyDetailPage() {
         }
       />
 
-      <ErrorBanner message={error} />
+      <div className="page-scroll pt-4">
+        <ErrorBanner message={error} />
 
-      <HighlightsPanel
-        items={[
-          { label: "Client type", value: TYPE_LABELS[company.type] || company.type },
-          { label: "Industry", value: company.industry },
-          {
-            label: "Status",
-            value: company.status,
-            valueClassName: company.status === "Active" ? "text-success" : "text-ink-muted",
-          },
-          { label: "Email", value: company.email || "—" },
-        ]}
-      />
+        <HighlightsPanel
+          items={[
+            { label: "Client type", value: TYPE_LABELS[company.type] || company.type },
+            { label: "Industry", value: company.industry },
+            {
+              label: "Status",
+              value: company.status,
+              valueClassName: company.status === "Active" ? "text-success" : "text-ink-muted",
+            },
+            { label: "Contacts", value: String(contacts.length) },
+            { label: "Opportunities", value: String(company._count?.opportunities ?? opportunities.length) },
+            { label: "Projects", value: String(projects.length) },
+          ]}
+        />
 
-      {duplicates.length > 0 && (
-        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-4">
-          <h2 className="mb-2 text-[13px] font-semibold text-amber-900">
-            Possible duplicate accounts
-          </h2>
-          <ul className="space-y-2">
-            {duplicates.map((duplicate) => (
-              <li
-                key={duplicate.id}
-                className="flex flex-wrap items-center justify-between gap-2 text-[12px]"
-              >
-                <span className="text-amber-900">
-                  <Link href={`/companies/${duplicate.id}`} className="font-semibold underline">
-                    {duplicate.name}
-                  </Link>
-                  {duplicate.email ? ` · ${duplicate.email}` : ""} · matched on{" "}
-                  {duplicate.reasons.join(", ")}
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setMergeTarget({ id: duplicate.id, name: duplicate.name })}
-                >
-                  Merge into this account
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="page-scroll mt-4">
-        <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <section className="rounded-md border border-line bg-white p-4 lg:col-span-2">
-            <h2 className="mb-3 text-[13px] font-semibold text-ink">Company details</h2>
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2">
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Registered name
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">{company.registeredName || "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">TIN</dt>
-                <dd className="mt-0.5 font-medium text-ink">{company.tin || "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Parent company
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {company.parentCompany ? (
-                    <Link
-                      href={`/companies/${company.parentCompany.id}`}
-                      className="inline-flex items-center gap-1 text-brand hover:underline"
-                    >
-                      <Building2 size={13} /> {company.parentCompany.name}
-                    </Link>
-                  ) : (
-                    "—"
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Source
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">{company.source || "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Email
-                </dt>
-                <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
-                  <Mail size={14} className="shrink-0 text-ink-muted" />
-                  <span className="truncate">{company.email || "—"}</span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Website
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {company.website ? (
-                    <a
-                      href={company.website}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-brand hover:underline"
-                    >
-                      {company.website} <ExternalLink size={12} />
-                    </a>
-                  ) : (
-                    "—"
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Mobile
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {mobiles.length > 0 ? mobiles.join(", ") : "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Landline
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {landlines.length > 0 ? landlines.join(", ") : "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Address
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {addressParts.length > 0 ? addressParts.join(", ") : "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Created
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">{fmtDate(company.createdAt)}</dd>
-              </div>
-              {(company.childCompanies?.length ?? 0) > 0 && (
-                <div className="sm:col-span-2">
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                    Child companies
-                  </dt>
-                  <dd className="mt-1 flex flex-wrap gap-2">
-                    {(company.childCompanies ?? []).map((child) => (
-                      <Link
-                        key={child.id}
-                        href={`/companies/${child.id}`}
-                        className="rounded border border-line bg-shell px-2 py-0.5 text-[12px] text-brand hover:underline"
-                      >
-                        {child.name}
-                      </Link>
-                    ))}
-                  </dd>
-                </div>
-              )}
-              <div className="sm:col-span-2">
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Notes
-                </dt>
-                <dd className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
-                  {company.notes || "No notes yet."}
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          <section className="rounded-md border border-line bg-white p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-                <BadgeCheck size={15} className="text-brand" /> Accreditations
-                <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
-                  {accreditations.length}
-                </span>
-              </h2>
-              <div className="flex items-center gap-2 text-[12px]">
-                <Link
-                  href={`/accreditations?new=1&companyId=${encodeURIComponent(company.id)}`}
-                  className="text-brand hover:underline"
-                >
-                  + Add
-                </Link>
-                <Link
-                  href={`/accreditations?companyId=${encodeURIComponent(company.id)}`}
-                  className="text-brand hover:underline"
-                >
-                  View all
-                </Link>
-              </div>
-            </div>
-            {accreditations.length === 0 ? (
-              <p className="text-[12px] text-ink-muted">
-                No accreditations recorded for this account yet.
-              </p>
-            ) : (
-              <ul className="space-y-2">
-                {accreditations.slice(0, 5).map((accreditation) => (
-                  <li
-                    key={accreditation.id}
-                    className="rounded-md border border-line p-2.5 transition-colors hover:bg-shell"
-                  >
-                    <Link href={`/accreditations/${accreditation.id}`} className="block no-underline">
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge color={accreditationColor(accreditation.status)}>
-                          {ACCREDITATION_STATUS_LABELS[accreditation.status] || accreditation.status}
-                        </Badge>
-                        <span className="text-[11px] text-ink-muted">
-                          {fmtDate(accreditation.updatedAt)}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 text-[12px] text-ink-muted">
-                        {accreditation.submittedAt
-                          ? `Submitted ${fmtDate(accreditation.submittedAt)}`
-                          : "Not submitted"}
-                        {accreditation.decisionAt
-                          ? ` · Decided ${fmtDate(accreditation.decisionAt)}`
-                          : ""}
-                      </div>
-                      {accreditation.notes && (
-                        <p className="mt-1 line-clamp-2 text-[12px] text-ink">
-                          {accreditation.notes}
-                        </p>
-                      )}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
-
-        <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-          <section className="rounded-md border border-line bg-white p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-                <Users size={14} className="text-brand" /> Contacts
-                <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
-                  {contacts.length}
-                </span>
-              </h2>
-              <div className="flex items-center gap-2 text-[12px]">
-                <Link
-                  href={`/contacts?new=1&companyId=${encodeURIComponent(company.id)}`}
-                  className="text-brand hover:underline"
-                >
-                  + Add
-                </Link>
-                <Link
-                  href={`/contacts?companyId=${encodeURIComponent(company.id)}`}
-                  className="text-brand hover:underline"
-                >
-                  View all
-                </Link>
-              </div>
-            </div>
-            {contacts.length === 0 ? (
-              <p className="text-[12px] text-ink-muted">No contacts linked yet.</p>
-            ) : (
-              <ul className="space-y-2">
-                {contacts.slice(0, 5).map((contact) => (
-                  <li key={contact.id} className="text-[12px]">
-                    <Link
-                      href={`/contacts/${contact.id}`}
-                      className="font-medium text-brand hover:underline"
-                    >
-                      {contact.firstName} {contact.lastName || ""}
-                    </Link>
-                    <div className="text-ink-muted">
-                      {[contact.position, contact.email || contact.mobile]
-                        .filter(Boolean)
-                        .join(" · ") || "—"}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section className="rounded-md border border-line bg-white p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-                <Target size={14} className="text-brand" /> Opportunities
-                <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
-                  {company._count?.opportunities ?? opportunities.length}
-                </span>
-              </h2>
-              <div className="flex items-center gap-2 text-[12px]">
-                <Link
-                  href={`/opportunities?new=1&companyId=${encodeURIComponent(company.id)}`}
-                  className="text-brand hover:underline"
-                >
-                  + Add
-                </Link>
-                <Link
-                  href={`/opportunities?companyId=${encodeURIComponent(company.id)}`}
-                  className="text-brand hover:underline"
-                >
-                  View all
-                </Link>
-              </div>
-            </div>
-            {opportunities.length === 0 ? (
-              <p className="text-[12px] text-ink-muted">No opportunities for this account yet.</p>
-            ) : (
-              <ul className="space-y-2">
-                {opportunities.slice(0, 5).map((opportunity) => (
-                  <li key={opportunity.id} className="text-[12px]">
-                    <Link
-                      href={`/opportunities/${opportunity.id}`}
-                      className="font-medium text-brand hover:underline"
-                    >
-                      {opportunityLabel(opportunity.type)} · {opportunity.status}
-                    </Link>
-                    <div className="text-ink-muted">
-                      {fmtMoney(opportunity.estimatedValue)} · {opportunity.priority} priority
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section className="rounded-md border border-line bg-white p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-                <FolderKanban size={14} className="text-brand" /> Projects
-                <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
-                  {projects.length}
-                </span>
-              </h2>
-              <div className="flex items-center gap-2 text-[12px]">
-                <Link
-                  href={`/projects?new=1&companyId=${encodeURIComponent(company.id)}`}
-                  className="text-brand hover:underline"
-                >
-                  + Add
-                </Link>
-                <Link
-                  href={`/projects?companyId=${encodeURIComponent(company.id)}`}
-                  className="text-brand hover:underline"
-                >
-                  View all
-                </Link>
-              </div>
-            </div>
-            {projects.length === 0 ? (
-              <p className="text-[12px] text-ink-muted">No projects for this account yet.</p>
-            ) : (
-              <ul className="space-y-2">
-                {projects.slice(0, 5).map((project) => (
-                  <li key={project.id} className="text-[12px]">
-                    <Link
-                      href={`/projects/${project.id}`}
-                      className="font-medium text-brand hover:underline"
-                    >
-                      {project.projectName || "Untitled project"}
-                    </Link>
-                    <div className="text-ink-muted">
-                      {project.status}
-                      {project.projectLocation ? ` · ${project.projectLocation}` : ""}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
-
-        <section className="mb-4 rounded-md border border-line bg-white p-4">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-              <Inbox size={14} className="text-brand" /> Leads (Inquiries)
-              <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
-                {company._count?.leads ?? leads.length}
-              </span>
+        {duplicates.length > 0 && (
+          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+            <h2 className="mb-2 text-[13px] font-semibold text-amber-900">
+              Possible duplicate accounts
             </h2>
-            <div className="flex items-center gap-2 text-[12px]">
-              <Link
-                href={`/leads?new=1&companyId=${encodeURIComponent(company.id)}`}
-                className="text-brand hover:underline"
-              >
-                + Add
-              </Link>
-              <Link
-                href={`/leads?companyId=${encodeURIComponent(company.id)}`}
-                className="text-brand hover:underline"
-              >
-                View all
-              </Link>
-            </div>
-          </div>
-          {leads.length === 0 ? (
-            <p className="text-[12px] text-ink-muted">No leads recorded for this account yet.</p>
-          ) : (
-            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {leads.slice(0, 6).map((lead) => (
-                <li key={lead.id} className="rounded border border-line px-3 py-2 text-[12px]">
-                  <Link href={`/leads/${lead.id}`} className="font-medium text-brand hover:underline">
-                    {lead.title || lead.contactName || lead.companyName || "Lead inquiry"}
-                  </Link>
-                  <div className="mt-0.5 text-[11px] text-ink-muted">
-                    {lead.status} · {lead.priority} priority
-                  </div>
+            <ul className="space-y-2">
+              {duplicates.map((duplicate) => (
+                <li
+                  key={duplicate.id}
+                  className="flex flex-wrap items-center justify-between gap-2 text-[12px]"
+                >
+                  <span className="text-amber-900">
+                    <Link href={`/companies/${duplicate.id}`} className="font-semibold underline">
+                      {duplicate.name}
+                    </Link>
+                    {duplicate.email ? ` · ${duplicate.email}` : ""} · matched on{" "}
+                    {duplicate.reasons.join(", ")}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setMergeTarget({ id: duplicate.id, name: duplicate.name })}
+                  >
+                    Merge into this account
+                  </Button>
                 </li>
               ))}
             </ul>
-          )}
-        </section>
-
-        <section className="mb-4 rounded-md border border-line bg-white p-4">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-              <FileText size={14} className="text-brand" /> Quotations
-              <span className="rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
-                {quotations.length}
-              </span>
-            </h2>
-            <Link
-              href={`/quotations?companyId=${encodeURIComponent(company.id)}`}
-              className="text-[12px] text-brand hover:underline"
-            >
-              View all
-            </Link>
           </div>
-          {quotations.length === 0 ? (
-            <p className="text-[12px] text-ink-muted">No quotations created for this account yet.</p>
-          ) : (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {quotations.slice(0, 6).map((quote) => (
-                <Link
-                  key={quote.id}
-                  href={`/quotations/${quote.id}`}
-                  className="rounded border border-line px-3 py-2 text-[12px] hover:bg-shell"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-brand">{quote.quoteNumber}</span>
-                    <Badge
-                      color={
-                        quote.status === "ACCEPTED"
-                          ? "green"
-                          : quote.status === "ISSUED"
-                            ? "blue"
-                            : quote.status === "CANCELLED"
-                              ? "red"
-                              : "gray"
-                      }
-                    >
-                      {quote.status}
-                    </Badge>
+        )}
+
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="overflow-hidden rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(17,24,39,0.03)] lg:col-span-2">
+            <RecordTabs
+              tabs={[
+                { id: "details", label: "Details" },
+                { id: "activity", label: "Activity & Tasks", count: company.activities?.length ?? 0 },
+                { id: "documents", label: "Documents", count: documents.length },
+                { id: "related", label: "Related", count: relatedCount },
+                { id: "fields", label: "Custom Fields" },
+              ]}
+              activeTab={activeTab}
+              onChange={setActiveTab}
+            />
+
+            <div className="p-4">
+              {activeTab === "details" && (
+                <dl className="grid grid-cols-1 gap-x-6 gap-y-3.5 text-[13px] sm:grid-cols-2">
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Registered name
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink">{company.registeredName || "—"}</dd>
                   </div>
-                  <div className="mt-0.5 truncate font-medium text-ink">{quote.title}</div>
-                  <div className="mt-0.5 text-[11px] text-ink-muted">
-                    Rev {quote.currentRevisionNumber} · Valid until {fmtDate(quote.validUntil)}
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">TIN</dt>
+                    <dd className="mt-0.5 font-medium text-ink tabular-nums">{company.tin || "—"}</dd>
                   </div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="mb-4 rounded-md border border-line bg-white p-4">
-          <h2 className="mb-3 text-[13px] font-semibold text-ink">Activity timeline</h2>
-          <ActivityFeed
-            companyId={company.id}
-            activities={company.activities}
-            onCreated={load}
-            emptyMessage="No activities logged for this company yet."
-          />
-        </section>
-
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <DocumentsPanel
-            documents={documents}
-            filters={{ companyId: company.id }}
-            onChanged={load}
-            emptyMessage="No documents attached to this company yet."
-          />
-
-          <section className="rounded-md border border-line bg-white p-4">
-            <h2 className="mb-3 text-[13px] font-semibold text-ink">Relationships</h2>
-            <div className="rounded-md border border-line bg-[#fafaf9] p-3">
-              <div className="grid grid-cols-1 items-end gap-2 text-[12px] sm:grid-cols-[1fr_170px_1fr_auto]">
-                <FormField label="Related account">
-                  <select
-                    className="w-full"
-                    value={relForm.toCompanyId}
-                    onChange={(e) => setRelForm({ ...relForm, toCompanyId: e.target.value })}
-                  >
-                    <option value="">Select account…</option>
-                    {companies
-                      .filter((c) => c.id !== company.id)
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                  </select>
-                </FormField>
-                <FormField label="Role">
-                  <select
-                    className="w-full"
-                    value={relForm.role}
-                    onChange={(e) => setRelForm({ ...relForm, role: e.target.value })}
-                  >
-                    {ACCOUNT_RELATIONSHIP_ROLES.map((role) => (
-                      <option key={role}>{role}</option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField label="Notes">
-                  <input
-                    className="w-full"
-                    value={relForm.notes}
-                    onChange={(e) => setRelForm({ ...relForm, notes: e.target.value })}
-                  />
-                </FormField>
-                <Button variant="primary" size="sm" busy={relSaving} onClick={addRelationship}>
-                  <Plus size={12} /> Add
-                </Button>
-              </div>
-              <ErrorBanner message={relError} />
-            </div>
-
-            {relationships.length === 0 ? (
-              <p className="mt-3 text-[12px] text-ink-muted">
-                No account relationships recorded yet.
-              </p>
-            ) : (
-              <div className="mt-3">
-                <Table columns={["Related account", "Role", "Notes", "Actions"]}>
-                  {relationships.map((rel: AccountRelationship) => {
-                    const fromThis = rel.fromCompanyId === company.id;
-                    const related = fromThis ? rel.toCompany : rel.fromCompany;
-                    const relatedId = fromThis ? rel.toCompanyId : rel.fromCompanyId;
-                    return (
-                      <tr key={rel.id}>
-                        <td className="font-medium">
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Parent company
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink">
+                      {company.parentCompany ? (
+                        <Link
+                          href={`/companies/${company.parentCompany.id}`}
+                          className="inline-flex items-center gap-1 text-brand hover:underline"
+                        >
+                          <Building2 size={13} /> {company.parentCompany.name}
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Source
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink">{company.source || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Email
+                    </dt>
+                    <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
+                      <Mail size={14} className="shrink-0 text-ink-muted" />
+                      <span className="truncate">{company.email || "—"}</span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Website
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink">
+                      {company.website ? (
+                        <a
+                          href={company.website}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-brand hover:underline"
+                        >
+                          {company.website} <ExternalLink size={12} />
+                        </a>
+                      ) : (
+                        "—"
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Mobile
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink tabular-nums">
+                      {mobiles.length > 0 ? mobiles.join(", ") : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Landline
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink tabular-nums">
+                      {landlines.length > 0 ? landlines.join(", ") : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Address
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink">
+                      {addressParts.length > 0 ? addressParts.join(", ") : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Created
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-ink tabular-nums">{fmtDate(company.createdAt)}</dd>
+                  </div>
+                  {(company.childCompanies?.length ?? 0) > 0 && (
+                    <div className="sm:col-span-2">
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                        Child companies
+                      </dt>
+                      <dd className="mt-1 flex flex-wrap gap-2">
+                        {(company.childCompanies ?? []).map((child) => (
                           <Link
-                            href={`/companies/${relatedId}`}
-                            className="text-brand hover:underline"
+                            key={child.id}
+                            href={`/companies/${child.id}`}
+                            className="rounded border border-line bg-canvas px-2 py-0.5 text-[12px] text-brand hover:underline"
                           >
-                            {related?.name || "View account"}
+                            {child.name}
                           </Link>
-                        </td>
-                        <td className="whitespace-nowrap">{rel.role}</td>
-                        <td>{rel.notes || "—"}</td>
-                        <td className="whitespace-nowrap">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-danger"
-                            onClick={() => removeRelationship(rel.id)}
-                          >
-                            <Trash2 size={12} /> Remove
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </Table>
-              </div>
-            )}
-          </section>
-        </div>
+                        ))}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="sm:col-span-2">
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      Notes
+                    </dt>
+                    <dd className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
+                      {company.notes || "No notes yet."}
+                    </dd>
+                  </div>
+                </dl>
+              )}
 
-        <CustomFieldsPanel entity="company" recordId={company.id} className="mt-4" />
+              {activeTab === "activity" && (
+                <ActivityFeed
+                  companyId={company.id}
+                  activities={company.activities}
+                  onCreated={load}
+                  emptyMessage="No activities logged for this company yet."
+                />
+              )}
+
+              {activeTab === "documents" && (
+                <DocumentsPanel
+                  documents={documents}
+                  filters={{ companyId: company.id }}
+                  onChanged={load}
+                  emptyMessage="No documents attached to this company yet."
+                />
+              )}
+
+              {activeTab === "related" && (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <section className="rounded-lg border border-line bg-canvas p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
+                          <Users size={13} className="text-[#1e3a8a]" /> Contacts ({contacts.length})
+                        </h3>
+                        <Link
+                          href={`/contacts?new=1&companyId=${encodeURIComponent(company.id)}`}
+                          className="text-[11px] font-medium text-brand hover:underline"
+                        >
+                          + Add
+                        </Link>
+                      </div>
+                      {contacts.length === 0 ? (
+                        <p className="text-[12px] text-ink-muted">No contacts linked yet.</p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {contacts.slice(0, 8).map((contact) => (
+                            <li key={contact.id} className="text-[12px]">
+                              <Link
+                                href={`/contacts/${contact.id}`}
+                                className="font-medium text-brand hover:underline"
+                              >
+                                {contact.firstName} {contact.lastName || ""}
+                              </Link>
+                              <div className="text-ink-muted">
+                                {[contact.position, contact.email || contact.mobile]
+                                  .filter(Boolean)
+                                  .join(" · ") || "—"}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+
+                    <section className="rounded-lg border border-line bg-canvas p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
+                          <Target size={13} className="text-[#1e3a8a]" /> Opportunities ({company._count?.opportunities ?? opportunities.length})
+                        </h3>
+                        <Link
+                          href={`/opportunities?new=1&companyId=${encodeURIComponent(company.id)}`}
+                          className="text-[11px] font-medium text-brand hover:underline"
+                        >
+                          + Add
+                        </Link>
+                      </div>
+                      {opportunities.length === 0 ? (
+                        <p className="text-[12px] text-ink-muted">No opportunities for this account yet.</p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {opportunities.slice(0, 8).map((opportunity) => (
+                            <li key={opportunity.id} className="text-[12px]">
+                              <Link
+                                href={`/opportunities/${opportunity.id}`}
+                                className="font-medium text-brand hover:underline"
+                              >
+                                {opportunityLabel(opportunity.type)} · {opportunity.status}
+                              </Link>
+                              <div className="text-ink-muted tabular-nums">
+                                {fmtMoney(opportunity.estimatedValue)} · {opportunity.priority} priority
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+
+                    <section className="rounded-lg border border-line bg-canvas p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
+                          <FolderKanban size={13} className="text-[#1e3a8a]" /> Projects ({projects.length})
+                        </h3>
+                        <Link
+                          href={`/projects?new=1&companyId=${encodeURIComponent(company.id)}`}
+                          className="text-[11px] font-medium text-brand hover:underline"
+                        >
+                          + Add
+                        </Link>
+                      </div>
+                      {projects.length === 0 ? (
+                        <p className="text-[12px] text-ink-muted">No projects for this account yet.</p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {projects.slice(0, 8).map((project) => (
+                            <li key={project.id} className="text-[12px]">
+                              <Link
+                                href={`/projects/${project.id}`}
+                                className="font-medium text-brand hover:underline"
+                              >
+                                {project.projectName || "Untitled project"}
+                              </Link>
+                              <div className="text-ink-muted">
+                                {project.status}
+                                {project.projectLocation ? ` · ${project.projectLocation}` : ""}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+
+                    <section className="rounded-lg border border-line bg-canvas p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
+                          <Inbox size={13} className="text-[#1e3a8a]" /> Leads ({company._count?.leads ?? leads.length})
+                        </h3>
+                        <Link
+                          href={`/leads?new=1&companyId=${encodeURIComponent(company.id)}`}
+                          className="text-[11px] font-medium text-brand hover:underline"
+                        >
+                          + Add
+                        </Link>
+                      </div>
+                      {leads.length === 0 ? (
+                        <p className="text-[12px] text-ink-muted">No leads recorded yet.</p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {leads.slice(0, 8).map((lead) => (
+                            <li key={lead.id} className="text-[12px]">
+                              <Link href={`/leads/${lead.id}`} className="font-medium text-brand hover:underline">
+                                {lead.title || lead.contactName || lead.companyName || "Lead inquiry"}
+                              </Link>
+                              <div className="text-ink-muted">
+                                {lead.status} · {lead.priority} priority
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  </div>
+
+                  <section>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                        <FileText size={14} className="text-[#1e3a8a]" /> Quotations ({quotations.length})
+                      </h3>
+                      <Link
+                        href={`/quotations?companyId=${encodeURIComponent(company.id)}`}
+                        className="text-[12px] text-brand hover:underline"
+                      >
+                        View all
+                      </Link>
+                    </div>
+                    {quotations.length === 0 ? (
+                      <p className="text-[12px] text-ink-muted">No quotations created for this account yet.</p>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {quotations.slice(0, 6).map((quote) => (
+                          <Link
+                            key={quote.id}
+                            href={`/quotations/${quote.id}`}
+                            className="rounded-lg border border-line px-3 py-2 text-[12px] hover:bg-canvas"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-brand">{quote.quoteNumber}</span>
+                              <Badge
+                                color={
+                                  quote.status === "ACCEPTED"
+                                    ? "green"
+                                    : quote.status === "ISSUED"
+                                      ? "blue"
+                                      : quote.status === "CANCELLED"
+                                        ? "red"
+                                        : "gray"
+                                }
+                              >
+                                {quote.status}
+                              </Badge>
+                            </div>
+                            <div className="mt-0.5 truncate font-medium text-ink">{quote.title}</div>
+                            <div className="mt-0.5 text-[11px] text-ink-muted tabular-nums">
+                              Rev {quote.currentRevisionNumber} · Valid until {fmtDate(quote.validUntil)}
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  <section className="border-t border-line pt-4">
+                    <h3 className="mb-3 text-[13px] font-semibold text-ink">Account Relationships</h3>
+                    <div className="rounded-lg border border-line bg-canvas p-3">
+                      <div className="grid grid-cols-1 items-end gap-2 text-[12px] sm:grid-cols-[1fr_170px_1fr_auto]">
+                        <FormField label="Related account">
+                          <select
+                            className="w-full"
+                            value={relForm.toCompanyId}
+                            onChange={(e) => setRelForm({ ...relForm, toCompanyId: e.target.value })}
+                          >
+                            <option value="">Select account…</option>
+                            {companies
+                              .filter((c) => c.id !== company.id)
+                              .map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}
+                                </option>
+                              ))}
+                          </select>
+                        </FormField>
+                        <FormField label="Role">
+                          <select
+                            className="w-full"
+                            value={relForm.role}
+                            onChange={(e) => setRelForm({ ...relForm, role: e.target.value })}
+                          >
+                            {ACCOUNT_RELATIONSHIP_ROLES.map((role) => (
+                              <option key={role}>{role}</option>
+                            ))}
+                          </select>
+                        </FormField>
+                        <FormField label="Notes">
+                          <input
+                            className="w-full"
+                            value={relForm.notes}
+                            onChange={(e) => setRelForm({ ...relForm, notes: e.target.value })}
+                          />
+                        </FormField>
+                        <Button variant="primary" size="sm" busy={relSaving} onClick={addRelationship}>
+                          <Plus size={12} /> Add
+                        </Button>
+                      </div>
+                      <ErrorBanner message={relError} />
+                    </div>
+
+                    {relationships.length === 0 ? (
+                      <p className="mt-3 text-[12px] text-ink-muted">
+                        No account relationships recorded yet.
+                      </p>
+                    ) : (
+                      <div className="mt-3">
+                        <Table columns={["Related account", "Role", "Notes", "Actions"]}>
+                          {relationships.map((rel: AccountRelationship) => {
+                            const fromThis = rel.fromCompanyId === company.id;
+                            const related = fromThis ? rel.toCompany : rel.fromCompany;
+                            const relatedId = fromThis ? rel.toCompanyId : rel.fromCompanyId;
+                            return (
+                              <tr key={rel.id}>
+                                <td className="font-medium">
+                                  <Link
+                                    href={`/companies/${relatedId}`}
+                                    className="text-brand hover:underline"
+                                  >
+                                    {related?.name || "View account"}
+                                  </Link>
+                                </td>
+                                <td className="whitespace-nowrap">{rel.role}</td>
+                                <td>{rel.notes || "—"}</td>
+                                <td className="whitespace-nowrap">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="text-danger"
+                                    onClick={() => removeRelationship(rel.id)}
+                                  >
+                                    <Trash2 size={12} /> Remove
+                                  </Button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </Table>
+                      </div>
+                    )}
+                  </section>
+                </div>
+              )}
+
+              {activeTab === "fields" && (
+                <CustomFieldsPanel entity="company" recordId={company.id} />
+              )}
+            </div>
+          </div>
+
+          <aside className="space-y-4">
+            <section className="rounded-lg border border-line bg-white p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                  <BadgeCheck size={15} className="text-[#1e3a8a]" /> Accreditations
+                  <span className="rounded-full bg-canvas px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted tabular-nums">
+                    {accreditations.length}
+                  </span>
+                </h2>
+                <div className="flex items-center gap-2 text-[12px]">
+                  <Link
+                    href={`/accreditations?new=1&companyId=${encodeURIComponent(company.id)}`}
+                    className="text-brand hover:underline"
+                  >
+                    + Add
+                  </Link>
+                  <Link
+                    href={`/accreditations?companyId=${encodeURIComponent(company.id)}`}
+                    className="text-brand hover:underline"
+                  >
+                    View all
+                  </Link>
+                </div>
+              </div>
+              {accreditations.length === 0 ? (
+                <p className="text-[12px] text-ink-muted">
+                  No accreditations recorded for this account yet.
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {accreditations.slice(0, 5).map((accreditation) => (
+                    <li
+                      key={accreditation.id}
+                      className="rounded-lg border border-line p-2.5 transition-colors hover:bg-canvas"
+                    >
+                      <Link href={`/accreditations/${accreditation.id}`} className="block no-underline">
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge color={accreditationColor(accreditation.status)}>
+                            {ACCREDITATION_STATUS_LABELS[accreditation.status] || accreditation.status}
+                          </Badge>
+                          <span className="text-[11px] text-ink-muted tabular-nums">
+                            {fmtDate(accreditation.updatedAt)}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 text-[12px] text-ink-muted tabular-nums">
+                          {accreditation.submittedAt
+                            ? `Submitted ${fmtDate(accreditation.submittedAt)}`
+                            : "Not submitted"}
+                          {accreditation.decisionAt
+                            ? ` · Decided ${fmtDate(accreditation.decisionAt)}`
+                            : ""}
+                        </div>
+                        {accreditation.notes && (
+                          <p className="mt-1 line-clamp-2 text-[12px] text-ink">
+                            {accreditation.notes}
+                          </p>
+                        )}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="rounded-lg border border-line bg-white p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                  <Target size={14} className="text-[#1e3a8a]" /> Quick Summary
+                </h2>
+              </div>
+              <div className="space-y-2 text-[12px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-ink-muted">Contacts</span>
+                  <span className="font-semibold text-ink tabular-nums">{contacts.length}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-ink-muted">Opportunities</span>
+                  <span className="font-semibold text-ink tabular-nums">{company._count?.opportunities ?? opportunities.length}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-ink-muted">Quotations</span>
+                  <span className="font-semibold text-ink tabular-nums">{quotations.length}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-ink-muted">Projects</span>
+                  <span className="font-semibold text-ink tabular-nums">{projects.length}</span>
+                </div>
+              </div>
+            </section>
+          </aside>
+        </div>
       </div>
 
-      <Modal
+      <Drawer
         open={editOpen}
         title="Edit Company"
         onClose={() => setEditOpen(false)}
-        width={720}
+        width={600}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="company-detail-edit-form" variant="primary" busy={saving}>
+              Save changes
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={saveEdit}>
+        <form id="company-detail-edit-form" onSubmit={saveEdit}>
           <ErrorBanner message={editError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Company Name" required>
@@ -1188,16 +1216,8 @@ export default function CompanyDetailPage() {
               />
             </FormField>
           </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setEditOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={saving}>
-              Save changes
-            </Button>
-          </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={deleteOpen}

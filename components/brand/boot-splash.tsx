@@ -21,7 +21,7 @@ const BOOT_SPLASH_CSS = `
   justify-content: center;
   gap: 12px;
   padding: 24px;
-  background: radial-gradient(circle at 50% 35%, #ffffff 0%, #eef4ff 50%, #f3f3f3 100%);
+  background: radial-gradient(circle at 50% 35%, #ffffff 0%, #eef2ff 50%, #f7f8fa 100%);
   opacity: 1;
   transition: opacity ${FADE_DURATION_MS}ms ease-out;
 }
@@ -35,25 +35,25 @@ const BOOT_SPLASH_CSS = `
   padding: 3px;
   border-radius: 9999px;
   background: #ffffff;
-  box-shadow: 0 8px 24px rgba(1, 68, 134, 0.14);
+  box-shadow: 0 8px 24px rgba(30, 58, 138, 0.14);
   object-fit: contain;
   animation: cp-boot-pulse 1.8s ease-in-out infinite;
 }
 #cp-boot-splash .cp-boot-title {
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   font-size: 17px;
   font-weight: 800;
   letter-spacing: -0.02em;
-  color: #181818;
+  color: #111827;
   text-align: center;
 }
 #cp-boot-splash .cp-boot-tag {
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #1d6b34;
+  color: #1e3a8a;
   text-align: center;
 }
 @keyframes cp-boot-pulse {

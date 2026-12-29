@@ -3,12 +3,15 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ExternalLink, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { ExternalLink, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import type { Vendor, VendorContact, VendorMaterial, Document } from "@/lib/types";
 import { DOCUMENT_CATEGORIES } from "@/lib/enums";
 import { priceValidity } from "@/lib/dates";
 import { useCapabilities } from "@/components/shell/capabilities-context";
+import { HighlightsPanel } from "@/components/crm/highlights-panel";
+import { RecordHeader } from "@/components/crm/record-header";
+import { RecordTabs } from "@/components/crm/record-tabs";
 import {
   Badge,
   Button,
@@ -20,7 +23,6 @@ import {
   LoadingState,
   Modal,
   MoneyInput,
-  PageHeader,
   Table,
 } from "@/components/ui";
 
@@ -277,224 +279,220 @@ export default function VendorDetailPage() {
     );
   }
 
-  const tabs: { key: Tab; label: string; count: number }[] = [
-    { key: "contacts", label: "Contacts", count: contacts.length },
-    { key: "materials", label: "Price List", count: materials.length },
-    { key: "documents", label: "Documents", count: docs.length },
+  const tabs = [
+    { id: "contacts", label: "Contacts", count: contacts.length },
+    { id: "materials", label: "Price List", count: materials.length },
+    { id: "documents", label: "Documents", count: docs.length },
   ];
 
   return (
-    <div className="page page-center">
-      <PageHeader
+    <div className="page !pt-0">
+      <RecordHeader
+        backHref="/vendors"
+        backLabel="Vendors"
         title={vendor.name}
         subtitle={`${vendor.category || "Vendor"} · ${vendor.branch.name}`}
-        actions={
-          <>
-            <Badge color={vendor.status === "Active" ? "green" : "gray"}>{vendor.status}</Badge>
-            <Link href="/vendors" className="btn btn-secondary btn-sm">
-              <ArrowLeft size={14} /> Vendors
-            </Link>
-          </>
+        statusBadge={
+          <Badge color={vendor.status === "Active" ? "green" : "gray"}>{vendor.status}</Badge>
+        }
+        primaryAction={
+          activeTab === "contacts" ? (
+            <Button variant="primary" size="sm" onClick={() => openContact()}>
+              <Plus size={14} /> Add Contact
+            </Button>
+          ) : activeTab === "materials" ? (
+            <Button variant="primary" size="sm" onClick={() => openMaterial()}>
+              <Plus size={14} /> Add Material
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setDocForm(emptyDoc);
+                setError("");
+                setDocModal(true);
+              }}
+            >
+              <Plus size={14} /> Add Document
+            </Button>
+          )
         }
       />
 
-      <ErrorBanner message={error} />
+      <div className="page-scroll pt-4">
+        <ErrorBanner message={error} />
 
-      <div className="mb-4 border-b border-line">
-        <div className="-mb-px flex gap-1">
-          {tabs.map((t) => {
-            const active = activeTab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveTab(t.key)}
-                className={`border-b-2 px-4 py-2.5 text-[13px] transition-colors ${
-                  active
-                    ? "border-brand font-semibold text-brand"
-                    : "border-transparent text-ink-muted hover:border-line hover:text-ink"
-                }`}
-              >
-                {t.label}
-                <span className="ml-1.5 rounded-full bg-shell px-1.5 py-0.5 text-[11px] font-semibold text-ink-muted">
-                  {t.count}
-                </span>
-              </button>
-            );
-          })}
+        <div className="mb-4">
+          <HighlightsPanel
+            items={[
+              { label: "Category", value: vendor.category || "Vendor" },
+              { label: "Branch", value: vendor.branch.name },
+              { label: "Contacts", value: String(contacts.length) },
+              { label: "Price Book Items", value: String(materials.length) },
+              { label: "Documents", value: String(docs.length) },
+            ]}
+          />
         </div>
-      </div>
 
-      <div className="page-scroll">
-        {activeTab === "contacts" && (
-          <div>
-            <div className="mb-3">
-              <Button variant="primary" size="sm" onClick={() => openContact()}>
-                <Plus size={14} /> Add Contact
-              </Button>
-            </div>
-            {contacts.length === 0 ? (
-              <EmptyState message="No contacts yet — add the first vendor contact." />
-            ) : (
-              <div className="rounded-md border border-line bg-white">
-                {contacts.map((c, i) => (
-                  <div
-                    key={c.id}
-                    className={`flex items-center gap-3 px-4 py-2.5 ${i === 0 ? "" : "border-t border-[#ecebea]"}`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <span className="font-semibold text-ink">
-                        {c.firstName} {c.lastName || ""}
-                      </span>
-                      {c.position && <span className="ml-2 text-[12px] text-ink-muted">{c.position}</span>}
-                      <div className="text-[12px] text-ink-muted">
-                        {[c.email, c.mobile].filter(Boolean).join(" · ") || "—"}
-                      </div>
-                    </div>
-                    <Button variant="ghost" size="sm" onClick={() => openContact(c)}>
-                      <Pencil size={12} /> Edit
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-danger"
-                      onClick={() =>
-                        setDeleteTarget({
-                          kind: "contact",
-                          id: c.id,
-                          name: `${c.firstName} ${c.lastName || ""}`.trim(),
-                        })
-                      }
-                    >
-                      <Trash2 size={12} /> Delete
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        <div className="overflow-hidden rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+          <RecordTabs
+            tabs={tabs}
+            activeTab={activeTab}
+            onChange={(id) => setActiveTab(id as Tab)}
+          />
 
-        {activeTab === "materials" && (
-          <div>
-            <div className="mb-3 flex flex-wrap gap-2">
-              <Button variant="primary" size="sm" onClick={() => openMaterial()}>
-                <Plus size={14} /> Add Material
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setPreview(null);
-                  setImportOpen(true);
-                }}
-              >
-                <Upload size={14} /> Import Price List
-              </Button>
-            </div>
-            {materials.length === 0 ? (
-              <EmptyState message="No materials listed — add an item or import a price list." />
-            ) : (
-              <Table
-                columns={[
-                  "Item",
-                  "Category",
-                  "Brand",
-                  "Model",
-                  "Unit",
-                  ...(canSeeCost ? ["Unit Price"] : []),
-                  "Lead Time",
-                  "Valid Until",
-                  "Actions",
-                ]}
-              >
-                {materials.map((m) => (
-                  <tr key={m.id} className="text-[12px]">
-                    <td className="font-semibold text-ink">{m.itemName}</td>
-                    <td>{m.category || "—"}</td>
-                    <td>{m.brand || "—"}</td>
-                    <td>{m.model || "—"}</td>
-                    <td>{m.unit || "—"}</td>
-                    {canSeeCost && (
-                      <td className="whitespace-nowrap">
-                        {m.unitPrice ?? "—"} {m.currency}
-                      </td>
-                    )}
-                    <td className="whitespace-nowrap">
-                      {m.leadTimeDays !== null && m.leadTimeDays !== undefined ? `${m.leadTimeDays} days` : "—"}
-                    </td>
-                    <td>
-                      <ValidityBadge value={m.priceValidUntil} />
-                    </td>
-                    <td className="whitespace-nowrap">
-                      <Button variant="ghost" size="sm" onClick={() => openMaterial(m)}>
-                        <Pencil size={12} /> Edit
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-danger"
-                        onClick={() => setDeleteTarget({ kind: "material", id: m.id, name: m.itemName })}
+          <div className="p-4">
+            {activeTab === "contacts" && (
+              <div>
+                {contacts.length === 0 ? (
+                  <EmptyState message="No contacts yet — add the first vendor contact." />
+                ) : (
+                  <div className="rounded-lg border border-line bg-white">
+                    {contacts.map((c, i) => (
+                      <div
+                        key={c.id}
+                        className={`flex items-center gap-3 px-4 py-2.5 ${i === 0 ? "" : "border-t border-line"}`}
                       >
-                        <Trash2 size={12} /> Delete
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </Table>
-            )}
-          </div>
-        )}
-
-        {activeTab === "documents" && (
-          <div>
-            <div className="mb-3">
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  setDocForm(emptyDoc);
-                  setError("");
-                  setDocModal(true);
-                }}
-              >
-                <Plus size={14} /> Add Document
-              </Button>
-            </div>
-            {docs.length === 0 ? (
-              <EmptyState message="No documents attached to this vendor." />
-            ) : (
-              <div className="rounded-md border border-line bg-white">
-                {docs.map((d, i) => (
-                  <div
-                    key={d.id}
-                    className={`flex items-center gap-3 px-4 py-2.5 ${i === 0 ? "" : "border-t border-[#ecebea]"}`}
-                  >
-                    <Badge color="blue">{d.category}</Badge>
-                    <a
-                      href={d.fileUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex flex-1 items-center gap-1 truncate text-[13px] text-brand hover:underline"
-                    >
-                      <span className="truncate">{d.fileName}</span>
-                      <ExternalLink size={12} className="shrink-0" />
-                    </a>
-                    <span className="text-[11px] text-ink-muted">{new Date(d.createdAt).toLocaleDateString()}</span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-danger"
-                      onClick={() => setDeleteTarget({ kind: "document", id: d.id, name: d.fileName })}
-                    >
-                      <Trash2 size={12} /> Delete
-                    </Button>
+                        <div className="min-w-0 flex-1">
+                          <span className="font-semibold text-ink">
+                            {c.firstName} {c.lastName || ""}
+                          </span>
+                          {c.position && <span className="ml-2 text-[12px] text-ink-muted">{c.position}</span>}
+                          <div className="text-[12px] text-ink-muted tabular-nums">
+                            {[c.email, c.mobile].filter(Boolean).join(" · ") || "—"}
+                          </div>
+                        </div>
+                        <Button variant="ghost" size="sm" onClick={() => openContact(c)}>
+                          <Pencil size={12} /> Edit
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-danger"
+                          onClick={() =>
+                            setDeleteTarget({
+                              kind: "contact",
+                              id: c.id,
+                              name: `${c.firstName} ${c.lastName || ""}`.trim(),
+                            })
+                          }
+                        >
+                          <Trash2 size={12} /> Delete
+                        </Button>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
+              </div>
+            )}
+
+            {activeTab === "materials" && (
+              <div>
+                <div className="mb-3 flex flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setPreview(null);
+                      setImportOpen(true);
+                    }}
+                  >
+                    <Upload size={14} /> Import Price List
+                  </Button>
+                </div>
+                {materials.length === 0 ? (
+                  <EmptyState message="No materials listed — add an item or import a price list." />
+                ) : (
+                  <Table
+                    columns={[
+                      "Item",
+                      "Category",
+                      "Brand",
+                      "Model",
+                      "Unit",
+                      ...(canSeeCost ? ["Unit Price"] : []),
+                      "Lead Time",
+                      "Valid Until",
+                      "Actions",
+                    ]}
+                  >
+                    {materials.map((m) => (
+                      <tr key={m.id} className="text-[12.5px]">
+                        <td className="font-semibold text-ink">{m.itemName}</td>
+                        <td>{m.category || "—"}</td>
+                        <td>{m.brand || "—"}</td>
+                        <td>{m.model || "—"}</td>
+                        <td>{m.unit || "—"}</td>
+                        {canSeeCost && (
+                          <td className="whitespace-nowrap tabular-nums">
+                            {m.unitPrice ?? "—"} {m.currency}
+                          </td>
+                        )}
+                        <td className="whitespace-nowrap tabular-nums">
+                          {m.leadTimeDays !== null && m.leadTimeDays !== undefined ? `${m.leadTimeDays} days` : "—"}
+                        </td>
+                        <td>
+                          <ValidityBadge value={m.priceValidUntil} />
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <Button variant="ghost" size="sm" onClick={() => openMaterial(m)}>
+                            <Pencil size={12} /> Edit
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-danger"
+                            onClick={() => setDeleteTarget({ kind: "material", id: m.id, name: m.itemName })}
+                          >
+                            <Trash2 size={12} /> Delete
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </Table>
+                )}
+              </div>
+            )}
+
+            {activeTab === "documents" && (
+              <div>
+                {docs.length === 0 ? (
+                  <EmptyState message="No documents attached to this vendor." />
+                ) : (
+                  <div className="rounded-lg border border-line bg-white">
+                    {docs.map((d, i) => (
+                      <div
+                        key={d.id}
+                        className={`flex items-center gap-3 px-4 py-2.5 ${i === 0 ? "" : "border-t border-line"}`}
+                      >
+                        <Badge color="blue">{d.category}</Badge>
+                        <a
+                          href={d.fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex flex-1 items-center gap-1 truncate text-[13px] text-brand hover:underline"
+                        >
+                          <span className="truncate">{d.fileName}</span>
+                          <ExternalLink size={12} className="shrink-0" />
+                        </a>
+                        <span className="text-[11px] text-ink-muted tabular-nums">{new Date(d.createdAt).toLocaleDateString()}</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-danger"
+                          onClick={() => setDeleteTarget({ kind: "document", id: d.id, name: d.fileName })}
+                        >
+                          <Trash2 size={12} /> Delete
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
+        </div>
       </div>
 
       <Modal open={contactModal.open} title={contactModal.id ? "Edit Contact" : "Add Contact"} onClose={() => setContactModal({ open: false, id: null })} width={520}>

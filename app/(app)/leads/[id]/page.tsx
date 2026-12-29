@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
-  ArrowLeft,
   Building2,
   Mail,
   Pencil,
@@ -27,18 +26,20 @@ import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
 import type { CompanyOption, Lead } from "@/lib/types";
 import { HighlightsPanel } from "@/components/crm/highlights-panel";
 import { ActivityFeed } from "@/components/crm/activity-feed";
+import { RecordHeader } from "@/components/crm/record-header";
 import { RecordPath } from "@/components/crm/record-path";
+import { RecordTabs } from "@/components/crm/record-tabs";
 import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
 import {
   Badge,
   Button,
   ConfirmDialog,
+  Drawer,
   ErrorBanner,
   FormField,
   LoadingState,
   Modal,
   MoneyInput,
-  PageHeader,
 } from "@/components/ui";
 
 type StatusDefinitionRow = {
@@ -81,6 +82,7 @@ export default function LeadDetailPage() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("details");
 
   const [editOpen, setEditOpen] = useState(false);
   const [editError, setEditError] = useState("");
@@ -362,30 +364,30 @@ export default function LeadDetailPage() {
     : lead.contactName || "—";
 
   return (
-    <div className="page">
-      <div className="mb-2">
-        <Link
-          href="/leads"
-          className="inline-flex items-center gap-1 text-[12px] text-brand hover:underline"
-        >
-          <ArrowLeft size={13} /> Leads
-        </Link>
-      </div>
-
-      <PageHeader
+    <div className="page !pt-0">
+      <RecordHeader
+        backHref="/leads"
+        backLabel="Leads"
         title={title}
-        subtitle={`${typeLabel} · ${lead.status}`}
-        actions={
+        subtitle={`${typeLabel}`}
+        statusBadge={<Badge color={statusColor(lead.semantic)}>{lead.status}</Badge>}
+        primaryAction={
+          !isConverted ? (
+            <Button variant="primary" size="sm" onClick={openConvert}>
+              <RefreshCw size={13} /> Convert to Opportunity
+            </Button>
+          ) : lead.convertedOpportunityId ? (
+            <Link href={`/opportunities/${lead.convertedOpportunityId}`} className="btn btn-primary btn-sm">
+              <Target size={13} /> Open Opportunity
+            </Link>
+          ) : undefined
+        }
+        secondaryActions={
           <>
             {!isConverted && (
-              <>
-                <Button variant="primary" size="sm" onClick={openConvert}>
-                  <RefreshCw size={13} /> Convert to Opportunity
-                </Button>
-                <Button variant="secondary" size="sm" onClick={() => openEdit()}>
-                  <Pencil size={13} /> Edit
-                </Button>
-              </>
+              <Button variant="secondary" size="sm" onClick={() => openEdit()}>
+                <Pencil size={13} /> Edit
+              </Button>
             )}
             <Button
               variant="ghost"
@@ -399,203 +401,227 @@ export default function LeadDetailPage() {
         }
       />
 
-      <ErrorBanner message={error} />
+      <div className="page-scroll pt-4">
+        <ErrorBanner message={error} />
 
-      <HighlightsPanel
-        items={[
-          { label: "Type", value: typeLabel },
-          {
-            label: "Status",
-            value: lead.status,
-            valueClassName:
-              lead.semantic === "converted" || lead.semantic === "disqualified"
-                ? lead.semantic === "disqualified"
-                  ? "text-danger"
-                  : "text-success"
-                : "text-ink",
-          },
-          { label: "Priority", value: lead.priority },
-          { label: "Date added", value: fmtDate(lead.dateAdded) },
-        ]}
-      />
+        <HighlightsPanel
+          items={[
+            { label: "Type", value: typeLabel },
+            {
+              label: "Status",
+              value: lead.status,
+              valueClassName:
+                lead.semantic === "converted" || lead.semantic === "disqualified"
+                  ? lead.semantic === "disqualified"
+                    ? "text-danger"
+                    : "text-success"
+                  : "text-ink",
+            },
+            { label: "Priority", value: lead.priority },
+            { label: "Assigned To", value: lead.assignedTo || "Unassigned" },
+            { label: "Date Added", value: fmtDate(lead.dateAdded) },
+          ]}
+        />
 
-      {stageNames.length > 0 && (
-        <div className="mt-3">
-          <RecordPath
-            title="Lead stage"
-            stages={stageNames.map((name) => ({ key: name, label: name }))}
-            currentStageKey={lead.status}
-            terminalBadge={
-              isConverted
-                ? { label: "Converted", color: "green" }
-                : lead.semantic === "disqualified"
-                  ? { label: lead.status, color: "red" }
-                  : null
-            }
-            onStageClick={!isConverted && !saving ? (stageKey) => void advanceStage(stageKey) : undefined}
-          />
-        </div>
-      )}
+        {stageNames.length > 0 && (
+          <div className="mt-3">
+            <RecordPath
+              title="Lead stage"
+              stages={stageNames.map((name) => ({ key: name, label: name }))}
+              currentStageKey={lead.status}
+              terminalBadge={
+                isConverted
+                  ? { label: "Converted", color: "green" }
+                  : lead.semantic === "disqualified"
+                    ? { label: lead.status, color: "red" }
+                    : null
+              }
+              onStageClick={!isConverted && !saving ? (stageKey) => void advanceStage(stageKey) : undefined}
+            />
+          </div>
+        )}
 
-      <div className="page-scroll mt-4">
-        <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <section className="rounded-md border border-line bg-white p-4 lg:col-span-2">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[13px] font-semibold text-ink">Lead details</h2>
-              <Badge color={statusColor(lead.semantic)}>{lead.status}</Badge>
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="overflow-hidden rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(17,24,39,0.03)] lg:col-span-2">
+            <RecordTabs
+              tabs={[
+                { id: "details", label: "Details" },
+                { id: "activity", label: "Activity & Tasks", count: lead.activities?.length ?? 0 },
+                { id: "fields", label: "Custom Fields" },
+              ]}
+              activeTab={activeTab}
+              onChange={setActiveTab}
+            />
+
+            <div className="p-4">
+              {activeTab === "details" && (
+                <dl className="grid grid-cols-1 gap-x-6 gap-y-3.5 text-[13px] sm:grid-cols-2">
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Company</dt>
+                    <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
+                      <Building2 size={14} className="shrink-0 text-ink-muted" />
+                      {lead.company ? (
+                        <Link href={`/companies/${lead.company.id}`} className="text-brand hover:underline">
+                          {lead.company.name}
+                        </Link>
+                      ) : (
+                        <span>{companyName}</span>
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Contact</dt>
+                    <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
+                      <User size={14} className="shrink-0 text-ink-muted" />
+                      {lead.contact ? (
+                        <Link href={`/contacts/${lead.contact.id}`} className="text-brand hover:underline">
+                          {contactName}
+                        </Link>
+                      ) : (
+                        <span>{contactName}</span>
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Email</dt>
+                    <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
+                      <Mail size={14} className="shrink-0 text-ink-muted" />
+                      <span className="truncate">
+                        {lead.email || lead.contact?.email || lead.company?.email || "—"}
+                      </span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Phone</dt>
+                    <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink tabular-nums">
+                      <Phone size={14} className="shrink-0 text-ink-muted" />
+                      <span>
+                        {lead.phone || lead.contact?.mobile || lead.company?.mobile1 || "—"}
+                      </span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Source</dt>
+                    <dd className="mt-0.5 font-medium text-ink">{lead.source || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Assigned to</dt>
+                    <dd className="mt-0.5 font-medium text-ink">{lead.assignedTo || "—"}</dd>
+                  </div>
+                  {lead.probability !== undefined && lead.probability !== null && (
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Probability</dt>
+                      <dd className="mt-0.5 font-medium text-ink tabular-nums">{lead.probability}%</dd>
+                    </div>
+                  )}
+                  {lead.disqualificationReason && (
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Disqualification reason</dt>
+                      <dd className="mt-0.5 font-medium text-ink">{lead.disqualificationReason}</dd>
+                    </div>
+                  )}
+                  {lead.disqualificationNotes && (
+                    <div className="sm:col-span-2">
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Disqualification notes</dt>
+                      <dd className="mt-1 whitespace-pre-wrap text-[13px] text-ink">{lead.disqualificationNotes}</dd>
+                    </div>
+                  )}
+                  <div className="sm:col-span-2">
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Notes</dt>
+                    <dd className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
+                      {lead.notes || "No notes yet."}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+
+              {activeTab === "activity" && (
+                <ActivityFeed
+                  leadId={lead.id}
+                  companyId={lead.company?.id || undefined}
+                  activities={lead.activities ?? []}
+                  onCreated={load}
+                  emptyMessage="No activities logged for this lead yet."
+                />
+              )}
+
+              {activeTab === "fields" && (
+                <CustomFieldsPanel entity="lead" recordId={lead.id} />
+              )}
             </div>
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2">
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Company</dt>
-                <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
-                  <Building2 size={14} className="shrink-0 text-ink-muted" />
-                  {lead.company ? (
-                    <Link href={`/companies/${lead.company.id}`} className="text-brand hover:underline">
-                      {lead.company.name}
-                    </Link>
-                  ) : (
-                    <span>{companyName}</span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Contact</dt>
-                <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
-                  <User size={14} className="shrink-0 text-ink-muted" />
-                  {lead.contact ? (
-                    <Link href={`/contacts/${lead.contact.id}`} className="text-brand hover:underline">
-                      {contactName}
-                    </Link>
-                  ) : (
-                    <span>{contactName}</span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Email</dt>
-                <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
-                  <Mail size={14} className="shrink-0 text-ink-muted" />
-                  <span className="truncate">
-                    {lead.email || lead.contact?.email || lead.company?.email || "—"}
-                  </span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Phone</dt>
-                <dd className="mt-0.5 flex items-center gap-2 font-medium text-ink">
-                  <Phone size={14} className="shrink-0 text-ink-muted" />
-                  <span>
-                    {lead.phone || lead.contact?.mobile || lead.company?.mobile1 || "—"}
-                  </span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Source</dt>
-                <dd className="mt-0.5 font-medium text-ink">{lead.source || "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Assigned to</dt>
-                <dd className="mt-0.5 font-medium text-ink">{lead.assignedTo || "—"}</dd>
-              </div>
-              {lead.probability !== undefined && lead.probability !== null && (
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Probability</dt>
-                  <dd className="mt-0.5 font-medium text-ink">{lead.probability}%</dd>
-                </div>
-              )}
-              {lead.disqualificationReason && (
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Disqualification reason</dt>
-                  <dd className="mt-0.5 font-medium text-ink">{lead.disqualificationReason}</dd>
-                </div>
-              )}
-              {lead.disqualificationNotes && (
-                <div className="sm:col-span-2">
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Disqualification notes</dt>
-                  <dd className="mt-1 whitespace-pre-wrap text-[13px] text-ink">{lead.disqualificationNotes}</dd>
-                </div>
-              )}
-              <div className="sm:col-span-2">
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Notes</dt>
-                <dd className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
-                  {lead.notes || "No notes yet."}
-                </dd>
-              </div>
-            </dl>
-          </section>
+          </div>
 
-          <section className="rounded-md border border-line bg-white p-4">
-            <h2 className="mb-3 flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-              <Target size={14} className="text-brand" /> Conversion
-            </h2>
-            <dl className="space-y-3 text-[13px]">
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Status</dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {isConverted ? "Converted (Locked for provenance)" : "Not converted"}
-                </dd>
-              </div>
-              {lead.convertedAt && (
+          <aside className="space-y-4">
+            <section className="rounded-lg border border-line bg-white p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+              <h2 className="mb-3 flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                <Target size={14} className="text-[#1e3a8a]" /> Conversion
+              </h2>
+              <dl className="space-y-3 text-[13px]">
                 <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Converted on</dt>
-                  <dd className="mt-0.5 font-medium text-ink">{fmtDate(lead.convertedAt)}</dd>
-                </div>
-              )}
-              {lead.convertedOpportunityId && (
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Opportunity</dt>
-                  <dd className="mt-0.5">
-                    <Link
-                      href={`/opportunities/${lead.convertedOpportunityId}`}
-                      className="font-medium text-brand hover:underline"
-                    >
-                      {lead.convertedOpportunity
-                        ? `${LEAD_TYPE_LABELS[lead.convertedOpportunity.type] || lead.convertedOpportunity.type} · ${lead.convertedOpportunity.status}`
-                        : "View opportunity"}
-                    </Link>
+                  <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Status</dt>
+                  <dd className="mt-0.5 font-medium text-ink">
+                    {isConverted ? "Converted (Locked for provenance)" : "Not converted"}
                   </dd>
                 </div>
-              )}
-              {lead.convertedCompanyId && (
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Converted account</dt>
-                  <dd className="mt-0.5">
-                    <Link href={`/companies/${lead.convertedCompanyId}`} className="font-medium text-brand hover:underline">
-                      View company
-                    </Link>
-                  </dd>
-                </div>
-              )}
-              {lead.convertedContactId && (
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Converted contact</dt>
-                  <dd className="mt-0.5">
-                    <Link href={`/contacts/${lead.convertedContactId}`} className="font-medium text-brand hover:underline">
-                      View contact
-                    </Link>
-                  </dd>
-                </div>
-              )}
-            </dl>
-          </section>
+                {lead.convertedAt && (
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Converted on</dt>
+                    <dd className="mt-0.5 font-medium text-ink tabular-nums">{fmtDate(lead.convertedAt)}</dd>
+                  </div>
+                )}
+                {lead.convertedOpportunityId && (
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Opportunity</dt>
+                    <dd className="mt-0.5">
+                      <Link
+                        href={`/opportunities/${lead.convertedOpportunityId}`}
+                        className="font-medium text-brand hover:underline"
+                      >
+                        {lead.convertedOpportunity
+                          ? `${LEAD_TYPE_LABELS[lead.convertedOpportunity.type] || lead.convertedOpportunity.type} · ${lead.convertedOpportunity.status}`
+                          : "View opportunity"}
+                      </Link>
+                    </dd>
+                  </div>
+                )}
+                {lead.convertedCompanyId && (
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Converted account</dt>
+                    <dd className="mt-0.5">
+                      <Link href={`/companies/${lead.convertedCompanyId}`} className="font-medium text-brand hover:underline">
+                        View company
+                      </Link>
+                    </dd>
+                  </div>
+                )}
+                {lead.convertedContactId && (
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Converted contact</dt>
+                    <dd className="mt-0.5">
+                      <Link href={`/contacts/${lead.convertedContactId}`} className="font-medium text-brand hover:underline">
+                        View contact
+                      </Link>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </section>
+          </aside>
         </div>
-
-        <section className="rounded-md border border-line bg-white p-4">
-          <h2 className="mb-3 text-[13px] font-semibold text-ink">Activity timeline</h2>
-          <ActivityFeed
-            leadId={lead.id}
-            companyId={lead.company?.id || undefined}
-            activities={lead.activities ?? []}
-            onCreated={load}
-            emptyMessage="No activities logged for this lead yet."
-          />
-        </section>
-
-        <CustomFieldsPanel entity="lead" recordId={lead.id} className="mt-4" />
       </div>
 
-      <Modal open={editOpen} title="Edit Lead" onClose={() => setEditOpen(false)}>
-        <form onSubmit={saveEdit}>
+      <Drawer
+        open={editOpen}
+        title="Edit Lead"
+        onClose={() => setEditOpen(false)}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setEditOpen(false)}>Cancel</Button>
+            <Button type="submit" form="lead-edit-form" variant="primary" busy={saving}>Save changes</Button>
+          </div>
+        }
+      >
+        <form id="lead-edit-form" onSubmit={saveEdit}>
           <ErrorBanner message={editError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Title / Inquiry" span={2}>
@@ -668,12 +694,8 @@ export default function LeadDetailPage() {
               <textarea rows={3} className="w-full" value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} />
             </FormField>
           </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="primary" busy={saving}>Save changes</Button>
-          </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <Modal open={convertOpen} title="Convert Lead to Opportunity" onClose={() => setConvertOpen(false)}>
         <form onSubmit={submitConvert}>

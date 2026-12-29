@@ -32,6 +32,7 @@ declare module "lucide-react" {
   export const CheckCheck: IconComponent;
   export const CheckCircle2: IconComponent;
   export const ChevronDown: IconComponent;
+  export const ChevronLeft: IconComponent;
   export const ChevronRight: IconComponent;
   export const Circle: IconComponent;
   export const ClipboardList: IconComponent;
@@ -59,8 +60,11 @@ declare module "lucide-react" {
   export const LogOut: IconComponent;
   export const Mail: IconComponent;
   export const MapPin: IconComponent;
+  export const Menu: IconComponent;
   export const MessageSquare: IconComponent;
   export const Package: IconComponent;
+  export const PanelLeftClose: IconComponent;
+  export const PanelLeftOpen: IconComponent;
   export const Pencil: IconComponent;
   export const PencilRuler: IconComponent;
   export const Phone: IconComponent;

@@ -62,15 +62,15 @@ const TYPE_ICON: Record<string, React.ComponentType<{ size?: number; className?:
 };
 
 const CARD_STYLES: Record<string, { border: string; value: string; sub: string; iconBg: string }> = {
-  pipeline: { border: "border-t-brand", value: "text-brand-dark", sub: "text-brand", iconBg: "bg-brand-light text-brand" },
-  followups: { border: "border-t-warning", value: "text-[#8a4b04]", sub: "text-warning", iconBg: "bg-[#fdf3e1] text-warning" },
-  accreditations: { border: "border-t-[#7526e3]", value: "text-[#5c1f99]", sub: "text-[#7526e3]", iconBg: "bg-[#f3eaff] text-[#7526e3]" },
-  upcoming: { border: "border-t-success", value: "text-[#1d6b34]", sub: "text-success", iconBg: "bg-[#ebf7e6] text-success" },
-  week: { border: "border-t-brand", value: "text-brand-dark", sub: "text-brand", iconBg: "bg-brand-light text-brand" },
-  default: { border: "border-t-line", value: "text-ink", sub: "text-ink-muted", iconBg: "bg-shell text-ink-muted" },
+  pipeline: { border: "border-t-[#1e3a8a]", value: "text-[#1e3a8a]", sub: "text-[#4f46e5]", iconBg: "bg-[#eef2ff] text-[#1e3a8a]" },
+  followups: { border: "border-t-warning", value: "text-[#92400e]", sub: "text-warning", iconBg: "bg-[#fef3c7] text-[#b45309]" },
+  accreditations: { border: "border-t-[#4f46e5]", value: "text-[#3730a3]", sub: "text-[#4f46e5]", iconBg: "bg-[#eef2ff] text-[#4f46e5]" },
+  upcoming: { border: "border-t-success", value: "text-[#065f46]", sub: "text-success", iconBg: "bg-[#ecfdf5] text-[#059669]" },
+  week: { border: "border-t-[#1e3a8a]", value: "text-[#1e3a8a]", sub: "text-ink-muted", iconBg: "bg-[#eef2ff] text-[#1e3a8a]" },
+  default: { border: "border-t-line-strong", value: "text-ink", sub: "text-ink-muted", iconBg: "bg-canvas text-ink-muted" },
 };
 
-const CHART_COLORS = ["#0176d3", "#2e844a", "#7526e3", "#a96404", "#0b827c", "#3a49da"];
+const CHART_COLORS = ["#1e3a8a", "#4f46e5", "#059669", "#d97706", "#0284c7", "#64748b"];
 
 function SetupChecklist({ stats }: { stats: DashboardStats }) {
   const [ready, setReady] = useState(false);
@@ -348,10 +348,16 @@ export default function DashboardPage() {
         subtitle={`Coldprime Enterprises Corporation — ${branchName}`}
         actions={
           <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-muted">
-            <span>
+            <span className="hidden tabular-nums md:inline">
               This month: <strong className="text-ink">{stats.activitiesThisMonth}</strong> activities ·{" "}
               <strong className="text-ink">{stats.newOpportunitiesThisMonth ?? stats.newLeadsThisMonth}</strong> new opportunities
             </span>
+            <Link href="/leads?new=1" className="btn btn-primary btn-sm">
+              + New Lead
+            </Link>
+            <Link href="/opportunities?new=1" className="btn btn-secondary btn-sm">
+              + Opportunity
+            </Link>
             <Link href="/reports" className="btn btn-secondary btn-sm">
               <FileText size={13} /> Weekly Report
             </Link>
@@ -373,17 +379,17 @@ export default function DashboardPage() {
                   className={`h-full border-t-[3px] transition-shadow hover:shadow-md ${theme.border}`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
                       {card.label}
                     </div>
-                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded ${theme.iconBg}`}>
+                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${theme.iconBg}`}>
                       <Icon size={14} />
                     </span>
                   </div>
-                  <div className={`mt-1.5 text-[22px] font-bold tracking-tight ${theme.value}`}>
+                  <div className={`mt-1.5 text-[21px] font-bold tracking-tight tabular-nums ${theme.value}`}>
                     {card.value}
                   </div>
-                  {card.sub && <div className={`mt-0.5 text-[12px] ${theme.sub}`}>{card.sub}</div>}
+                  {card.sub && <div className={`mt-0.5 text-[12px] tabular-nums ${theme.sub}`}>{card.sub}</div>}
                 </Card>
               </Link>
             );
@@ -417,10 +423,10 @@ export default function DashboardPage() {
                     data={stats.pipelineByStatus}
                     margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#ecebea" vertical={false} />
-                    <XAxis dataKey="status" tick={{ fontSize: 11, fill: "#5c5c5c" }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
+                    <XAxis dataKey="status" tick={{ fontSize: 11, fill: "#6b7280" }} />
                     <YAxis
-                      tick={{ fontSize: 11, fill: "#5c5c5c" }}
+                      tick={{ fontSize: 11, fill: "#6b7280" }}
                       tickFormatter={(v: number) =>
                         v >= 1_000_000
                           ? `₱${(v / 1_000_000).toFixed(1)}M`
@@ -433,8 +439,8 @@ export default function DashboardPage() {
                       formatter={(value) => [peso(Number(value || 0)), "Value"]}
                       contentStyle={{
                         fontSize: 12,
-                        borderRadius: 6,
-                        borderColor: "#dddbda",
+                        borderRadius: 8,
+                        borderColor: "#e5e7eb",
                       }}
                     />
                     <Bar dataKey="value" radius={[4, 4, 0, 0]}>
@@ -470,11 +476,11 @@ export default function DashboardPage() {
                   <div key={p.status}>
                     <div className="mb-1 flex justify-between text-[12px]">
                       <span className="font-medium text-ink">{p.status}</span>
-                      <span className="font-semibold text-ink-muted">{p.count}</span>
+                      <span className="font-semibold text-ink-muted tabular-nums">{p.count}</span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded bg-[#ecebea]">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-canvas">
                       <div
-                        className="h-full rounded bg-[#3a49da]"
+                        className="h-full rounded-full bg-[#1e3a8a]"
                         style={{ width: `${Math.max(4, (p.count / totalProjectsCount) * 100)}%` }}
                       />
                     </div>

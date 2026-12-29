@@ -10,11 +10,11 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  Drawer,
   EmptyRow,
   EmptyState,
   ErrorBanner,
   FormField,
-  Modal,
   PageHeader,
   Table,
 } from "@/components/ui";
@@ -223,13 +223,21 @@ export default function UsersPage() {
 
       <ErrorBanner message={error} />
 
-      <Modal
+      <Drawer
         open={showForm}
         title={editingId ? "Edit User" : "New User"}
         onClose={() => { setShowForm(false); setEditingId(null); }}
-        width={canAssignSets ? 720 : 560}
+        width={canAssignSets ? 600 : 520}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
+            <Button type="submit" form="user-drawer-form" variant="primary" busy={saving}>
+              {editingId ? "Update User" : "Create User"}
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={handleSubmit}>
+        <form id="user-drawer-form" onSubmit={handleSubmit}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Name" required>
@@ -292,12 +300,8 @@ export default function UsersPage() {
               </FormField>
             )}
           </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancel</Button>
-            <Button type="submit" variant="primary" busy={saving}>{editingId ? "Update" : "Create"}</Button>
-          </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={deleteTarget !== null}

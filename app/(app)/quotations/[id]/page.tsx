@@ -6,7 +6,6 @@ import { useParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   Copy,
   Download,
@@ -29,10 +28,14 @@ import { getAllowedQuotationTransitions } from "@/lib/quotations/transitions";
 import { useCapabilities } from "@/components/shell/capabilities-context";
 import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
 import { DocumentsPanel } from "@/components/crm/documents-panel";
+import { HighlightsPanel } from "@/components/crm/highlights-panel";
+import { RecordHeader } from "@/components/crm/record-header";
+import { RecordTabs } from "@/components/crm/record-tabs";
 import type { Document as CrmDocument } from "@/lib/types";
 import type { LintFinding } from "@/lib/pricing/types";
 import type { RevisionDiffResult } from "@/lib/quotations/diff";
 import {
+  AvatarBadge,
   Badge,
   Button,
   ErrorBanner,
@@ -281,6 +284,7 @@ export default function QuotationBuilderPage() {
   const [newGroupName, setNewGroupName] = useState("");
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [approvalReason, setApprovalReason] = useState("");
+  const [activeTab, setActiveTab] = useState("boq");
   const [poOpen, setPoOpen] = useState(false);
   const [poForm, setPoForm] = useState({
     customerPoNumber: "",
@@ -835,38 +839,23 @@ export default function QuotationBuilderPage() {
   }
 
   return (
-    <div className="space-y-4 p-4 sm:p-5">
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-line bg-white p-4 shadow-xs">
-        <div>
-          <Link
-            href="/quotations"
-            className="mb-1 inline-flex items-center gap-1 text-[12px] text-ink-muted hover:text-navy"
-          >
-            <ArrowLeft size={13} /> Quotations
-          </Link>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="m-0 font-mono text-[20px] font-bold text-ink">{quote.quoteNumber}</h1>
-            <span className="text-[18px] font-semibold text-ink">{quote.title}</span>
-            <Badge color="navy">{quote.status}</Badge>
-            {quote.customerPoNumber && (
-              <Badge color="green">PO: {quote.customerPoNumber}</Badge>
-            )}
-            {quote.approvedAt && (
-              <Badge color="green">Approved</Badge>
-            )}
-            {isFrozen && (
-              <Badge color="blue">
-                <Lock size={11} className="mr-1 inline" /> Rev {activeRev?.revisionNumber} Frozen
-              </Badge>
-            )}
-            {dirty && <Badge color="yellow">Unsaved edits</Badge>}
-          </div>
-          <div className="mt-1 flex flex-wrap gap-4 text-[12px] text-ink-muted">
+    <div className="page !pt-0">
+      <RecordHeader
+        backHref="/quotations"
+        backLabel="Quotations"
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[#1e3a8a]">{quote.quoteNumber}</span>
+            <span>—</span>
+            <span>{quote.title}</span>
+          </span>
+        }
+        subtitle={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {quote.company && (
               <span>
                 Account:{" "}
-                <Link href={`/companies/${quote.company.id}`} className="font-medium text-navy hover:underline">
+                <Link href={`/companies/${quote.company.id}`} className="font-medium text-brand hover:underline">
                   {quote.company.name}
                 </Link>
               </span>
@@ -874,157 +863,203 @@ export default function QuotationBuilderPage() {
             {quote.opportunity && (
               <span>
                 Opportunity:{" "}
-                <Link href={`/opportunities/${quote.opportunity.id}`} className="font-medium text-navy hover:underline">
+                <Link href={`/opportunities/${quote.opportunity.id}`} className="font-medium text-brand hover:underline">
                   {quote.opportunity.company?.name || "View Opportunity"} ({quote.opportunity.status})
                 </Link>
               </span>
             )}
-            <span>{lines.length} BOQ line(s)</span>
+            <span className="tabular-nums">{lines.length} BOQ lines</span>
             {quote.projects && quote.projects.length > 0 && (
               <span>
                 Project:{" "}
-                <Link href={`/projects/${quote.projects[0].id}`} className="font-medium text-navy hover:underline">
+                <Link href={`/projects/${quote.projects[0].id}`} className="font-medium text-brand hover:underline">
                   {quote.projects[0].projectName} ({quote.projects[0].status})
                 </Link>
               </span>
             )}
+          </span>
+        }
+        statusBadge={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge color="navy">{quote.status}</Badge>
+            {quote.customerPoNumber && <Badge color="green">PO: {quote.customerPoNumber}</Badge>}
+            {quote.approvedAt && <Badge color="green">Approved</Badge>}
+            {isFrozen && (
+              <Badge color="blue">
+                <Lock size={11} className="mr-1 inline" /> Rev {activeRev?.revisionNumber} Frozen
+              </Badge>
+            )}
+            {dirty && <Badge color="yellow">Unsaved edits</Badge>}
           </div>
-          {canWrite && (
-            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-line/70 bg-[#fafaf9] px-3 py-2 text-[12px]">
-              <label className="flex items-center gap-1.5">
-                <span className="font-medium text-ink-muted">Assignee:</span>
-                {quote.assignee && (
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-navy/15 text-[10px] font-bold text-navy">
-                    {quote.assignee.name
-                      .split(/\s+/)
-                      .map((p) => p[0])
-                      .slice(0, 2)
-                      .join("")
-                      .toUpperCase()}
-                  </span>
-                )}
-                <select
-                  aria-label="Quotation assignee"
-                  className="w-40 text-[12px]"
-                  value={quote.assignee?.id || ""}
-                  disabled={busy}
-                  onChange={(e) => handleMetaUpdate({ assigneeId: e.target.value || null })}
-                >
-                  <option value="">Unassigned</option>
-                  {assignableUsers.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {currentUserId && quote.assignee?.id !== currentUserId && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleMetaUpdate({ assigneeId: currentUserId })}
-                  className="rounded border border-line bg-white px-2 py-0.5 text-[11px] font-medium text-navy hover:bg-shell"
-                >
-                  Assign to me
-                </button>
-              )}
-              <label className="flex items-center gap-1.5">
-                <span className="font-medium text-ink-muted">Priority:</span>
-                <select
-                  aria-label="Quotation priority"
-                  className="w-28 text-[12px]"
-                  value={quote.priority || "Normal"}
-                  disabled={busy}
-                  onChange={(e) => handleMetaUpdate({ priority: e.target.value })}
-                >
-                  {QUOTATION_PRIORITIES.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-1.5">
-                <span className="font-medium text-ink-muted">Prep Deadline:</span>
-                <input
-                  type="date"
-                  aria-label="Quotation prep deadline"
-                  className="w-36 text-[12px]"
-                  value={quote.dueDate ? String(quote.dueDate).slice(0, 10) : ""}
-                  disabled={busy}
-                  onChange={(e) => handleMetaUpdate({ dueDate: e.target.value || null })}
-                />
-              </label>
-              {quote.dueDate && (quote.status === "DRAFT" || quote.status === "IN_REVIEW") && (() => {
-                const c = bidDeadlineCountdown(quote.dueDate);
-                return c ? <Badge color={c.tone}>{c.label}</Badge> : null;
-              })()}
-              {quote.assignedBy?.name && (
-                <span className="text-[11px] text-ink-muted">
-                  Assigned by {quote.assignedBy.name}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {canWrite &&
-            quote.status === "ACCEPTED" &&
-            quote.company?.id &&
-            (!quote.projects || quote.projects.length === 0) && (
-              <Button variant="primary" size="sm" disabled={busy} onClick={handleCreateDeliveryProject}>
-                + Create Delivery Project
+        }
+        primaryAction={
+          <>
+            {canWrite && !isFrozen && dirty && (
+              <Button variant="primary" size="sm" disabled={busy} onClick={() => persistRevision("save")}>
+                <Save size={14} /> Save &amp; Recalculate
               </Button>
             )}
-          {canWrite && (
-            <select
-              aria-label="Quotation status"
-              className="w-36 text-[12.5px]"
-              value={quote.status}
-              disabled={busy}
-              onChange={(e) => handleStatusChange(e.target.value)}
-            >
-              {getAllowedQuotationTransitions(quote.status).map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </select>
-          )}
-          {canExport && activeRev && (
-            <>
-              <a
-                href={`/api/quotations/${quote.id}/pdf?revision=${activeRev.revisionNumber}`}
-                className="inline-flex items-center gap-1.5 rounded-md border border-navy/30 bg-navy/5 px-3 py-1.5 text-[12.5px] font-medium text-navy hover:bg-navy/10"
+            {canWrite &&
+              !dirty &&
+              quote.status === "ACCEPTED" &&
+              quote.company?.id &&
+              (!quote.projects || quote.projects.length === 0) && (
+                <Button variant="primary" size="sm" disabled={busy} onClick={handleCreateDeliveryProject}>
+                  + Create Delivery Project
+                </Button>
+              )}
+          </>
+        }
+        secondaryActions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            {canWrite && (
+              <select
+                aria-label="Quotation status"
+                className="h-8 w-36 rounded-md border border-line bg-white px-2 text-[12px]"
+                value={quote.status}
+                disabled={busy}
+                onChange={(e) => handleStatusChange(e.target.value)}
               >
-                <FileText size={14} /> Client PDF
-              </a>
-              <a
-                href={`/api/quotations/${quote.id}/export-boq?revision=${activeRev.revisionNumber}`}
-                className="inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-1.5 text-[12.5px] font-medium text-ink hover:bg-shell"
+                {getAllowedQuotationTransitions(quote.status).map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            )}
+            {canExport && activeRev && (
+              <>
+                <a
+                  href={`/api/quotations/${quote.id}/pdf?revision=${activeRev.revisionNumber}`}
+                  className="btn btn-secondary btn-sm"
+                >
+                  <FileText size={13} /> Client PDF
+                </a>
+                <a
+                  href={`/api/quotations/${quote.id}/export-boq?revision=${activeRev.revisionNumber}`}
+                  className="btn btn-secondary btn-sm"
+                >
+                  <Download size={13} /> Export Excel
+                </a>
+              </>
+            )}
+            {canWrite && (
+              <Button variant="secondary" size="sm" disabled={busy} onClick={openPoModal}>
+                Customer PO
+              </Button>
+            )}
+            {canImport && canWrite && !isFrozen && (
+              <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
+                <Upload size={13} /> Import BOQ
+              </Button>
+            )}
+            {canWrite && (
+              <Button variant="secondary" size="sm" disabled={busy} onClick={handleCloneAsQuote}>
+                <Copy size={13} /> Clone
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      <div className="page-scroll space-y-4 pt-4">
+        <HighlightsPanel
+          items={[
+            {
+              label: `Gross (VAT Incl.) · Rev ${activeRev?.revisionNumber ?? 1}`,
+              value: fmtMoney(activeRev?.grossInclusive),
+              valueClassName: "text-[#1e3a8a]",
+            },
+            { label: "Net Exclusive", value: fmtMoney(activeRev?.netExclusive) },
+            { label: "Total Discount", value: fmtMoney(activeRev?.discountAmount) },
+            {
+              label: `${((activeRev?.pricingProfile?.vatRateBps ?? 1200) / 100).toFixed(0)}% VAT`,
+              value: fmtMoney(activeRev?.vatAmount),
+            },
+            ...(canViewCost ? [{ label: "Internal COGS", value: fmtMoney(activeRev?.internalCost) }] : []),
+            ...(canViewMargin
+              ? [
+                  {
+                    label: "Gross Profit / Margin",
+                    value: `${fmtMoney(activeRev?.marginAmount)}${
+                      activeRev?.marginPct ? ` (${activeRev.marginPct}%)` : ""
+                    }`,
+                    valueClassName: "text-success",
+                  },
+                ]
+              : []),
+          ]}
+        />
+
+        {/* ClickUp-style Assignee, Priority, Deadline Bar */}
+        {canWrite && (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-white px-4 py-2.5 text-[12px] shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+            <label className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Assignee</span>
+              {quote.assignee && <AvatarBadge name={quote.assignee.name} size="sm" />}
+              <select
+                aria-label="Quotation assignee"
+                className="w-40 text-[12px]"
+                value={quote.assignee?.id || ""}
+                disabled={busy}
+                onChange={(e) => handleMetaUpdate({ assigneeId: e.target.value || null })}
               >
-                <Download size={14} /> Export Excel
-              </a>
-            </>
-          )}
-          {canWrite && (
-            <Button variant="secondary" size="sm" disabled={busy} onClick={openPoModal}>
-              Customer PO
-            </Button>
-          )}
-          {canImport && canWrite && !isFrozen && (
-            <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
-              <Upload size={14} /> Import BOQ
-            </Button>
-          )}
-          {canWrite && (
-            <Button variant="secondary" size="sm" disabled={busy} onClick={handleCloneAsQuote}>
-              <Copy size={14} /> Clone Quote
-            </Button>
-          )}
-        </div>
-      </div>
+                <option value="">Unassigned</option>
+                {assignableUsers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {currentUserId && quote.assignee?.id !== currentUserId && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleMetaUpdate({ assigneeId: currentUserId })}
+                className="rounded-md border border-line bg-canvas px-2 py-1 text-[11px] font-medium text-[#1e3a8a] hover:bg-white"
+              >
+                Assign to me
+              </button>
+            )}
+            <label className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Priority</span>
+              <select
+                aria-label="Quotation priority"
+                className="w-28 text-[12px]"
+                value={quote.priority || "Normal"}
+                disabled={busy}
+                onChange={(e) => handleMetaUpdate({ priority: e.target.value })}
+              >
+                {QUOTATION_PRIORITIES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Prep Deadline</span>
+              <input
+                type="date"
+                aria-label="Quotation prep deadline"
+                className="w-36 text-[12px]"
+                value={quote.dueDate ? String(quote.dueDate).slice(0, 10) : ""}
+                disabled={busy}
+                onChange={(e) => handleMetaUpdate({ dueDate: e.target.value || null })}
+              />
+            </label>
+            {quote.dueDate && (quote.status === "DRAFT" || quote.status === "IN_REVIEW") && (() => {
+              const c = bidDeadlineCountdown(quote.dueDate);
+              return c ? <Badge color={c.tone}>{c.label}</Badge> : null;
+            })()}
+            {quote.assignedBy?.name && (
+              <span className="ml-auto text-[11px] text-ink-muted">
+                Assigned by {quote.assignedBy.name}
+              </span>
+            )}
+          </div>
+        )}
 
       {/* Phase 5: Commercial Approval & Customer PO Bar */}
       {(quote.approvalEvaluation?.requiresApproval || (quote.approvalRequests && quote.approvalRequests.length > 0)) && (
@@ -1085,10 +1120,10 @@ export default function QuotationBuilderPage() {
       )}
 
       {/* Revisions + Actions Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white px-4 py-3 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[12px] font-semibold uppercase tracking-wider text-ink-muted">
-            Revision:
+          <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+            Revision
           </span>
           <select
             aria-label="Active revision"
@@ -1146,7 +1181,7 @@ export default function QuotationBuilderPage() {
                 disabled={busy}
                 onClick={() => persistRevision("save")}
               >
-                <Save size={14} /> Save & Recalculate
+                <Save size={14} /> Save &amp; Recalculate
               </Button>
             )}
             <Button
@@ -1171,56 +1206,88 @@ export default function QuotationBuilderPage() {
         )}
       </div>
 
-      {/* Totals & Pricing Profile Summary */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="rounded-lg border border-line bg-white p-4 lg:col-span-2">
+      {/* Main Builder Tabs */}
+      <div className="overflow-hidden rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+        <RecordTabs
+          tabs={[
+            { id: "boq", label: "BOQ Spreadsheet", count: lines.length },
+            { id: "pricing", label: "Pricing & Options", count: optionGroups.length },
+            { id: "documents", label: "Documents & PO", count: quote.documents?.length ?? 0 },
+            { id: "fields", label: "Custom Fields" },
+          ]}
+          activeTab={activeTab}
+          onChange={setActiveTab}
+          rightSlot={
+            activeTab === "boq" && canWrite && !isFrozen ? (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" size="sm" onClick={() => setCatalogOpen(true)}>
+                  <FileSpreadsheet size={13} /> Add from Item Master
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setLines((prev) => [...prev, newBlankLine(prev.length)]);
+                    setDirty(true);
+                  }}
+                >
+                  <Plus size={13} /> Add Blank Line
+                </Button>
+              </div>
+            ) : undefined
+          }
+        />
+
+      {activeTab === "pricing" && (
+      <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-3">
+        <div className="rounded-lg border border-line bg-canvas p-4 lg:col-span-2">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="m-0 text-[14px] font-semibold text-ink">
-              Pricing Summary — Rev {activeRev?.revisionNumber}
+            <h2 className="m-0 text-[13px] font-semibold text-ink">
+              Pricing Breakdown — Rev {activeRev?.revisionNumber}
             </h2>
             <span className="text-[11.5px] text-ink-muted">
               {activeRev?.totals?.amountInWordsInclusive || ""}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
-              <div className="text-[11px] text-ink-muted">Gross (VAT Incl.)</div>
-              <div className="mt-0.5 text-[16px] font-bold text-ink">
+            <div className="rounded-md border border-line bg-white p-2.5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-muted">Gross (VAT Incl.)</div>
+              <div className="mt-0.5 text-[15px] font-bold text-ink tabular-nums">
                 {fmtMoney(activeRev?.grossInclusive)}
               </div>
             </div>
-            <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
-              <div className="text-[11px] text-ink-muted">Net Exclusive</div>
-              <div className="mt-0.5 text-[14px] font-semibold text-ink">
+            <div className="rounded-md border border-line bg-white p-2.5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-muted">Net Exclusive</div>
+              <div className="mt-0.5 text-[14px] font-semibold text-ink tabular-nums">
                 {fmtMoney(activeRev?.netExclusive)}
               </div>
             </div>
-            <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
-              <div className="text-[11px] text-ink-muted">Total Discount</div>
-              <div className="mt-0.5 text-[14px] font-semibold text-ink">
+            <div className="rounded-md border border-line bg-white p-2.5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-muted">Total Discount</div>
+              <div className="mt-0.5 text-[14px] font-semibold text-ink tabular-nums">
                 {fmtMoney(activeRev?.discountAmount)}
               </div>
             </div>
-            <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
-              <div className="text-[11px] text-ink-muted">
+            <div className="rounded-md border border-line bg-white p-2.5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-muted">
                 {((activeRev?.pricingProfile?.vatRateBps ?? 1200) / 100).toFixed(0)}% VAT
               </div>
-              <div className="mt-0.5 text-[14px] font-semibold text-ink">
+              <div className="mt-0.5 text-[14px] font-semibold text-ink tabular-nums">
                 {fmtMoney(activeRev?.vatAmount)}
               </div>
             </div>
             {canViewCost && (
-              <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
-                <div className="text-[11px] text-ink-muted">Internal COGS</div>
-                <div className="mt-0.5 text-[14px] font-semibold text-ink">
+              <div className="rounded-md border border-line bg-white p-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-muted">Internal COGS</div>
+                <div className="mt-0.5 text-[14px] font-semibold text-ink tabular-nums">
                   {fmtMoney(activeRev?.internalCost)}
                 </div>
               </div>
             )}
             {canViewMargin && (
-              <div className="rounded border border-line/70 bg-[#fafaf9] p-2.5">
-                <div className="text-[11px] text-ink-muted">Gross Profit / Margin</div>
-                <div className="mt-0.5 text-[14px] font-semibold text-[#1d6b34]">
+              <div className="rounded-md border border-line bg-white p-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-muted">Gross Profit / Margin</div>
+                <div className="mt-0.5 text-[14px] font-semibold text-[#1d6b34] tabular-nums">
                   {fmtMoney(activeRev?.marginAmount)}
                   {activeRev?.marginPct ? ` (${activeRev.marginPct}%)` : ""}
                 </div>
@@ -1229,15 +1296,15 @@ export default function QuotationBuilderPage() {
           </div>
 
           {activeRev?.totals?.sections && activeRev.totals.sections.length > 0 && (
-            <div className="mt-3 border-t border-line/70 pt-3">
-              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+            <div className="mt-3 border-t border-line pt-3">
+              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
                 Section Subtotals (Net Exclusive)
               </div>
               <div className="flex flex-wrap gap-2">
                 {activeRev.totals.sections.map((sec) => (
                   <div
                     key={sec.section}
-                    className="rounded border border-line/70 bg-[#fafaf9] px-2.5 py-1 text-[11.5px]"
+                    className="rounded-md border border-line bg-white px-2.5 py-1 text-[11.5px] tabular-nums"
                   >
                     <span className="font-medium text-ink">{sec.section}</span>{" "}
                     <span className="text-ink-muted">({sec.lineCount})</span>:{" "}
@@ -1295,7 +1362,7 @@ export default function QuotationBuilderPage() {
 
         {/* Option Groups & Linter Findings */}
         <div className="space-y-3">
-          <div className="rounded-lg border border-line bg-white p-4">
+          <div className="rounded-lg border border-line bg-canvas p-4">
             <div className="mb-2 flex items-center justify-between">
               <h3 className="m-0 flex items-center gap-1.5 text-[13px] font-semibold text-ink">
                 <Layers size={14} /> Option Groups
@@ -1310,7 +1377,7 @@ export default function QuotationBuilderPage() {
                 {optionGroups.map((g, idx) => (
                   <div
                     key={g.id}
-                    className="flex items-center justify-between gap-2 rounded border border-line/70 px-2.5 py-1.5 text-[12.5px]"
+                    className="flex items-center justify-between gap-2 rounded-md border border-line bg-white px-2.5 py-1.5 text-[12.5px]"
                   >
                     <label className="flex cursor-pointer items-center gap-2">
                       <input
@@ -1364,7 +1431,7 @@ export default function QuotationBuilderPage() {
             )}
           </div>
 
-          <div className="rounded-lg border border-line bg-white p-4">
+          <div className="rounded-lg border border-line bg-canvas p-4">
             <h3 className="m-0 mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-ink">
               {quote.findings.length === 0 ? (
                 <CheckCircle2 size={14} className="text-[#1d6b34]" />
@@ -1390,29 +1457,12 @@ export default function QuotationBuilderPage() {
           </div>
         </div>
       </div>
+      )}
 
       {/* BOQ Line Items Table */}
-      <div className="rounded-lg border border-line bg-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <h2 className="m-0 text-[14px] font-semibold text-ink">Bill of Quantities (BOQ)</h2>
-          {canWrite && !isFrozen && (
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setCatalogOpen(true)}>
-                <FileSpreadsheet size={14} /> Add from Item Master
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  setLines((prev) => [...prev, newBlankLine(prev.length)]);
-                  setDirty(true);
-                }}
-              >
-                <Plus size={14} /> Add Blank Line
-              </Button>
-            </div>
-          )}
-        </div>
+      {activeTab === "boq" && (
+      <div>
+        <div className="hidden" aria-hidden="true" />
 
         <datalist id="boq-sections">
           {Array.from(new Set([...DEFAULT_SECTION_HINTS, ...lines.map((l) => l.section).filter(Boolean)])).map(
@@ -1617,10 +1667,10 @@ export default function QuotationBuilderPage() {
                           </select>
                         </td>
                       )}
-                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap text-ink-muted">
+                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap text-ink-muted tabular-nums">
                         {fmtMoney(line.clientUnitPrice)}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap font-semibold text-ink">
+                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap font-semibold text-ink tabular-nums">
                         {fmtMoney(line.clientLineTotal)}
                       </td>
                       {canWrite && !isFrozen && (
@@ -1646,16 +1696,27 @@ export default function QuotationBuilderPage() {
           </table>
         </div>
       </div>
+      )}
 
-      <CustomFieldsPanel entity="quotation" recordId={quote.id} className="mt-4" />
+      {activeTab === "documents" && (
+        <div className="p-4">
+          <DocumentsPanel
+            documents={quote.documents ?? []}
+            filters={{ quotationId: quote.id, ...(quote.company?.id ? { companyId: quote.company.id } : {}) }}
+            onChanged={() => void fetchQuotation()}
+            defaultCategory="Quotation"
+            emptyMessage="No signed proposals, Customer PO scans, or specs attached to this quotation yet."
+          />
+        </div>
+      )}
 
-      <DocumentsPanel
-        documents={quote.documents ?? []}
-        filters={{ quotationId: quote.id, ...(quote.company?.id ? { companyId: quote.company.id } : {}) }}
-        onChanged={() => void fetchQuotation()}
-        defaultCategory="Quotation"
-        emptyMessage="No signed proposals, Customer PO scans, or specs attached to this quotation yet."
-      />
+      {activeTab === "fields" && (
+        <div className="p-4">
+          <CustomFieldsPanel entity="quotation" recordId={quote.id} />
+        </div>
+      )}
+      </div>
+      </div>
 
       {/* Item Master Quick Pick Modal */}
       <Modal

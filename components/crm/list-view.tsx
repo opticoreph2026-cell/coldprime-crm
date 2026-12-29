@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ClipboardList, Eye, FolderKanban, Plus, RotateCcw, Save, X } from "lucide-react";
-import { Badge, Button, EmptyRow, EmptyState, FormField, Modal } from "@/components/ui";
+import { Badge, Button, EmptyRow, EmptyState, FormField, Modal, TableSkeleton } from "@/components/ui";
 import {
   groupRowsByStage,
   mergeSavedViews,
@@ -312,10 +312,10 @@ export function ListView<T>({
             return (
               <div
                 key={view.id}
-                className={`inline-flex items-center rounded border text-[12px] ${
+                className={`inline-flex items-center rounded-md border text-[12px] transition-colors ${
                   active
-                    ? "border-brand bg-brand-light font-semibold text-brand-dark"
-                    : "border-line bg-white text-ink-muted hover:text-ink"
+                    ? "border-[#c7d2fe] bg-[#eef2ff] font-semibold text-[#1e3a8a]"
+                    : "border-line bg-white text-ink-muted hover:border-line-strong hover:text-ink"
                 }`}
               >
                 <button
@@ -352,13 +352,13 @@ export function ListView<T>({
 
         <div className="flex items-center gap-1.5">
           {kanban && (
-            <div className="inline-flex rounded border border-line bg-white p-0.5" role="group" aria-label="View mode">
+            <div className="inline-flex rounded-md border border-line bg-canvas p-0.5" role="group" aria-label="View mode">
               <button
                 type="button"
                 aria-pressed={viewMode === "table"}
                 onClick={() => setViewMode("table")}
-                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
-                  viewMode === "table" ? "bg-brand-light text-brand-dark" : "text-ink-muted hover:text-ink"
+                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                  viewMode === "table" ? "bg-white text-[#1e3a8a] shadow-xs" : "text-ink-muted hover:text-ink"
                 }`}
               >
                 <ClipboardList size={12} /> Table
@@ -367,8 +367,8 @@ export function ListView<T>({
                 type="button"
                 aria-pressed={viewMode === "kanban"}
                 onClick={() => setViewMode("kanban")}
-                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
-                  viewMode === "kanban" ? "bg-brand-light text-brand-dark" : "text-ink-muted hover:text-ink"
+                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                  viewMode === "kanban" ? "bg-white text-[#1e3a8a] shadow-xs" : "text-ink-muted hover:text-ink"
                 }`}
               >
                 <FolderKanban size={12} /> Kanban
@@ -556,8 +556,11 @@ export function ListView<T>({
             );
           })}
         </div>
+      ) : loading && sortedRows.length === 0 ? (
+        <TableSkeleton rows={8} cols={Math.max(4, totalColCount)} />
       ) : (
-        <table>
+        <div className="overflow-x-auto rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+        <table className="!border-0">
           <thead>
             <tr>
               {bulkActions.length > 0 && (
@@ -604,7 +607,7 @@ export function ListView<T>({
               const id = getRowId(row);
               const checked = selectedIds.has(id);
               return (
-                <tr key={id} className={`text-[12px] ${checked ? "bg-brand-light/40" : ""}`}>
+                <tr key={id} className={`group text-[13px] ${checked ? "bg-[#eef2ff]/60" : ""}`}>
                   {bulkActions.length > 0 && (
                     <td className="w-9">
                       <input
@@ -627,13 +630,13 @@ export function ListView<T>({
             {sortedRows.length === 0 && (
               <EmptyRow
                 colSpan={totalColCount}
-                message={loading ? "Loading…" : emptyFilteredMessage}
+                message={emptyFilteredMessage}
               />
             )}
             {sortedRows.length > windowLimit && (
               <tr>
-                <td colSpan={totalColCount} className="bg-[#fafaf9] py-2 text-center text-[12px]">
-                  <span className="mr-3 text-ink-muted">
+                <td colSpan={totalColCount} className="bg-canvas py-2 text-center text-[12px]">
+                  <span className="mr-3 text-ink-muted tabular-nums">
                     Showing {Math.min(windowLimit, sortedRows.length)} of {sortedRows.length} rows
                   </span>
                   <Button
@@ -648,6 +651,7 @@ export function ListView<T>({
             )}
           </tbody>
         </table>
+        </div>
       )}
 
       <Modal

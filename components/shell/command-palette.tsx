@@ -180,16 +180,16 @@ export function CommandPalette({
                   key={rec.id}
                   value={`${query} ${rec.title} ${rec.subtitle} ${meta.label}`}
                   onSelect={() => go(rec.href)}
-                  className="group flex cursor-pointer items-center gap-2.5 rounded px-2.5 py-2 text-[13px] text-ink"
+                  className="group flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-ink data-[selected=true]:bg-[#eef2ff] data-[selected=true]:text-[#1e3a8a]"
                 >
-                  <Icon size={16} className="shrink-0 text-ink-muted group-data-[selected=true]:text-brand" />
+                  <Icon size={15} className="shrink-0 text-ink-muted group-data-[selected=true]:text-[#1e3a8a]" />
                   <div className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{rec.title}</span>
                     {rec.subtitle && (
                       <span className="block truncate text-[11px] text-ink-muted">{rec.subtitle}</span>
                     )}
                   </div>
-                  <span className="cp-item-meta ml-auto shrink-0 text-[11px] text-ink-muted">
+                  <span className="cp-item-meta ml-auto shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
                     {meta.label}
                   </span>
                 </Command.Item>
@@ -237,11 +237,11 @@ function PaletteRow({
       value={`${item.meta} ${item.label}`}
       keywords={item.keywords ? item.keywords.split(" ") : undefined}
       onSelect={() => onSelect(item.href)}
-      className="group flex cursor-pointer items-center gap-2.5 rounded px-2.5 py-2 text-[13px] text-ink"
+      className="group flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-ink data-[selected=true]:bg-[#eef2ff] data-[selected=true]:text-[#1e3a8a]"
     >
-      <Icon size={16} className="shrink-0 text-ink-muted group-data-[selected=true]:text-brand" />
+      <Icon size={15} className="shrink-0 text-ink-muted group-data-[selected=true]:text-[#1e3a8a]" />
       <span className="font-medium">{item.label}</span>
-      <span className="cp-item-meta ml-auto text-[11px] text-ink-muted">{item.meta}</span>
+      <span className="cp-item-meta ml-auto rounded bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">{item.meta}</span>
     </Command.Item>
   );
 }

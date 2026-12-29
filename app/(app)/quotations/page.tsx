@@ -14,13 +14,15 @@ import { useCapabilities } from "@/components/shell/capabilities-context";
 import { ListView, type ListViewColumn } from "@/components/crm/list-view";
 import type { SavedListView } from "@/lib/list-view";
 import {
+  AvatarBadge,
   Badge,
   Button,
+  CollapsibleSection,
   ConfirmDialog,
+  Drawer,
   ErrorBanner,
   FormField,
   LoadingState,
-  Modal,
   PageHeader,
   Pagination,
   SearchInput,
@@ -324,14 +326,7 @@ function QuotationsPageContent() {
         render: (r) =>
           r.assignee ? (
             <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink">
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-navy/10 text-[10px] font-bold text-navy">
-                {r.assignee.name
-                  .split(/\s+/)
-                  .map((p) => p[0])
-                  .slice(0, 2)
-                  .join("")
-                  .toUpperCase()}
-              </span>
+              <AvatarBadge name={r.assignee.name} size="sm" />
               {r.assignee.name}
             </span>
           ) : (
@@ -355,7 +350,7 @@ function QuotationsPageContent() {
           const isOpen = r.status === "DRAFT" || r.status === "IN_REVIEW";
           const countdown = isOpen ? bidDeadlineCountdown(r.dueDate) : null;
           return (
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px]">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] tabular-nums">
               <span className="text-ink-muted">
                 {new Date(r.dueDate).toLocaleDateString("en-PH")}
               </span>
@@ -368,7 +363,7 @@ function QuotationsPageContent() {
         key: "revision",
         label: "Current Rev",
         render: (r) => (
-          <span className="text-[12px]">
+          <span className="text-[12px] tabular-nums">
             Rev {r.currentRevisionNumber} ({r.lineCount} lines)
             {r.currentRevision?.isFrozen && <Badge color="navy">Frozen</Badge>}
           </span>
@@ -377,7 +372,7 @@ function QuotationsPageContent() {
       {
         key: "grossInclusive",
         label: "Gross (VAT Incl.)",
-        cellClassName: "text-right whitespace-nowrap font-medium",
+        cellClassName: "text-right whitespace-nowrap font-semibold tabular-nums",
         sortable: true,
         sortValue: (r) => Number(r.currentRevision?.grossInclusive ?? 0),
         render: (r) => fmtMoney(r.currentRevision?.grossInclusive),
@@ -385,7 +380,7 @@ function QuotationsPageContent() {
       {
         key: "discount",
         label: "Discount",
-        cellClassName: "text-right whitespace-nowrap",
+        cellClassName: "text-right whitespace-nowrap tabular-nums",
         render: (r) => fmtMoney(r.currentRevision?.discountAmount),
       },
     ];
@@ -573,22 +568,23 @@ function QuotationsPageContent() {
 
       <Pagination page={page} total={total} limit={50} onPage={setPage} />
 
-      <Modal
+      <Drawer
         open={createOpen}
         title={form.templateQuotationId ? "Clone Quotation from Template" : "New Commercial Quotation"}
+        subtitle="Link to an opportunity/account and assign a preparer & deadline."
         onClose={() => setCreateOpen(false)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={busy} onClick={handleCreate}>
+            <Button type="submit" form="quotation-create-form" variant="primary" busy={busy}>
               Create Quotation
             </Button>
           </>
         }
       >
-        <form onSubmit={handleCreate} className="space-y-3">
+        <form id="quotation-create-form" onSubmit={handleCreate} className="space-y-3">
           {formError && <ErrorBanner message={formError} />}
           <FormField label="Quotation Title" required>
             <input
@@ -667,34 +663,39 @@ function QuotationsPageContent() {
               />
             </FormField>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="VAT Display Mode">
-              <select
-                value={form.vatDisplayMode}
-                onChange={(e) => setForm({ ...form, vatDisplayMode: e.target.value })}
-              >
-                <option value="exclusive">Exclusive (Net + 12% VAT)</option>
-                <option value="inclusive">Inclusive</option>
-                <option value="both">Both Exclusive & Inclusive</option>
-              </select>
-            </FormField>
-            <FormField label="Valid Until">
-              <input
-                type="date"
-                value={form.validUntil}
-                onChange={(e) => setForm({ ...form, validUntil: e.target.value })}
-              />
-            </FormField>
-          </div>
-          <FormField label="Notes">
-            <textarea
-              rows={2}
-              value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-            />
-          </FormField>
+
+          <CollapsibleSection title="More details (VAT display mode, validity, notes)" defaultOpen={Boolean(form.validUntil || form.notes)}>
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="VAT Display Mode">
+                  <select
+                    value={form.vatDisplayMode}
+                    onChange={(e) => setForm({ ...form, vatDisplayMode: e.target.value })}
+                  >
+                    <option value="exclusive">Exclusive (Net + 12% VAT)</option>
+                    <option value="inclusive">Inclusive</option>
+                    <option value="both">Both Exclusive &amp; Inclusive</option>
+                  </select>
+                </FormField>
+                <FormField label="Valid Until">
+                  <input
+                    type="date"
+                    value={form.validUntil}
+                    onChange={(e) => setForm({ ...form, validUntil: e.target.value })}
+                  />
+                </FormField>
+              </div>
+              <FormField label="Notes">
+                <textarea
+                  rows={2}
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                />
+              </FormField>
+            </div>
+          </CollapsibleSection>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

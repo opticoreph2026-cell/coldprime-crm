@@ -42,11 +42,11 @@ export default function LoginPage() {
 
   return (
     <div className="login-shell flex min-h-screen items-center justify-center p-4 sm:p-6">
-      <div className="login-card w-full max-w-[420px] overflow-hidden rounded-2xl border border-white/25 bg-white">
-        <div className="h-1.5 w-full bg-[linear-gradient(90deg,#0176d3_0%,#3d9bd8_45%,#6fb33f_100%)]" />
+      <div className="login-card w-full max-w-[420px] overflow-hidden rounded-2xl border border-white/25 bg-white shadow-xl">
+        <div className="h-1.5 w-full bg-[linear-gradient(90deg,#1e3a8a_0%,#4f46e5_60%,#059669_100%)]" />
         <div className="p-7 sm:p-8">
           <div className="mb-7 text-center">
-            <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center rounded-2xl border border-line bg-white p-2 shadow-[0_2px_8px_rgba(1,68,134,0.10)]">
+            <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center rounded-2xl border border-line bg-white p-2 shadow-[0_2px_8px_rgba(30,58,138,0.10)]">
               <Image
                 src="/brand/coldprime-logo.png"
                 alt="Coldprime IAQ logo"
@@ -58,9 +58,9 @@ export default function LoginPage() {
               />
             </div>
             <h1 className="m-0 text-[22px] font-extrabold tracking-tight text-ink">
-              COLDPRIME <span className="text-brand">CRM</span>
+              COLDPRIME <span className="text-[#1e3a8a]">CRM</span>
             </h1>
-            <div className="mx-auto mt-1.5 max-w-[320px] text-[10px] font-bold uppercase leading-relaxed tracking-[0.08em] text-[#1d6b34] sm:text-[11px]">
+            <div className="mx-auto mt-1.5 max-w-[320px] text-[10px] font-semibold uppercase leading-relaxed tracking-[0.08em] text-[#4f46e5] sm:text-[11px]">
               Engineered HVAC &amp; Indoor Air Quality Solutions
             </div>
             <p className="mt-3 text-[13px] text-ink-muted">

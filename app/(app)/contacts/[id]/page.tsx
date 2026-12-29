@@ -18,16 +18,18 @@ import { CONTACT_STATUSES } from "@/lib/enums";
 import { fmtMoney } from "@/lib/format-number";
 import type { Contact, Opportunity } from "@/lib/types";
 import { CustomFieldsPanel } from "@/components/crm/custom-fields-panel";
+import { HighlightsPanel } from "@/components/crm/highlights-panel";
+import { RecordHeader } from "@/components/crm/record-header";
+import { RecordTabs } from "@/components/crm/record-tabs";
 import {
   Badge,
   Button,
   ConfirmDialog,
+  Drawer,
   EmptyState,
   ErrorBanner,
   FormField,
   LoadingState,
-  Modal,
-  PageHeader,
   Table,
 } from "@/components/ui";
 
@@ -49,6 +51,7 @@ export default function ContactDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [activeTab, setActiveTab] = useState("details");
   const [form, setForm] = useState({
     firstName: "",
     lastName: "",
@@ -171,124 +174,166 @@ export default function ContactDetailPage() {
   const fullName = `${contact.firstName} ${contact.lastName || ""}`.trim();
 
   return (
-    <div className="page">
-      <div className="mb-2">
-        <Link href="/contacts" className="inline-flex items-center gap-1 text-[12px] text-brand hover:underline">
-          <ArrowLeft size={13} /> Contacts
-        </Link>
-      </div>
-
-      <PageHeader
+    <div className="page !pt-0">
+      <RecordHeader
+        backHref="/contacts"
+        backLabel="Contacts"
         title={fullName}
         subtitle={contact.position || "Contact"}
-        actions={
-          <>
-            <Button variant="secondary" size="sm" onClick={openEdit}>
-              <Pencil size={13} /> Edit
-            </Button>
-            <Button variant="ghost" size="sm" className="text-danger" onClick={() => setDeleteOpen(true)}>
-              <Trash2 size={13} /> Delete
-            </Button>
-          </>
+        statusBadge={
+          <Badge color={contact.status === "Inactive" ? "gray" : "green"}>
+            {contact.status || "Active"}
+          </Badge>
+        }
+        primaryAction={
+          <Button variant="primary" size="sm" onClick={openEdit}>
+            <Pencil size={13} /> Edit
+          </Button>
+        }
+        secondaryActions={
+          <Button variant="ghost" size="sm" className="text-danger" onClick={() => setDeleteOpen(true)}>
+            <Trash2 size={13} /> Delete
+          </Button>
         }
       />
 
-      <ErrorBanner message={error} />
+      <div className="page-scroll pt-4">
+        <ErrorBanner message={error} />
 
-      <div className="page-scroll">
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <section className="rounded-md border border-line bg-white p-4 lg:col-span-2">
-          <h2 className="mb-3 text-[13px] font-semibold text-ink">Contact details</h2>
-          <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
-            <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Email</dt>
-              <dd className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-ink">
-                <Mail size={14} className="text-ink-muted" />
-                <span>{contact.email || "—"}</span>
-              </dd>
+        <HighlightsPanel
+          items={[
+            { label: "Company", value: contact.company.name },
+            { label: "Email", value: contact.email || "—" },
+            { label: "Mobile", value: contact.mobile || "—" },
+            { label: "Status", value: contact.status || "Active" },
+          ]}
+        />
+
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="overflow-hidden rounded-lg border border-line bg-white shadow-[0_1px_2px_rgba(17,24,39,0.03)] lg:col-span-2">
+            <RecordTabs
+              tabs={[
+                { id: "details", label: "Details" },
+                { id: "opportunities", label: "Opportunities", count: opportunities.length },
+                { id: "fields", label: "Custom Fields" },
+              ]}
+              activeTab={activeTab}
+              onChange={setActiveTab}
+            />
+
+            <div className="p-4">
+              {activeTab === "details" && (
+                <div>
+                  <dl className="grid grid-cols-1 gap-x-6 gap-y-3.5 sm:grid-cols-2">
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Email</dt>
+                      <dd className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-ink">
+                        <Mail size={14} className="text-ink-muted" />
+                        <span>{contact.email || "—"}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Mobile</dt>
+                      <dd className="mt-0.5 flex items-center gap-2 text-[13px] text-ink tabular-nums">
+                        <Phone size={14} className="text-ink-muted" />
+                        <span>{contact.mobile || "—"}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Landline</dt>
+                      <dd className="mt-0.5 flex items-center gap-2 text-[13px] text-ink tabular-nums">
+                        <PhoneCall size={14} className="text-ink-muted" />
+                        <span>{contact.landline || "—"}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Position</dt>
+                      <dd className="mt-0.5 flex items-center gap-2 text-[13px] text-ink">
+                        <User size={14} className="text-ink-muted" />
+                        <span>{contact.position || "—"}</span>
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="mt-4 border-t border-line pt-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Notes</p>
+                    <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
+                      {contact.notes || "No notes yet."}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === "opportunities" && (
+                <div>
+                  <div className="mb-3 flex items-center justify-between">
+                    <h2 className="text-[13px] font-semibold text-ink">Opportunities</h2>
+                    <Link href={`/opportunities?new=1&companyId=${encodeURIComponent(contact.company.id)}`} className="text-[12px] text-brand hover:underline">
+                      + New Opportunity
+                    </Link>
+                  </div>
+                  {opportunities.length === 0 ? (
+                    <EmptyState message="No opportunities linked to this contact yet." />
+                  ) : (
+                    <Table columns={["Company", "Type", "Status", "Priority", "Est. Value", "Next Follow-Up"]}>
+                      {opportunities.map((row) => (
+                        <tr key={row.id}>
+                          <td className="font-medium">
+                            <Link href={`/opportunities/${row.id}`} className="text-brand hover:underline">
+                              {row.company?.name || "Walk-in"}
+                            </Link>
+                          </td>
+                          <td className="whitespace-nowrap">{(row.type || "").replace(/_/g, " ")}</td>
+                          <td className="whitespace-nowrap">{row.status}</td>
+                          <td className="whitespace-nowrap">
+                            <Badge color={row.priority === "High" ? "red" : row.priority === "Low" ? "gray" : "blue"}>
+                              {row.priority}
+                            </Badge>
+                          </td>
+                          <td className="whitespace-nowrap tabular-nums">{fmtMoney(row.estimatedValue)}</td>
+                          <td className="whitespace-nowrap tabular-nums">{fmtDate(row.nextFollowUp)}</td>
+                        </tr>
+                      ))}
+                    </Table>
+                  )}
+                </div>
+              )}
+
+              {activeTab === "fields" && (
+                <CustomFieldsPanel entity="contact" recordId={contact.id} />
+              )}
             </div>
-            <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Mobile</dt>
-              <dd className="mt-0.5 flex items-center gap-2 text-[13px] text-ink">
-                <Phone size={14} className="text-ink-muted" />
-                <span>{contact.mobile || "—"}</span>
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Landline</dt>
-              <dd className="mt-0.5 flex items-center gap-2 text-[13px] text-ink">
-                <PhoneCall size={14} className="text-ink-muted" />
-                <span>{contact.landline || "—"}</span>
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Position</dt>
-              <dd className="mt-0.5 flex items-center gap-2 text-[13px] text-ink">
-                <User size={14} className="text-ink-muted" />
-                <span>{contact.position || "—"}</span>
-              </dd>
-            </div>
-          </dl>
-          <div className="mt-4 border-t border-line pt-3">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Notes</p>
-            <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
-              {contact.notes || "No notes yet."}
-            </p>
           </div>
-        </section>
 
-        <aside className="space-y-4">
-          <section className="rounded-md border border-line bg-white p-4">
-            <h2 className="mb-3 text-[13px] font-semibold text-ink">Company</h2>
-            <div className="flex items-start gap-2 text-[13px]">
-              <Building2 size={15} className="mt-0.5 shrink-0 text-ink-muted" />
-              <Link href={`/companies/${contact.company.id}`} className="text-brand hover:underline">
-                {contact.company.name}
-              </Link>
-            </div>
-          </section>
-
-        </aside>
-      </div>
-
-      <section className="mt-4 rounded-md border border-line bg-white p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-[13px] font-semibold text-ink">Opportunities</h2>
-          <Link href={`/opportunities?new=1&companyId=${encodeURIComponent(contact.company.id)}`} className="text-[12px] text-brand hover:underline">
-            New Opportunity
-          </Link>
+          <aside className="space-y-4">
+            <section className="rounded-lg border border-line bg-white p-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+              <h2 className="mb-3 text-[13px] font-semibold text-ink">Company</h2>
+              <div className="flex items-start gap-2 text-[13px]">
+                <Building2 size={15} className="mt-0.5 shrink-0 text-ink-muted" />
+                <Link href={`/companies/${contact.company.id}`} className="font-medium text-brand hover:underline">
+                  {contact.company.name}
+                </Link>
+              </div>
+            </section>
+          </aside>
         </div>
-        {opportunities.length === 0 ? (
-          <EmptyState message="No opportunities linked to this contact yet." />
-        ) : (
-          <Table columns={["Company", "Type", "Status", "Priority", "Est. Value", "Next Follow-Up"]}>
-            {opportunities.map((row) => (
-              <tr key={row.id}>
-                <td className="font-medium">
-                  <Link href={`/opportunities/${row.id}`} className="text-brand hover:underline">
-                    {row.company?.name || "Walk-in"}
-                  </Link>
-                </td>
-                <td className="whitespace-nowrap">{(row.type || "").replace(/_/g, " ")}</td>
-                <td className="whitespace-nowrap">{row.status}</td>
-                <td className="whitespace-nowrap">
-                  <Badge color={row.priority === "High" ? "red" : row.priority === "Low" ? "gray" : "blue"}>
-                    {row.priority}
-                  </Badge>
-                </td>
-                <td className="whitespace-nowrap">{fmtMoney(row.estimatedValue)}</td>
-                <td className="whitespace-nowrap">{fmtDate(row.nextFollowUp)}</td>
-              </tr>
-            ))}
-          </Table>
-        )}
-      </section>
-
-      <CustomFieldsPanel entity="contact" recordId={contact.id} className="mt-4" />
       </div>
 
-      <Modal open={editOpen} title="Edit Contact" onClose={() => setEditOpen(false)}>
-        <form onSubmit={save}>
+      <Drawer
+        open={editOpen}
+        title="Edit Contact"
+        onClose={() => setEditOpen(false)}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="contact-edit-form" variant="primary" busy={saving}>
+              Save changes
+            </Button>
+          </div>
+        }
+      >
+        <form id="contact-edit-form" onSubmit={save}>
           <ErrorBanner message={formError} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="First Name" required>
@@ -355,16 +400,8 @@ export default function ContactDetailPage() {
               />
             </FormField>
           </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setEditOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={saving}>
-              Save changes
-            </Button>
-          </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={deleteOpen}

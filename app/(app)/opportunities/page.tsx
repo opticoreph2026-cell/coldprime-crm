@@ -23,10 +23,11 @@ import { fmtMoney } from "@/lib/format-number";
 import {
   Badge,
   Button,
+  CollapsibleSection,
   ConfirmDialog,
+  Drawer,
   ErrorBanner,
   FormField,
-  Modal,
   MoneyInput,
   PageHeader,
   Pagination,
@@ -373,12 +374,12 @@ export default function OpportunitiesPage() {
         subtitle={`${total} opportunities total`}
         actions={
           <>
-            <div className="inline-flex rounded-md border border-line bg-white p-0.5">
+            <div className="inline-flex rounded-md border border-line bg-canvas p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode("list")}
-                className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium transition-colors ${
-                  viewMode === "list" ? "bg-brand text-white" : "text-ink-muted hover:text-ink"
+                className={`inline-flex items-center gap-1.5 rounded px-3 py-1 text-[12px] font-medium transition-colors ${
+                  viewMode === "list" ? "bg-white text-[#1e3a8a] shadow-xs" : "text-ink-muted hover:text-ink"
                 }`}
               >
                 <ClipboardList size={13} /> List
@@ -386,8 +387,8 @@ export default function OpportunitiesPage() {
               <button
                 type="button"
                 onClick={() => setViewMode("calendar")}
-                className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium transition-colors ${
-                  viewMode === "calendar" ? "bg-brand text-white" : "text-ink-muted hover:text-ink"
+                className={`inline-flex items-center gap-1.5 rounded px-3 py-1 text-[12px] font-medium transition-colors ${
+                  viewMode === "calendar" ? "bg-white text-[#1e3a8a] shadow-xs" : "text-ink-muted hover:text-ink"
                 }`}
               >
                 <CalendarClock size={13} /> Bid Calendar
@@ -412,16 +413,33 @@ export default function OpportunitiesPage() {
 
       <ErrorBanner message={error} />
 
-      <Modal
+      <Drawer
         open={showForm}
         title={editingId ? "Edit Opportunity" : "New Opportunity"}
+        subtitle="Set the core deal value, stage, and owner. Optional fields are below."
         onClose={() => {
           setShowForm(false);
           setEditingId(null);
           setEditingQuoteLockedLabel(null);
         }}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="opportunity-drawer-form" variant="primary" busy={saving}>
+              {editingId ? "Update Opportunity" : "Create Opportunity"}
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={handleSubmit}>
+        <form id="opportunity-drawer-form" onSubmit={handleSubmit}>
           <ErrorBanner message={formError} />
           {duplicateCount > 0 && (
             <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
@@ -496,60 +514,6 @@ export default function OpportunitiesPage() {
                 placeholder="0.00"
               />
             </FormField>
-            <FormField label="Next Follow-Up">
-              <input
-                type="date"
-                className="w-full"
-                value={form.nextFollowUp}
-                onChange={(e) => setForm({ ...form, nextFollowUp: e.target.value })}
-              />
-            </FormField>
-            <FormField label="Expected Close Date">
-              <input
-                type="date"
-                className="w-full"
-                value={form.closeDate}
-                onChange={(e) => setForm({ ...form, closeDate: e.target.value })}
-              />
-            </FormField>
-            <FormField label="Next Step">
-              <input
-                className="w-full"
-                value={form.nextStep}
-                onChange={(e) => setForm({ ...form, nextStep: e.target.value })}
-                placeholder="e.g. Submit revised quotation"
-              />
-            </FormField>
-            <FormField label="Source">
-              <select
-                className="w-full"
-                value={form.source}
-                onChange={(e) => setForm({ ...form, source: e.target.value })}
-              >
-                <option value="">Select source…</option>
-                {LEAD_SOURCES.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-                {form.source && !(LEAD_SOURCES as readonly string[]).includes(form.source) && (
-                  <option value={form.source}>{form.source}</option>
-                )}
-              </select>
-            </FormField>
-            <FormField label="Industry">
-              <select
-                className="w-full"
-                value={form.industry}
-                onChange={(e) => setForm({ ...form, industry: e.target.value })}
-              >
-                <option value="">Select industry…</option>
-                {industries.map((ind) => (
-                  <option key={ind} value={ind}>{ind}</option>
-                ))}
-                {form.industry && !industries.includes(form.industry) && (
-                  <option value={form.industry}>{form.industry}</option>
-                )}
-              </select>
-            </FormField>
             <FormField label="Sales Owner">
               <select
                 className="w-full"
@@ -571,31 +535,80 @@ export default function OpportunitiesPage() {
                 ))}
               </select>
             </FormField>
-            <FormField label="Notes" span={2}>
-              <textarea
-                rows={2}
+            <FormField label="Next Follow-Up" span={2}>
+              <input
+                type="date"
                 className="w-full"
-                value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                value={form.nextFollowUp}
+                onChange={(e) => setForm({ ...form, nextFollowUp: e.target.value })}
               />
             </FormField>
-          </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setShowForm(false);
-                setEditingId(null);
-              }}
+
+            <CollapsibleSection
+              title="More details (close date, next step, source, industry, notes)"
+              defaultOpen={Boolean(editingId || form.closeDate || form.nextStep || form.source || form.notes)}
+              className="sm:col-span-2"
             >
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={saving}>
-              {editingId ? "Update Opportunity" : "Create Opportunity"}
-            </Button>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="Expected Close Date">
+                  <input
+                    type="date"
+                    className="w-full"
+                    value={form.closeDate}
+                    onChange={(e) => setForm({ ...form, closeDate: e.target.value })}
+                  />
+                </FormField>
+                <FormField label="Next Step">
+                  <input
+                    className="w-full"
+                    value={form.nextStep}
+                    onChange={(e) => setForm({ ...form, nextStep: e.target.value })}
+                    placeholder="e.g. Submit revised quotation"
+                  />
+                </FormField>
+                <FormField label="Source">
+                  <select
+                    className="w-full"
+                    value={form.source}
+                    onChange={(e) => setForm({ ...form, source: e.target.value })}
+                  >
+                    <option value="">Select source…</option>
+                    {LEAD_SOURCES.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                    {form.source && !(LEAD_SOURCES as readonly string[]).includes(form.source) && (
+                      <option value={form.source}>{form.source}</option>
+                    )}
+                  </select>
+                </FormField>
+                <FormField label="Industry">
+                  <select
+                    className="w-full"
+                    value={form.industry}
+                    onChange={(e) => setForm({ ...form, industry: e.target.value })}
+                  >
+                    <option value="">Select industry…</option>
+                    {industries.map((ind) => (
+                      <option key={ind} value={ind}>{ind}</option>
+                    ))}
+                    {form.industry && !industries.includes(form.industry) && (
+                      <option value={form.industry}>{form.industry}</option>
+                    )}
+                  </select>
+                </FormField>
+                <FormField label="Notes" span={2}>
+                  <textarea
+                    rows={2}
+                    className="w-full"
+                    value={form.notes}
+                    onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  />
+                </FormField>
+              </div>
+            </CollapsibleSection>
           </div>
         </form>
-      </Modal>
+      </Drawer>
 
       <ConfirmDialog
         open={deleteTarget !== null}

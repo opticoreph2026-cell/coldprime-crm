@@ -462,40 +462,42 @@ export default function ProjectBillingPage() {
       <ErrorBanner message={error} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-md border border-line bg-white p-3">
-          <div className="text-[11px] font-bold uppercase text-ink-muted">Total Billed (Gross)</div>
-          <div className="mt-1 text-[17px] font-bold text-ink">{fmtMoney(totals.billed)}</div>
+        <div className="rounded-lg border border-line bg-white p-3.5 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Total Billed (Gross)</div>
+          <div className="mt-1 text-[17px] font-bold text-ink tabular-nums">{fmtMoney(totals.billed)}</div>
         </div>
-        <div className="rounded-md border border-line bg-white p-3">
-          <div className="text-[11px] font-bold uppercase text-ink-muted">Cash Collected</div>
-          <div className="mt-1 text-[17px] font-bold text-[#2e844a]">{fmtMoney(totals.collected)}</div>
+        <div className="rounded-lg border border-line bg-white p-3.5 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Cash Collected</div>
+          <div className="mt-1 text-[17px] font-bold text-success tabular-nums">{fmtMoney(totals.collected)}</div>
         </div>
-        <div className="rounded-md border border-line bg-white p-3">
-          <div className="text-[11px] font-bold uppercase text-ink-muted">BIR 2307 CWT Held</div>
-          <div className="mt-1 text-[17px] font-bold text-brand">{fmtMoney(totals.cwt)}</div>
+        <div className="rounded-lg border border-line bg-white p-3.5 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">BIR 2307 CWT Held</div>
+          <div className="mt-1 text-[17px] font-bold text-[#1e3a8a] tabular-nums">{fmtMoney(totals.cwt)}</div>
         </div>
-        <div className="rounded-md border border-line bg-white p-3">
-          <div className="text-[11px] font-bold uppercase text-ink-muted">Collectible Balance</div>
-          <div className="mt-1 text-[17px] font-bold text-amber-700">{fmtMoney(totals.receivable)}</div>
+        <div className="rounded-lg border border-line bg-white p-3.5 shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Collectible Balance</div>
+          <div className="mt-1 text-[17px] font-bold text-warning tabular-nums">{fmtMoney(totals.receivable)}</div>
         </div>
       </div>
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
+        <div className="inline-flex flex-wrap rounded-md border border-line bg-canvas p-0.5">
           {([
             ["invoices", `Invoices (${invoices.length})`],
             ["milestones", `Milestones (${milestones.length})`],
             ["collections", `Collections (${collections.length})`],
             ["cwt", `BIR 2307 CWT (${cwtRows.length})`],
           ] as const).map(([key, label]) => (
-            <Button
+            <button
               key={key}
-              variant={tab === key ? "primary" : "secondary"}
-              size="sm"
+              type="button"
               onClick={() => setTab(key)}
+              className={`rounded px-3 py-1 text-[12px] font-medium transition-colors tabular-nums ${
+                tab === key ? "bg-white text-[#1e3a8a] shadow-xs" : "text-ink-muted hover:text-ink"
+              }`}
             >
               {label}
-            </Button>
+            </button>
           ))}
         </div>
         <div className="flex items-center gap-2">
