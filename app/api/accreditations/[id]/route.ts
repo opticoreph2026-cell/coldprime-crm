@@ -131,7 +131,7 @@ export async function PUT(
         },
       });
 
-      const companyPromoted =
+      const accreditationResult =
         status !== undefined
           ? await onAccreditationUpdated({
               tx,
@@ -143,13 +143,26 @@ export async function PUT(
               newStatus: status,
               previousStatus: existing.status,
             })
-          : false;
+          : { companyPromoted: false, notifyQueue: [] };
 
-      return { accreditation, companyPromoted };
+      return {
+        accreditation,
+        companyPromoted: accreditationResult.companyPromoted,
+        notifyQueue: accreditationResult.notifyQueue,
+      };
     });
 
     if (!txResult) return conflictResponse("accreditation");
-    const { accreditation, companyPromoted } = txResult;
+    const { accreditation, companyPromoted, notifyQueue } = txResult;
+
+    for (const notice of notifyQueue) {
+      await notifyRecordUpdate({
+        branchId: existing.branchId,
+        actorId: session.id,
+        actorName: session.name,
+        ...notice,
+      });
+    }
 
     await logAudit({
       userId: session.id,

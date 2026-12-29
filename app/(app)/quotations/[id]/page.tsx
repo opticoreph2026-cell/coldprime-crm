@@ -657,6 +657,37 @@ export default function QuotationBuilderPage() {
     setPoOpen(true);
   };
 
+  const handleCreateDeliveryProject = async () => {
+    if (!quote?.company?.id || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId: quote.company.id,
+          opportunityId: quote.opportunity?.id || null,
+          quotationId: quote.id,
+          projectName: `${quote.company.name} — ${quote.title || quote.quoteNumber}`,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || "Failed to create delivery project");
+        return;
+      }
+      toast.success(`Created Project "${data.projectName}"`);
+      notifyCrmMutation(["project", "quotation", "opportunity", "dashboard"]);
+      if (data.id) {
+        router.push(`/projects/${data.id}`);
+      } else {
+        await fetchQuotation();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveCustomerPo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quote) return;
@@ -938,6 +969,14 @@ export default function QuotationBuilderPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canWrite &&
+            quote.status === "ACCEPTED" &&
+            quote.company?.id &&
+            (!quote.projects || quote.projects.length === 0) && (
+              <Button variant="primary" size="sm" disabled={busy} onClick={handleCreateDeliveryProject}>
+                + Create Delivery Project
+              </Button>
+            )}
           {canWrite && (
             <select
               aria-label="Quotation status"

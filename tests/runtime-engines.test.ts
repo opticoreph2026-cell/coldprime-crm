@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { normalizeCustomFieldValues } from "@/lib/custom-fields";
 import { ACTIVITY_STATUSES } from "@/lib/enums";
+import { convertLeadInTransaction } from "@/lib/leads/convert";
 import { evaluateWorkflowRules, matchesWorkflowCondition } from "@/lib/workflow-engine";
 
 const state = vi.hoisted(() => ({
@@ -323,5 +324,81 @@ describe("runtime API regressions", () => {
       })
     );
     expect(apiChunked.status).toBe(200);
+  });
+
+  it("convertLeadInTransaction defaults ownerId to converting user and links migrated activities to company & contact", async () => {
+    const captured: {
+      oppData: Record<string, unknown> | null;
+      activityData: Record<string, unknown> | null;
+    } = { oppData: null, activityData: null };
+    const tx = {
+      lead: {
+        findFirst: vi.fn(async () => ({
+          id: "lead-1",
+          branchId: "cebu",
+          title: "Chiller Retrofit",
+          companyId: "comp-1",
+          companyName: "Cebu Mall",
+          contactId: null,
+          contactName: "Juan Dela Cruz",
+          email: "juan@cebumall.ph",
+          phone: "09171234567",
+          source: "Referral",
+          type: "PROJECT_BID",
+          status: "Qualified",
+          priority: "High",
+          assignedTo: "Sales Rep",
+          notes: "Urgent",
+          convertedAt: null,
+          convertedOpportunityId: null,
+        })),
+        update: vi.fn(async () => ({})),
+      },
+      company: {
+        findFirst: vi.fn(async () => ({ id: "comp-1", name: "Cebu Mall" })),
+        findMany: vi.fn(async () => []),
+      },
+      contact: {
+        findFirst: vi.fn(async () => null),
+        create: vi.fn(async () => ({ id: "cont-1", firstName: "Juan", lastName: "Dela Cruz" })),
+      },
+      statusDefinition: {
+        findFirst: vi.fn(async () => ({ name: "Converted" })),
+        findMany: vi.fn(async () => [{ name: "New", semantic: "open", probability: 10, sortOrder: 10 }]),
+      },
+      opportunity: {
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          captured.oppData = data;
+          return { id: "opp-created", status: "New", type: "PROJECT_BID" };
+        }),
+      },
+      activity: {
+        updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          captured.activityData = data;
+          return { count: 2 };
+        }),
+      },
+      auditLog: {
+        create: vi.fn(async () => ({})),
+      },
+      eventOutbox: {
+        create: vi.fn(async () => ({})),
+      },
+    };
+
+    const result = await convertLeadInTransaction(tx as never, {
+      leadId: "lead-1",
+      branchId: "cebu",
+      userId: "user-converter",
+      input: { companyId: "comp-1" },
+    });
+
+    expect(result.opportunity.id).toBe("opp-created");
+    expect(captured.oppData?.ownerId).toBe("user-converter");
+    expect(captured.activityData).toEqual({
+      opportunityId: "opp-created",
+      companyId: "comp-1",
+      contactId: "cont-1",
+    });
   });
 });

@@ -211,6 +211,7 @@ export async function GET(
       assignee: quotation.assignee,
       assignedBy: quotation.assignedBy,
       projects: quotation.projects,
+      documents: quotation.documents,
       approvalRequests: quotation.approvalRequests,
       approvalEvaluation: {
         requiresApproval: approvalEval.requiresApproval,

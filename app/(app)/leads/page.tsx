@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { notifyCrmMutation, useCrmSync } from "@/lib/crm-sync";
@@ -81,6 +83,9 @@ const fmtDate = (value?: string | null) =>
   value ? new Date(value).toLocaleDateString("en-PH") : "—";
 
 export default function LeadsPage() {
+  const router = useRouter();
+  const { data: session } = useSession();
+  const currentUserId = session?.user?.id || "";
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
@@ -274,7 +279,7 @@ export default function LeadsPage() {
       title: lead.title || "",
       confirmDuplicate: false,
       opportunityType: lead.type,
-      opportunityOwnerId: "",
+      opportunityOwnerId: currentUserId || "",
       estimatedValue: "",
       nextFollowUp: "",
     });
@@ -321,7 +326,11 @@ export default function LeadsPage() {
       toast.success(`Lead converted to opportunity for ${data.company?.name || "account"}`);
       notifyCrmMutation(["lead", "company", "contact", "opportunity", "activity", "dashboard", "notification"]);
       setConvertTarget(null);
-      fetchLeads();
+      if (data.opportunity?.id) {
+        router.push(`/opportunities/${data.opportunity.id}`);
+      } else {
+        fetchLeads();
+      }
     } finally {
       setSaving(false);
     }
@@ -505,31 +514,38 @@ export default function LeadsPage() {
                 ))}
               </select>
             </FormField>
-            <FormField label="Assigned To">
-              <select
-                className="w-full"
-                value={form.assignedTo}
-                onChange={(event) => setForm({ ...form, assignedTo: event.target.value })}
-              >
-                <option value="">Unassigned</option>
-                {assignableUsers.map((user) => (
-                  <option key={user.id} value={user.name}>
-                    {user.name}
-                  </option>
-                ))}
-                {form.assignedTo && !assignableUsers.some((u) => u.name === form.assignedTo) && (
-                  <option value={form.assignedTo}>{form.assignedTo}</option>
-                )}
-              </select>
-            </FormField>
-            <FormField label="Notes" span={2}>
-              <textarea
-                rows={3}
-                className="w-full"
-                value={form.notes}
-                onChange={(event) => setForm({ ...form, notes: event.target.value })}
-              />
-            </FormField>
+            <details className="sm:col-span-2 rounded-md border border-line/70 bg-[#fafaf9] px-3 py-2" open={Boolean(editingId || form.notes || form.assignedTo)}>
+              <summary className="cursor-pointer select-none text-[12px] font-medium text-ink-muted">
+                More options (Assigned To, Notes)
+              </summary>
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="Assigned To">
+                  <select
+                    className="w-full"
+                    value={form.assignedTo}
+                    onChange={(event) => setForm({ ...form, assignedTo: event.target.value })}
+                  >
+                    <option value="">Unassigned</option>
+                    {assignableUsers.map((user) => (
+                      <option key={user.id} value={user.name}>
+                        {user.name}
+                      </option>
+                    ))}
+                    {form.assignedTo && !assignableUsers.some((u) => u.name === form.assignedTo) && (
+                      <option value={form.assignedTo}>{form.assignedTo}</option>
+                    )}
+                  </select>
+                </FormField>
+                <FormField label="Notes" span={2}>
+                  <textarea
+                    rows={3}
+                    className="w-full"
+                    value={form.notes}
+                    onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                  />
+                </FormField>
+              </div>
+            </details>
           </div>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setShowForm(false)}>

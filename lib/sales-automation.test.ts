@@ -245,7 +245,7 @@ describe("Sales lifecycle automations", () => {
     expect(res.opportunityUpdated?.to).toBe("Won");
   });
 
-  it("promotes Prospect account on Accreditation ACCREDITED and leaves Inactive accounts untouched", async () => {
+  it("promotes Prospect account on Accreditation ACCREDITED, returns post-commit notifyQueue, and leaves Inactive accounts untouched", async () => {
     const prospect = createMockTx({ companyStatus: "Prospect" });
     const promoted = await onAccreditationUpdated({
       tx: prospect.tx,
@@ -257,8 +257,13 @@ describe("Sales lifecycle automations", () => {
       newStatus: "ACCREDITED",
       previousStatus: "UNDER_REVIEW",
     });
-    expect(promoted).toBe(true);
+    expect(promoted.companyPromoted).toBe(true);
     expect(prospect.state.companyStatus).toBe("Active");
+    expect(promoted.notifyQueue).toHaveLength(1);
+    expect(promoted.notifyQueue[0]).toMatchObject({
+      type: "ACCOUNT_ACCREDITED",
+      recipientIds: ["user-2"],
+    });
 
     const inactive = createMockTx({ companyStatus: "Inactive" });
     const skipped = await onAccreditationUpdated({
@@ -271,7 +276,7 @@ describe("Sales lifecycle automations", () => {
       newStatus: "ACCREDITED",
       previousStatus: "UNDER_REVIEW",
     });
-    expect(skipped).toBe(false);
+    expect(skipped.companyPromoted).toBe(false);
     expect(inactive.state.companyStatus).toBe("Inactive");
   });
 

@@ -2,7 +2,6 @@ import type { Prisma } from "@/lib/prisma/client/client";
 import { resolveStageByIntent, resolveStatusSemantic } from "@/lib/status";
 import { selectPrimaryQuoteCandidate } from "@/lib/opportunities/quote-link";
 import { isClosingSemantic } from "@/lib/enums";
-import { notifyRecordUpdate } from "@/lib/notifications";
 
 const OUTBOUND_ACTIVITY_CATEGORIES = new Set(["call", "email", "meeting"]);
 
@@ -726,12 +725,22 @@ export async function onAccreditationUpdated(params: {
   companyName: string;
   newStatus: string;
   previousStatus: string;
-}): Promise<boolean> {
-  const { tx, branchId, actorId, actorName, companyId, companyName, newStatus, previousStatus } =
+}): Promise<{
+  companyPromoted: boolean;
+  notifyQueue: Array<{
+    recipientIds: string[];
+    type: string;
+    severity?: "info" | "warning" | "critical";
+    recordName: string;
+    changeSummary: string;
+    recordUrl: string;
+  }>;
+}> {
+  const { tx, branchId, actorId, companyId, companyName, newStatus, previousStatus } =
     params;
 
   if (newStatus !== "ACCREDITED" || previousStatus === "ACCREDITED") {
-    return false;
+    return { companyPromoted: false, notifyQueue: [] };
   }
 
   const promoted = await promoteCompanyToActive({
@@ -742,7 +751,6 @@ export async function onAccreditationUpdated(params: {
     reason: "Account accreditation approved",
   });
 
-  // Notify open Opportunity owners outside the tx after returning, or enqueue here safely
   const openOpps = await tx.opportunity.findMany({
     where: { branchId, companyId, deletedAt: null },
     select: { ownerId: true, status: true },
@@ -758,19 +766,20 @@ export async function onAccreditationUpdated(params: {
     if (sem === "open") ownerIds.add(opp.ownerId);
   }
 
-  if (ownerIds.size > 0) {
-    void notifyRecordUpdate({
-      branchId,
-      actorId,
-      actorName,
-      recipientIds: [...ownerIds],
-      type: "ACCOUNT_ACCREDITED",
-      severity: "info",
-      recordName: companyName,
-      changeSummary: "account achieved ACCREDITED status — open opportunities are cleared to proceed",
-      recordUrl: `/companies/${companyId}`,
-    });
-  }
+  const notifyQueue =
+    ownerIds.size > 0
+      ? [
+          {
+            recipientIds: [...ownerIds],
+            type: "ACCOUNT_ACCREDITED",
+            severity: "info" as const,
+            recordName: companyName,
+            changeSummary:
+              "account achieved ACCREDITED status — open opportunities are cleared to proceed",
+            recordUrl: `/companies/${companyId}`,
+          },
+        ]
+      : [];
 
-  return promoted;
+  return { companyPromoted: promoted, notifyQueue };
 }

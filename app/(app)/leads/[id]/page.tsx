@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import {
   ArrowLeft,
   Building2,
@@ -70,6 +71,8 @@ function statusColor(semantic?: string | null): "green" | "red" | "yellow" | "bl
 export default function LeadDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const { data: session } = useSession();
+  const currentUserId = session?.user?.id || "";
   const [lead, setLead] = useState<Lead | null>(null);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [assignableUsers, setAssignableUsers] = useState<{ id: string; name: string; role: string }[]>([]);
@@ -259,7 +262,7 @@ export default function LeadDetailPage() {
       title: lead.title || "",
       confirmDuplicate: false,
       opportunityType: lead.type,
-      opportunityOwnerId: "",
+      opportunityOwnerId: currentUserId || "",
       estimatedValue: "",
       nextFollowUp: "",
     });

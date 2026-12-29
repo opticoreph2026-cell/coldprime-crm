@@ -241,6 +241,9 @@ export default function OpportunityDetailPage() {
       createProject: false,
       projectName: opportunity.company?.name ? `${opportunity.company.name} — Delivery Project` : "",
     });
+    params.delete("outcome");
+    const nextSearch = params.toString();
+    window.history.replaceState({}, "", `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`);
   }, [opportunity, statusDefs]);
 
   useEffect(() => {
@@ -499,6 +502,39 @@ export default function OpportunityDetailPage() {
     }
   };
 
+  const createDeliveryProject = async () => {
+    if (!opportunity?.company?.id || saving) return;
+    setSaving(true);
+    try {
+      const acceptedQuote =
+        opportunity.quotations?.find((q) => q.status === "ACCEPTED") ??
+        opportunity.quotations?.[0] ??
+        null;
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId: opportunity.company.id,
+          contactId: opportunity.contact?.id || null,
+          opportunityId: opportunity.id,
+          quotationId: acceptedQuote?.id || null,
+          projectName: `${opportunity.company.name} — Delivery Project`,
+          projectType: opportunity.type,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || "Failed to create delivery project");
+        return;
+      }
+      toast.success(`Created Project "${data.projectName}"`);
+      notifyCrmMutation(["project", "opportunity", "quotation", "dashboard"]);
+      await load();
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const remove = async () => {
     if (!opportunity) return;
     setDeleteOpen(false);
@@ -615,6 +651,29 @@ export default function OpportunityDetailPage() {
         subtitle={`${TYPE_LABELS[opportunity.type] || opportunity.type} · Added ${fmtDate(opportunity.dateAdded)}`}
         actions={
           <>
+            {semantic === "won" &&
+              (opportunity.projects?.length ?? 0) === 0 &&
+              opportunity.company?.id && (
+                <Button variant="primary" size="sm" disabled={saving} onClick={createDeliveryProject}>
+                  + Create Delivery Project
+                </Button>
+              )}
+            {semantic === "open" && (opportunity.quotations?.length ?? 0) === 0 && (
+              <Link
+                href={`/quotations?opportunityId=${opportunity.id}${opportunity.company?.id ? `&companyId=${opportunity.company.id}` : ""}&new=1`}
+                className="btn btn-primary btn-sm"
+              >
+                + Create Quotation
+              </Link>
+            )}
+            {semantic === "open" && (opportunity.quotations?.length ?? 0) > 0 && (
+              <Link
+                href={`/quotations/${opportunity.quotations![0].id}`}
+                className="btn btn-primary btn-sm"
+              >
+                Open {opportunity.quotations![0].quoteNumber}
+              </Link>
+            )}
             <Button variant="secondary" size="sm" onClick={openEdit}>
               <Pencil size={13} /> Edit
             </Button>
@@ -688,7 +747,7 @@ export default function OpportunityDetailPage() {
               ) : (
                 <div className="flex items-center gap-2">
                   <Link
-                    href={`/quotations?opportunityId=${opportunity.id}&new=1`}
+                    href={`/quotations?opportunityId=${opportunity.id}${opportunity.company?.id ? `&companyId=${opportunity.company.id}` : ""}&new=1`}
                     className="rounded border border-line px-2 py-1 text-[12px] font-medium text-navy hover:bg-shell"
                   >
                     + Create Quotation
@@ -995,88 +1054,7 @@ export default function OpportunityDetailPage() {
               <Button variant="secondary" size="sm" onClick={addContactRole}>
                 Add contact role
               </Button>
-              {opportunity.company?.accreditations && opportunity.company.accreditations.length > 0 && (
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="text-ink-muted">Account Accreditation</span>
-                  <Link href={`/accreditations/${opportunity.company.accreditations[0].id}`}>
-                    <Badge
-                      color={
-                        opportunity.company.accreditations[0].status === "ACCREDITED"
-                          ? "green"
-                          : opportunity.company.accreditations[0].status === "REJECTED"
-                            ? "red"
-                            : "blue"
-                      }
-                    >
-                      {opportunity.company.accreditations[0].status.replace(/_/g, " ")}
-                    </Badge>
-                  </Link>
-                </div>
-              )}
             </div>
-          </section>
-
-          <section className="rounded-md border border-line bg-white p-4">
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-[13px] font-semibold text-ink">Quotations & Projects</h2>
-              <Link
-                href={`/quotations?opportunityId=${opportunity.id}${opportunity.company?.id ? `&companyId=${opportunity.company.id}` : ""}&new=1`}
-                className="text-[11px] font-medium text-navy hover:underline"
-              >
-                + New Quote
-              </Link>
-            </div>
-            {(opportunity.quotations?.length ?? 0) === 0 ? (
-              <p className="text-[12px] text-ink-muted">No quotations linked yet.</p>
-            ) : (
-              <ul className="space-y-2 text-[12px]">
-                {(opportunity.quotations ?? []).map((q) => {
-                  const due = q.dueDate && (q.status === "DRAFT" || q.status === "IN_REVIEW")
-                    ? bidDeadlineCountdown(q.dueDate)
-                    : null;
-                  return (
-                    <li key={q.id} className="rounded border border-line/70 px-2.5 py-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <Link href={`/quotations/${q.id}`} className="font-mono font-semibold text-navy hover:underline">
-                          {q.quoteNumber}
-                        </Link>
-                        <div className="flex items-center gap-1">
-                          {q.priority && q.priority !== "Normal" && (
-                            <Badge color={q.priority === "Urgent" ? "red" : q.priority === "High" ? "yellow" : "gray"}>
-                              {q.priority}
-                            </Badge>
-                          )}
-                          <Badge color={q.status === "ACCEPTED" ? "green" : q.status === "ISSUED" ? "blue" : "gray"}>
-                            {q.status}
-                          </Badge>
-                        </div>
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink-muted">
-                        <span>{q.assignee?.name ? `Assignee: ${q.assignee.name}` : "Unassigned"}</span>
-                        {due && <Badge color={due.tone}>{due.label}</Badge>}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {(opportunity.projects?.length ?? 0) > 0 && (
-              <div className="mt-3 border-t border-line pt-2.5">
-                <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-ink-muted">
-                  Delivery Projects
-                </div>
-                <ul className="space-y-1 text-[12px]">
-                  {(opportunity.projects ?? []).map((p) => (
-                    <li key={p.id} className="flex items-center justify-between gap-2">
-                      <Link href={`/projects/${p.id}`} className="text-brand hover:underline">
-                        {p.projectName}
-                      </Link>
-                      <Badge color="green">{p.status}</Badge>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </section>
 
           <section className="rounded-md border border-line bg-white p-4">

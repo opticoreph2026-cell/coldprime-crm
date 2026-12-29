@@ -298,7 +298,7 @@ export async function convertLeadInTransaction(
     source: oppInput.source?.trim() || lead.source || null,
     estimatedValue: estimatedValue ?? legacyAmount,
     legacyAmount,
-    ownerId: oppInput.ownerId || null,
+    ownerId: oppInput.ownerId || userId,
     assignedTo: oppInput.assignedTo?.trim() || lead.assignedTo || null,
     nextStep: oppInput.nextStep?.trim() || null,
     closeDate: oppInput.closeDate ? new Date(oppInput.closeDate) : null,
@@ -350,7 +350,11 @@ export async function convertLeadInTransaction(
 
   await tx.activity.updateMany({
     where: { leadId: lead.id, branchId },
-    data: { opportunityId: opportunity.id },
+    data: {
+      opportunityId: opportunity.id,
+      companyId: company.id,
+      ...(contact ? { contactId: contact.id } : {}),
+    },
   });
 
   await auditTx(tx, {
